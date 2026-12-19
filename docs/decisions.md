@@ -252,7 +252,7 @@ Numbers are medians, not best-of-N; `vice build` uses `cc -O0` unless noted; "co
 | `cargo test` (stage0 unit + integration) | ≤ 5 s | ≤ 10 s |
 | `vice test` on repo golden suite (≤ 100 small programs, build+run, `cc -O0`) | ≤ 10 s | ≤ 10 s |
 
-Notes: `vice check` does not exist in v0.1, so its ceiling starts when the subcommand lands in v0.2 and is CI-gated from v0.3. `vice build --release` (`cc -O2`) is not in the default budget; measure it for information only (it should stay within ~2× the `-O0` time on compiler-sized source). These numbers are deliberately generous ceilings (targets, not goals) with headroom for CI noise; tighten them at v0.4/v0.5 if the actuals are consistently far below.
+Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; the budget gate is CI-gated from v0.2 (see `vice.md` §5). `vice build --release` (`cc -O2`) is not in the default budget; measure it for information only (it should stay within ~2× the `-O0` time on compiler-sized source). These numbers are deliberately generous ceilings (targets, not goals) with headroom for CI noise; tighten them at v0.4/v0.5 if the actuals are consistently far below.
 
 ### Methodology
 

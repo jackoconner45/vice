@@ -174,7 +174,7 @@ Planned: multi-span labels/primary_span shape, warning severities in normal buil
 - Bidirectional inference; monomorphized generics via whole-program worklist cache keyed on `(DefId, canonical concrete type args)`, reachable roots only, hard error at 4,096 total / 256 per generic definition; no dictionary passing, no persistent cache ([decisions §3](docs/decisions.md)).
 - Traits/interfaces (not needed in stage1 source; `Map` keys stay `String`/`i64` through v0.5).
 - Closures (if bootstrap allows), `vice.toml` manifest, `vice build` producing binaries.
-- Diagnostic polish: `--json`, multiple errors, recovery. Tighten compile budgets where actuals are comfortably below ceilings.
+- Tighten compile budgets where actuals are comfortably below ceilings; extend diagnostics with multi-span labels, warnings, and fix-its.
 
 ### v0.5 — self-hosting
 - Write `stage1/` compiler in Vice for the bootstrap subset, targeting the same C backend and runtime.
