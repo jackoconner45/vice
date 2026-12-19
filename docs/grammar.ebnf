@@ -1,0 +1,74 @@
+(* Vice v0.2 surface grammar (target). Semantics: docs/syntax.md. *)
+
+(* Lexical rules
+   - Whitespace: space, tab, CR, LF (not significant).
+   - Comments: // to end of line; /* ... */ (not nested).
+   - Identifiers: [A-Za-z_][A-Za-z0-9_]*; "_" alone is reserved for the wildcard pattern.
+   - Keywords: fn let var if else while return true false struct enum match use
+   - int: decimal digits (i64 range).
+   - float: digits "." digits (no exponent notation in v0.2).
+   - string: double-quoted; escapes \n \t \r \\ \" \0; no raw newlines.
+   - Trailing commas are allowed wherever shown as optional.
+*)
+
+program        = { item } ;
+item           = use_decl | fn_decl | struct_decl | enum_decl ;
+
+use_decl       = "use" ident "::" ( ident | "{" ident { "," ident } [ "," ] "}" ) ";" ;
+
+fn_decl        = "fn" ident "(" [ params ] ")" [ "->" type ] block ;
+params         = param { "," param } [ "," ] ;
+param          = ident ":" type ;
+
+struct_decl    = "struct" ident "{" [ fields ] "}" ;
+fields         = field { "," field } [ "," ] ;
+field          = ident ":" type ;
+
+enum_decl      = "enum" ident "{" [ variants ] "}" ;
+variants       = variant { "," variant } [ "," ] ;
+variant        = ident [ "(" [ types ] ")" ] ;
+
+type           = "i64" | "f64" | "bool" | "String" | "()"
+               | path [ "<" types ">" ]
+               | "[" type ";" int "]" ;
+types          = type { "," type } [ "," ] ;
+
+block          = "{" { stmt } "}" ;
+stmt           = let_stmt | var_stmt | if_stmt | while_stmt | match_stmt
+               | return_stmt | expr [ "=" expr ] ";" ;
+(* In `expr [ "=" expr ] ";"`, the first expr is an assignment target when "=" follows:
+   a variable, a field access chain, or an index chain rooted at a variable. *)
+
+let_stmt       = "let" ident [ ":" type ] "=" expr ";" ;
+var_stmt       = "var" ident [ ":" type ] "=" expr ";" ;
+if_stmt        = "if" "(" expr ")" block [ "else" ( if_stmt | block ) ] ;
+while_stmt     = "while" "(" expr ")" block ;
+match_stmt     = "match" "(" expr ")" "{" { arm } "}" ;
+arm            = pattern "=>" block ;
+return_stmt    = "return" [ expr ] ";" ;
+
+pattern        = "_" | literal | ident | path [ "(" [ patterns ] ")" ] ;
+patterns       = pattern { "," pattern } [ "," ] ;
+(* A bare ident is a binding; a unit enum variant must be qualified (`Enum::Variant`). *)
+
+expr           = or_expr ;
+or_expr        = and_expr { "||" and_expr } ;
+and_expr       = eq_expr { "&&" eq_expr } ;
+eq_expr        = cmp_expr { ( "==" | "!=" ) cmp_expr } ;
+cmp_expr       = add_expr { ( "<" | "<=" | ">" | ">=" ) add_expr } ;
+add_expr       = mul_expr { ( "+" | "-" ) mul_expr } ;
+mul_expr       = unary { ( "*" | "/" | "%" ) unary } ;
+unary          = ( "-" | "!" ) unary | postfix ;
+postfix        = primary { "?" | "." ident | "[" expr "]" } ;
+
+primary        = literal
+               | path [ "(" [ args ] ")" ]
+               | ident "{" [ field_inits ] "}"      (* struct literal; chosen when ident is followed by "{" *)
+               | array_lit
+               | "(" expr ")" ;
+path           = ident { "::" ident } ;
+args           = expr { "," expr } [ "," ] ;
+field_inits    = ident ":" expr { "," ident ":" expr } [ "," ] ;
+array_lit      = "[" [ expr ( "," expr { "," expr } [ "," ] | ";" int ) ] "]" ;
+
+literal        = int | float | string | "true" | "false" ;

@@ -1,0 +1,69 @@
+// Golden syntax sample for the v0.2 target. Not compilable by the v0.1 CLI yet.
+// Imports resolve to examples/util.vc.
+
+use util::{clamp, Pair};
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+enum Shape {
+    Circle(i64),
+    Rect(i64, i64),
+    Empty,
+}
+
+fn area(shape: Shape) -> i64 {
+    var result = 0;
+    match (shape) {
+        Shape::Circle(r) => { result = 3 * r * r; }
+        Shape::Rect(w, h) => { result = w * h; }
+        Shape::Empty => { result = 0; }
+    }
+    return result;
+}
+
+fn parse_positive(s: String) -> Result<i64, String> {
+    match (to_i64(s)) {
+        Option::Some(n) => {
+            if (n > 0) { return Result::Ok(n); }
+            return Result::Err("not positive");
+        }
+        Option::None => { return Result::Err("not a number"); }
+    }
+}
+
+fn double_positive(s: String) -> Result<i64, String> {
+    let n = parse_positive(s)?;
+    return Result::Ok(n * 2);
+}
+
+fn main() {
+    var p = Point { x: 1, y: 2 };
+    p.x = 3;
+
+    var sizes: Vec<i64> = Vec::new();
+    push(sizes, 4);
+    push(sizes, 5);
+    set(sizes, 0, 6);
+
+    var counts: Map<String, i64> = Map::new();
+    insert(counts, "a", 1);
+
+    var buf: [i64; 3] = [1, 2, 3];
+    buf[1] = 20;
+
+    let total = buf[0] + len(sizes);
+    let clamped = clamp(total, 0, 10);
+    let label = to_string(clamped) + ":" + to_string(contains_key(counts, "a"));
+
+    let shape = Shape::Rect(2, 3);
+    let a = area(shape);
+
+    let pair = Pair { first: "x", second: 1 };
+
+    print(label);
+    print(a);
+    print(pair.first);
+}
