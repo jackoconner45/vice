@@ -54,6 +54,8 @@ Aimed at machine authors (and readable enough for humans):
 - Comments: `//` and `/* */`.
 - Static checks: duplicate/missing definitions, scope and shadowing rules (no redeclaration in the same scope), immutability, argument count/types, condition must be `bool`, return type and conservative all-paths-return check.
 - Runtime: tree-walking interpreter; errors carry codes and line/col; `i64` `+ - *` wrap C-style, `/ %` are checked; division by zero is a runtime error.
+- Diagnostics: shared `Diag` type, hand-written JSON serialization, up to 20 diagnostics per phase in deterministic order, parser recovery to `;`/`}`/next `fn`/EOF, and non-cascading checker recovery. Code registry in [docs/errors.md](docs/errors.md).
+- CLI: `vice run <file>`, `vice check <file>` (typecheck only, silent on success), `vice --version`, and global `--json` before the subcommand; exit codes 0/1/2.
 
 ### 3.2 Target language
 
@@ -125,15 +127,15 @@ Caveats: C-as-IR makes precise stack maps hard (relevant only if a tracing GC is
 
 ### 4.4 Diagnostics
 
-Current: first error returned as `error[Exxxx]: message (at line L, col C)`; exit 0 ok / 1 compile or runtime error / 2 usage or IO.
+Current (v0.1): human format `error[Exxxx]: message (at line L, col C)`; up to 20 errors per phase in deterministic source order; parser recovery to `;`, `}`, next top-level `fn`, or EOF; checker continues after bad statements/functions without cascading errors; `--json` (global flag before the subcommand) emits one JSON object per line on stderr with `{severity, code, message, line, col, end_line, end_col, notes}`; runtime stdout is untouched; exit 0 ok / 1 compile or runtime error / 2 usage or IO. Registry: [docs/errors.md](docs/errors.md).
 
-Planned: collect multiple errors per phase; parse recovery to `;`/`}`/statement boundaries; `--json` output (`{severity, code, message, primary_span, labels, notes}`); deterministic ordering; fix-its later.
+Planned: multi-span labels/primary_span shape, warning severities in normal builds, fix-its later.
 
 ---
 
 ## 5. Tooling
 
-- CLI: `vice run <file>`, `vice check <file>`, `vice build <file>`, `vice fmt`, `vice test`, `vice --version`; exit codes 0/1/2. v0.1 implements only `run`; `check` starts in v0.2, `build`/`fmt`/`test` in v0.3.
+- CLI: `vice run <file>`, `vice check <file>`, `vice build <file>`, `vice fmt`, `vice test`, `vice --version`; exit codes 0/1/2. v0.1 implements `run`, `check`, `--version`, and the global `--json` flag (before the subcommand); `build`/`fmt`/`test` start in v0.3.
 - Compile-time budget (CI-gated from v0.2; medians on a pinned `ubuntu-24.04` runner via `scripts/compile_budget.sh --check` in `.github/workflows/ci.yml`; full table in [docs/decisions.md](docs/decisions.md) §5): stage0 clean release ≤10 s (v0.3) / ≤15 s (v0.5), incremental ≤1.5 s / ≤3 s, `vice check hello.vc` ≤50 ms, `vice build hello.vc` ≤250 ms, 5k-LOC corpus check ≤500 ms / build ≤3 s (v0.5: `stage1/` check ≤1.0 s / build ≤5 s), `vice test` ≤10 s. Regressions fixed in the same PR or the table is updated with owner approval.
 - Manifest `vice.toml`, module layout `src/`, explicit imports (no globs), semantic versioning.
 - Built-in test runner with snapshot-friendly output so agents can self-check without external frameworks.
@@ -144,10 +146,13 @@ Planned: collect multiple errors per phase; parse recovery to `;`/`}`/statement 
 
 ## 6. Roadmap
 
-### v0.1 — done (this session)
-- CLI `vice run <file>` and full loop: lexer → parser → checker → interpreter.
-- Core subset from §3.1, stable error codes with line/col, 11 integration tests, `hello.vc`.
-- Deliberately no optimization, no GC/RC, no structs/enums, no `--json`.
+### v0.1 — complete
+- CLI: `vice run <file>`, `vice check <file>` (typecheck only, never executes `main`), `vice --version`, and global `--json` (NDJSON diagnostics on stderr, program stdout untouched); exit codes 0/1/2.
+- Full loop: lexer → parser → checker → interpreter, core subset from §3.1, `hello.vc`.
+- Diagnostics: shared `Diag` (severity, code, message, line/col span, notes), hand-written JSON serializer, ≤20 errors per phase in deterministic order, parser recovery to `;`/`}`/next `fn`/EOF, non-cascading checker recovery.
+- Tests: 11 inline integration tests, CLI tests (usage, missing file, check, `--version`, `--json`), golden harness in `tests/golden/` (pass, type errors, multiple errors, parse recovery, JSON snapshot, check doesn't execute `main`).
+- Docs: [docs/errors.md](docs/errors.md) registry for E0001–E0602; `docs/grammar.ebnf` notes the implemented v0.1 subset.
+- Deliberately no optimization, no GC/RC, no structs/enums.
 
 ### v0.2 — language core
 - Surface syntax per [docs/syntax.md](docs/syntax.md) and [docs/grammar.ebnf](docs/grammar.ebnf): free functions + `Type::func` constructors (no methods), qualified enum variants, statement `match` in parens, mandatory braces/`;`, trailing commas allowed. Overflow rule: `i64` `+ - *` and unary `-` wrap; `/ %` abort on zero/overflow.
@@ -156,7 +161,7 @@ Planned: collect multiple errors per phase; parse recovery to `;`/`}`/statement 
 - `String`/`Vec<T>` semantics per [decisions §4](docs/decisions.md): immutable values, structural equality, mutation requires `var`, checked indexing (`v[i]` aborts, `get(v, i)` returns `Option`), no moves/borrows in the checker.
 - `Map<K, V>` with `String`/`i64` keys and deterministic (insertion) order; `String` byte-oriented ops (`len`, `byte_at`, checked `slice`, comparisons, `to_i64`/`to_f64`, `join`, `to_string`).
 - Type-annotated locals (`let x: T = ...`); expected-type checking lets `let v: Vec<i64> = Vec::new();` and `Map<String, i64> = Map::new();` infer their type arguments.
-- Typechecker collects multiple errors; parse recovery to statement boundaries; `vice check` (compile budget starts here).
+- Compile-time budget gate starts here (using the v0.1 `vice check`).
 - Minimal stdlib from [decisions §6](docs/decisions.md): console `print`/`eprint`, `read_file`/`write_file`/`remove_file`, `assert`/`assert_eq`.
 
 ### v0.3 — native execution and memory foundations

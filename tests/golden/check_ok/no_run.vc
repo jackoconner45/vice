@@ -1,0 +1,4 @@
+fn main() {
+    print("must not run");
+    print(1 / 0);
+}

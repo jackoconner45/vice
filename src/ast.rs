@@ -5,6 +5,8 @@ pub enum Ty {
     Bool,
     String,
     Unit,
+    /// Internal checker sentinel for an expression whose type is already erroneous.
+    Error,
 }
 
 impl Ty {
@@ -15,6 +17,7 @@ impl Ty {
             Ty::Bool => "bool",
             Ty::String => "String",
             Ty::Unit => "()",
+            Ty::Error => "<error>",
         }
     }
 }

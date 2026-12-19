@@ -1,4 +1,4 @@
-use crate::Diag;
+use crate::{Diag, MAX_DIAGS};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
@@ -92,15 +92,22 @@ pub struct Token {
     pub col: u32,
 }
 
-pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
+fn push_diag(diags: &mut Vec<Diag>, d: Diag) {
+    if diags.len() < MAX_DIAGS {
+        diags.push(d);
+    }
+}
+
+pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
     let chars: Vec<char> = src.chars().collect();
     let n = chars.len();
     let mut i = 0;
     let mut line = 1u32;
     let mut col = 1u32;
     let mut out = Vec::new();
+    let mut diags: Vec<Diag> = Vec::new();
 
-    while i < n {
+    while i < n && diags.len() < MAX_DIAGS {
         let c = chars[i];
 
         if c == ' ' || c == '\t' || c == '\r' {
@@ -144,7 +151,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 i += 1;
             }
             if !closed {
-                return Err(Diag::new("E0002", "unterminated block comment", sl, sc));
+                push_diag(&mut diags, Diag::new("E0002", "unterminated block comment", sl, sc));
+                break;
             }
             continue;
         }
@@ -197,23 +205,32 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
             }
             let tok = if is_float {
                 match s.parse::<f64>() {
-                    Ok(v) => Tok::Float(v),
-                    Err(_) => return Err(Diag::new("E0003", format!("invalid float literal `{s}`"), l, c0)),
+                    Ok(v) => Some(Tok::Float(v)),
+                    Err(_) => {
+                        push_diag(&mut diags, Diag::new("E0003", format!("invalid float literal `{s}`"), l, c0));
+                        None
+                    }
                 }
             } else {
                 match s.parse::<i64>() {
-                    Ok(v) => Tok::Int(v),
+                    Ok(v) => Some(Tok::Int(v)),
                     Err(_) => {
-                        return Err(Diag::new(
-                            "E0003",
-                            format!("integer literal `{s}` is out of range for i64"),
-                            l,
-                            c0,
-                        ))
+                        push_diag(
+                            &mut diags,
+                            Diag::new(
+                                "E0003",
+                                format!("integer literal `{s}` is out of range for i64"),
+                                l,
+                                c0,
+                            ),
+                        );
+                        None
                     }
                 }
             };
-            out.push(Token { tok, line: l, col: c0 });
+            if let Some(tok) = tok {
+                out.push(Token { tok, line: l, col: c0 });
+            }
             continue;
         }
 
@@ -223,6 +240,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
             col += 1;
             let mut s = String::new();
             let mut closed = false;
+            let mut errored = false;
             while i < n {
                 let ch = chars[i];
                 if ch == '"' {
@@ -232,7 +250,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                     break;
                 }
                 if ch == '\n' {
-                    return Err(Diag::new("E0004", "unterminated string literal (newline inside string)", l, c0));
+                    push_diag(
+                        &mut diags,
+                        Diag::new("E0004", "unterminated string literal (newline inside string)", l, c0),
+                    );
+                    errored = true;
+                    break;
                 }
                 if ch == '\\' {
                     if i + 1 >= n {
@@ -246,7 +269,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                         '\\' => '\\',
                         '"' => '"',
                         '0' => '\0',
-                        _ => return Err(Diag::new("E0005", format!("unknown escape `\\{esc}`"), line, col)),
+                        _ => {
+                            push_diag(&mut diags, Diag::new("E0005", format!("unknown escape `\\{esc}`"), line, col));
+                            i += 2;
+                            col += 2;
+                            continue;
+                        }
                     };
                     s.push(real);
                     i += 2;
@@ -257,8 +285,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 i += 1;
                 col += 1;
             }
+            if errored {
+                continue;
+            }
             if !closed {
-                return Err(Diag::new("E0004", "unterminated string literal", l, c0));
+                push_diag(&mut diags, Diag::new("E0004", "unterminated string literal", l, c0));
+                continue;
             }
             out.push(Token { tok: Tok::Str(s), line: l, col: c0 });
             continue;
@@ -292,7 +324,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                     '<' => Tok::Lt,
                     '>' => Tok::Gt,
                     '!' => Tok::Bang,
-                    _ => return Err(Diag::new("E0001", format!("unexpected character `{c}`"), l, c0)),
+                    _ => {
+                        push_diag(&mut diags, Diag::new("E0001", format!("unexpected character `{c}`"), l, c0));
+                        i += 1;
+                        col += 1;
+                        continue;
+                    }
                 };
                 (t, 1)
             }
@@ -303,5 +340,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
     }
 
     out.push(Token { tok: Tok::Eof, line, col });
-    Ok(out)
+    if diags.is_empty() {
+        Ok(out)
+    } else {
+        diags.truncate(MAX_DIAGS);
+        Err(diags)
+    }
 }

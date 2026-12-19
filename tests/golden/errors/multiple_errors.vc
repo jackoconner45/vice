@@ -1,0 +1,7 @@
+fn main() {
+    print(missing);
+    print(1 + true);
+    nope();
+    let x = 1;
+    x = 2;
+}

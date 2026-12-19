@@ -1,19 +1,45 @@
 use crate::ast::*;
 use crate::lexer::{Tok, Token};
-use crate::Diag;
+use crate::{Diag, MAX_DIAGS};
 
-pub fn parse(toks: &[Token]) -> Result<Program, Diag> {
-    let mut p = Parser { toks, pos: 0 };
+enum Sync {
+    Stmt,
+    BlockEnd,
+    Fn,
+    Eof,
+}
+
+pub fn parse(toks: &[Token]) -> Result<Program, Vec<Diag>> {
+    let mut p = Parser { toks, pos: 0, diags: Vec::new() };
     let mut funcs = Vec::new();
-    while !p.at(&Tok::Eof) {
-        funcs.push(p.fn_decl()?);
+    while !p.at(&Tok::Eof) && p.diags.len() < MAX_DIAGS {
+        if p.at(&Tok::Semi) {
+            p.bump();
+            continue;
+        }
+        let start = p.pos;
+        match p.fn_decl() {
+            Ok(f) => funcs.push(f),
+            Err(d) => {
+                p.push(d);
+                p.sync_top();
+                if p.pos == start {
+                    p.bump();
+                }
+            }
+        }
     }
-    Ok(Program { funcs })
+    if p.diags.is_empty() {
+        Ok(Program { funcs })
+    } else {
+        Err(p.diags)
+    }
 }
 
 struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
+    diags: Vec<Diag>,
 }
 
 impl<'a> Parser<'a> {
@@ -29,6 +55,12 @@ impl<'a> Parser<'a> {
 
     fn at(&self, t: &Tok) -> bool {
         self.peek().tok == *t
+    }
+
+    fn push(&mut self, d: Diag) {
+        if self.diags.len() < MAX_DIAGS {
+            self.diags.push(d);
+        }
     }
 
     fn err(&self, msg: impl Into<String>) -> Diag {
@@ -113,14 +145,63 @@ impl<'a> Parser<'a> {
     fn parse_block(&mut self) -> Result<Block, Diag> {
         self.expect(Tok::LBrace, "`{`")?;
         let mut stmts = Vec::new();
-        while !self.at(&Tok::RBrace) {
-            if self.at(&Tok::Eof) {
-                return Err(self.err("unexpected end of file inside block, expected `}`"));
+        loop {
+            if self.at(&Tok::RBrace) {
+                self.bump();
+                break;
             }
-            stmts.push(self.stmt()?);
+            if self.at(&Tok::Eof) {
+                let d = self.err("unexpected end of file inside block, expected `}`");
+                self.push(d);
+                break;
+            }
+            if self.at(&Tok::Fn) {
+                let d = self.err("expected `}` before `fn`");
+                self.push(d);
+                break;
+            }
+            if self.diags.len() >= MAX_DIAGS {
+                break;
+            }
+            let start = self.pos;
+            match self.stmt() {
+                Ok(s) => stmts.push(s),
+                Err(d) => {
+                    self.push(d);
+                    match self.sync_stmt(start) {
+                        Sync::Eof | Sync::Fn => break,
+                        Sync::Stmt | Sync::BlockEnd => {}
+                    }
+                }
+            }
         }
-        self.bump();
         Ok(Block { stmts })
+    }
+
+    fn sync_stmt(&mut self, start: usize) -> Sync {
+        if self.pos == start {
+            self.bump();
+        }
+        loop {
+            match self.peek().tok {
+                Tok::Semi => {
+                    self.bump();
+                    return Sync::Stmt;
+                }
+                Tok::RBrace => return Sync::BlockEnd,
+                Tok::Fn => return Sync::Fn,
+                Tok::Eof => return Sync::Eof,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    fn sync_top(&mut self) {
+        while !self.at(&Tok::Eof) && !self.at(&Tok::Fn) {
+            self.bump();
+        }
     }
 
     fn stmt(&mut self) -> Result<Stmt, Diag> {

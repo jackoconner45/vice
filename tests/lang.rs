@@ -2,7 +2,7 @@ use vice::{run_source, Diag};
 
 fn run(src: &str) -> Result<String, Diag> {
     let mut buf: Vec<u8> = Vec::new();
-    run_source(src, &mut buf)?;
+    run_source(src, &mut buf).map_err(|diags| diags.into_iter().next().unwrap())?;
     Ok(String::from_utf8(buf).unwrap())
 }
 

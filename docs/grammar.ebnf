@@ -1,3 +1,16 @@
+(* ============================================================
+   IMPLEMENTED v0.1 SUBSET (matches the current `vice` binary)
+   Everything below this block describes the v0.2 target grammar.
+   v0.1 implements only:
+   - item: fn_decl (no use, struct, enum; no trailing commas)
+   - type: i64 | f64 | bool | String | "()" (no generics/arrays)
+   - stmt: let/var with inferred type (no annotation), ident "=" expr ";",
+     if/else if/else, while, return, expr ";"; no match; conditions need parens
+   - expr: literals, variables, unary - !, binary || && == != < <= > >= + - * / %,
+     ident "(" args ")" calls, parentheses; no postfix ? . [] or struct literals
+   - comments: // and non-nested /* */; strings have no raw newlines
+   ============================================================ *)
+
 (* Vice v0.2 surface grammar (target). Semantics: docs/syntax.md. *)
 
 (* Lexical rules
