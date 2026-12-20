@@ -718,6 +718,9 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
     }
 }
 fn rewrite_program(prog: Program, bindings: Map<String, String>, prefix: String, base: i64) -> Program {
+    if (base == 0 && len(prefix) == 0 && len(prog.uses) == 0) {
+        return prog;
+    }
     var uses: Vec<UseDecl> = Vec::new();
     var ui = 0;
     while (ui<len(prog.uses)) {
