@@ -1,6 +1,7 @@
 // Vice stage1 compiler CLI (frontend milestone: check + fmt).
 use diag::{Diag, diag_to_json, diag_to_human};
-use loader::{load_project, LoadResult};
+use loader::{load_project, LoadResult, source_resolve};
+use checker::{check_full, CheckOutput};
 use format::{format_source};
 use manifest::{Manifest, manifest_details};
 use util::{split_lines, sort_strings, path_join};
@@ -197,6 +198,12 @@ fn main() {
                 let lr = load_project(path, src);
                 if (!lr.ok) {
                     print_diags(lr.diags, json);
+                    exit(1);
+                }
+                let cr = check_full(lr.project.program.items, true);
+                let resolved = source_resolve(lr.project.sources, cr.diags);
+                print_diags(resolved, json);
+                if (!cr.ok) {
                     exit(1);
                 }
                 return;

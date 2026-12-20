@@ -1,0 +1,5611 @@
+// Stage1 type checker, generics monomorphizer, and AST annotator.
+use diag::{Span, span_new, Diag, diag_new, diag_warning, diag_with_label, Label, label_new, diag_is_warning};
+use lexer::{Tok, Token};
+use ast::{Ty, UnOp, BinOp, UseDecl, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, expr_new, Func, StructDef, EnumDef, TraitDef, ImplDef, Item, Program, empty_block, dummy_expr, pattern_span, ty_name, ty_is_error, option_ty, result_ty, binop_sym};
+use util::{str_last_index_of, str_starts_with};
+use tyutil::{is_reserved, is_builtin_fn, is_mutating_builtin, fnv1a_string, hex16, ty_key, type_list_key, subst_ty_vars, subst_expr_types, subst_block_types, subst_stmt_types, subst_func_types, stmt_span, block_diverges, stmt_diverges, expr_diverges, pattern_bindings_add, free_expr, free_block, FreeVar, FreeBlockRes};
+// Mono kinds: 0 Func, 1 Struct, 2 Enum.
+fn mono_kind_debug(k: i64) -> String {
+    if (k == 0) {
+        return "Func";
+    }
+    if (k == 1) {
+        return "Struct";
+    }
+    return "Enum";
+}
+struct Sig {
+    params: Vec<Ty>,
+    ret: Ty,
+}
+struct VarInfo {
+    ty: Ty,
+    mutable: bool,
+}
+struct NameTy {
+    name: String,
+    ty: Ty,
+}
+struct StructInfo {
+    fields: Vec<NameTy>,
+}
+struct VariantInfo {
+    name: String,
+    fields: Vec<Ty>,
+}
+struct EnumInfo {
+    variants: Vec<VariantInfo>,
+}
+struct MonoRevInfo {
+    kind: i64,
+    base: String,
+    args: Vec<Ty>,
+}
+struct PendingBound {
+    tps: Vec<TypeParam>,
+    args: Vec<Ty>,
+    span: Span,
+}
+struct Checker {
+    require_main: bool,
+    diags: Vec<Diag>,
+    sigs: Map<String, Sig>,
+    structs: Map<String, StructInfo>,
+    enums: Map<String, EnumInfo>,
+    generic_funcs: Map<String, Func>,
+    generic_structs: Map<String, StructDef>,
+    generic_enums: Map<String, EnumDef>,
+    trait_defs: Map<String, TraitDef>,
+    impls_keys: Map<String, i64>,
+    impls_methods: Map<String, String>,
+    pending_bounds: Vec<PendingBound>,
+    mono_cache: Map<String, String>,
+    mono_rev: Map<String, MonoRevInfo>,
+    mono_total: i64,
+    mono_per_def: Map<String, i64>,
+    used_names: Map<String, i64>,
+    concrete_raw: Map<String, Func>,
+    concrete_order: Vec<String>,
+    queued_funcs: Map<String, i64>,
+    pending_funcs: Vec<Func>,
+    pending_head: i64,
+    out_structs: Vec<StructDef>,
+    out_enums: Vec<EnumDef>,
+    out_funcs: Vec<Func>,
+    ret: Ty,
+    scopes: Vec<Map<String, VarInfo>>,
+}
+struct CheckOutput {
+    ok: bool,
+    items: Vec<Item>,
+    diags: Vec<Diag>,
+}
+struct TyRes {
+    ck: Checker,
+    ty: Ty,
+}
+struct StrRes {
+    ck: Checker,
+    val: String,
+}
+struct BoolRes {
+    ck: Checker,
+    val: bool,
+}
+struct ExprRes {
+    ck: Checker,
+    expr: Expr,
+    ty: Ty,
+}
+struct BlockRes {
+    ck: Checker,
+    block: Block,
+}
+struct StmtRes {
+    ck: Checker,
+    stmt: Stmt,
+}
+struct FuncRes {
+    ck: Checker,
+    func: Func,
+}
+struct PatRes {
+    ck: Checker,
+    pat: Pattern,
+    bindings: Vec<NameTy>,
+    seen: Map<String, i64>,
+}
+struct ClosureRes {
+    ck: Checker,
+    params: Vec<Param>,
+    ret: Ty,
+    body: Block,
+    captures: Vec<Capture>,
+    ty: Ty,
+}
+struct StructLitRes {
+    ck: Checker,
+    name: String,
+    fields: Vec<FieldInit>,
+    ty: Ty,
+}
+struct PathTyRes {
+    ck: Checker,
+    path: Vec<String>,
+    ty: Ty,
+}
+struct CallRes {
+    ck: Checker,
+    path: Vec<String>,
+    args: Vec<Expr>,
+    ty: Ty,
+}
+struct ArgRes {
+    ck: Checker,
+    args: Vec<Expr>,
+    ty: Ty,
+}
+struct OptTyRes {
+    ck: Checker,
+    has: bool,
+    ty: Ty,
+}
+struct SigRes {
+    ck: Checker,
+    has: bool,
+    sig: Sig,
+}
+struct VarLookup {
+    found: bool,
+    v: VarInfo,
+}
+struct FieldsOpt {
+    found: bool,
+    fields: Vec<NameTy>,
+}
+struct VariantsOpt {
+    found: bool,
+    variants: Vec<VariantInfo>,
+}
+struct OptTy {
+    has: bool,
+    ty: Ty,
+}
+struct OptArgs {
+    has: bool,
+    args: Vec<Ty>,
+}
+struct EqRes {
+    ok: bool,
+    seen: Map<String, i64>,
+}
+struct VarNameTySpan {
+    name: String,
+    ty: Ty,
+    span: Span,
+} // --- Checker construction and field helpers --------------------------------
+fn empty_sig() -> Sig {
+    var ps: Vec<Ty> = Vec::new();
+    return Sig {
+        params: ps,
+        ret: Ty::Unit
+    };
+}
+fn ck_new(require_main: bool) -> Checker {
+    var diags: Vec<Diag> = Vec::new();
+    var sigs: Map<String, Sig> = Map::new();
+    var structs: Map<String, StructInfo> = Map::new();
+    var enums: Map<String, EnumInfo> = Map::new();
+    var generic_funcs: Map<String, Func> = Map::new();
+    var generic_structs: Map<String, StructDef> = Map::new();
+    var generic_enums: Map<String, EnumDef> = Map::new();
+    var trait_defs: Map<String, TraitDef> = Map::new();
+    var impls_keys: Map<String, i64> = Map::new();
+    var impls_methods: Map<String, String> = Map::new();
+    var pending_bounds: Vec<PendingBound> = Vec::new();
+    var mono_cache: Map<String, String> = Map::new();
+    var mono_rev: Map<String, MonoRevInfo> = Map::new();
+    var mono_per_def: Map<String, i64> = Map::new();
+    var used_names: Map<String, i64> = Map::new();
+    var concrete_raw: Map<String, Func> = Map::new();
+    var concrete_order: Vec<String> = Vec::new();
+    var queued_funcs: Map<String, i64> = Map::new();
+    var pending_funcs: Vec<Func> = Vec::new();
+    var out_structs: Vec<StructDef> = Vec::new();
+    var out_enums: Vec<EnumDef> = Vec::new();
+    var out_funcs: Vec<Func> = Vec::new();
+    var scopes: Vec<Map<String, VarInfo>> = Vec::new();
+    return Checker {
+        require_main: require_main,
+        diags: diags,
+        sigs: sigs,
+        structs: structs,
+        enums: enums,
+        generic_funcs: generic_funcs,
+        generic_structs: generic_structs,
+        generic_enums: generic_enums,
+        trait_defs: trait_defs,
+        impls_keys: impls_keys,
+        impls_methods: impls_methods,
+        pending_bounds: pending_bounds,
+        mono_cache: mono_cache,
+        mono_rev: mono_rev,
+        mono_total: 0,
+        mono_per_def: mono_per_def,
+        used_names: used_names,
+        concrete_raw: concrete_raw,
+        concrete_order: concrete_order,
+        queued_funcs: queued_funcs,
+        pending_funcs: pending_funcs,
+        pending_head: 0,
+        out_structs: out_structs,
+        out_enums: out_enums,
+        out_funcs: out_funcs,
+        ret: Ty::Unit,
+        scopes: scopes,
+    };
+}
+fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {
+    var c = ck_in;
+    if (len(c.diags) < 20) {
+        var ds = c.diags;
+        c.diags = Vec::new();
+        push(ds, d);
+        c.diags = ds;
+    }
+    return c;
+}
+fn ck_set_sig(ck_in: Checker, k: String, v: Sig) -> Checker {
+    var c = ck_in;
+    var m = c.sigs;
+    c.sigs = Map::new();
+    insert(m, k, v);
+    c.sigs = m;
+    return c;
+}
+fn ck_set_struct(ck_in: Checker, k: String, v: StructInfo) -> Checker {
+    var c = ck_in;
+    var m = c.structs;
+    c.structs = Map::new();
+    insert(m, k, v);
+    c.structs = m;
+    return c;
+}
+fn ck_set_enum(ck_in: Checker, k: String, v: EnumInfo) -> Checker {
+    var c = ck_in;
+    var m = c.enums;
+    c.enums = Map::new();
+    insert(m, k, v);
+    c.enums = m;
+    return c;
+}
+fn ck_set_generic_func(ck_in: Checker, k: String, v: Func) -> Checker {
+    var c = ck_in;
+    var m = c.generic_funcs;
+    c.generic_funcs = Map::new();
+    insert(m, k, v);
+    c.generic_funcs = m;
+    return c;
+}
+fn ck_set_generic_struct(ck_in: Checker, k: String, v: StructDef) -> Checker {
+    var c = ck_in;
+    var m = c.generic_structs;
+    c.generic_structs = Map::new();
+    insert(m, k, v);
+    c.generic_structs = m;
+    return c;
+}
+fn ck_set_generic_enum(ck_in: Checker, k: String, v: EnumDef) -> Checker {
+    var c = ck_in;
+    var m = c.generic_enums;
+    c.generic_enums = Map::new();
+    insert(m, k, v);
+    c.generic_enums = m;
+    return c;
+}
+fn ck_set_trait_def(ck_in: Checker, k: String, v: TraitDef) -> Checker {
+    var c = ck_in;
+    var m = c.trait_defs;
+    c.trait_defs = Map::new();
+    insert(m, k, v);
+    c.trait_defs = m;
+    return c;
+}
+fn ck_set_impl_key(ck_in: Checker, k: String) -> Checker {
+    var c = ck_in;
+    var m = c.impls_keys;
+    c.impls_keys = Map::new();
+    insert(m, k, 1);
+    c.impls_keys = m;
+    return c;
+}
+fn ck_set_impl_method(ck_in: Checker, k: String, v: String) -> Checker {
+    var c = ck_in;
+    var m = c.impls_methods;
+    c.impls_methods = Map::new();
+    insert(m, k, v);
+    c.impls_methods = m;
+    return c;
+}
+fn ck_set_mono_cache(ck_in: Checker, k: String, v: String) -> Checker {
+    var c = ck_in;
+    var m = c.mono_cache;
+    c.mono_cache = Map::new();
+    insert(m, k, v);
+    c.mono_cache = m;
+    return c;
+}
+fn ck_set_mono_rev(ck_in: Checker, k: String, v: MonoRevInfo) -> Checker {
+    var c = ck_in;
+    var m = c.mono_rev;
+    c.mono_rev = Map::new();
+    insert(m, k, v);
+    c.mono_rev = m;
+    return c;
+}
+fn ck_set_mono_per_def(ck_in: Checker, k: String, v: i64) -> Checker {
+    var c = ck_in;
+    var m = c.mono_per_def;
+    c.mono_per_def = Map::new();
+    insert(m, k, v);
+    c.mono_per_def = m;
+    return c;
+}
+fn ck_set_used_name(ck_in: Checker, k: String) -> Checker {
+    var c = ck_in;
+    var m = c.used_names;
+    c.used_names = Map::new();
+    insert(m, k, 1);
+    c.used_names = m;
+    return c;
+}
+fn ck_set_concrete_raw(ck_in: Checker, k: String, v: Func) -> Checker {
+    var c = ck_in;
+    var m = c.concrete_raw;
+    c.concrete_raw = Map::new();
+    insert(m, k, v);
+    c.concrete_raw = m;
+    return c;
+}
+fn ck_set_queued(ck_in: Checker, k: String) -> Checker {
+    var c = ck_in;
+    var m = c.queued_funcs;
+    c.queued_funcs = Map::new();
+    insert(m, k, 1);
+    c.queued_funcs = m;
+    return c;
+}
+fn ck_push_scope_empty(ck_in: Checker) -> Checker {
+    var c = ck_in;
+    var ss = c.scopes;
+    c.scopes = Vec::new();
+    var m: Map<String, VarInfo> = Map::new();
+    push(ss, m);
+    c.scopes = ss;
+    return c;
+}
+fn ck_push_scope_map(ck_in: Checker, m: Map<String, VarInfo>) -> Checker {
+    var c = ck_in;
+    var ss = c.scopes;
+    c.scopes = Vec::new();
+    push(ss, m);
+    c.scopes = ss;
+    return c;
+}
+fn ck_pop_scope(ck_in: Checker) -> Checker {
+    var c = ck_in;
+    var ss = c.scopes;
+    c.scopes = Vec::new();
+    let ignored = pop(ss);
+    c.scopes = ss;
+    return c;
+}
+fn ck_scope_insert(ck_in: Checker, name: String, v: VarInfo) -> Checker {
+    var c = ck_in;
+    var ss = c.scopes;
+    c.scopes = Vec::new();
+    let topopt = pop(ss);
+    match (topopt) {
+        Option::Some(top0) => {
+            var sm = top0;
+            insert(sm, name, v);
+            push(ss, sm);
+        }
+        Option::None => {
+        }
+    }
+    c.scopes = ss;
+    return c;
+}
+fn ck_scope_last_has(ck: Checker, name: String) -> bool {
+    if (len(ck.scopes) == 0) {
+        return false;
+    }
+    let top = ck.scopes[len(ck.scopes) - 1];
+    return contains_key(top, name);
+}
+fn ck_lookup(ck: Checker, name: String) -> VarLookup {
+    var i = len(ck.scopes) - 1;
+    while (i >= 0) {
+        let sm = ck.scopes[i];
+        match (get(sm, name)) {
+            Option::Some(v) => {
+                return VarLookup {
+                    found: true,
+                    v: v
+                };
+            }
+            Option::None => {
+            }
+        }
+        i = i - 1;
+    }
+    if (len(ck.scopes) == 0) {
+        return VarLookup {
+            found: false,
+            v: VarInfo {
+                ty: Ty::Unit,
+                mutable: false
+            }
+        };
+    }
+    return VarLookup {
+        found: false,
+        v: VarInfo {
+            ty: Ty::Unit,
+            mutable: false
+        }
+    };
+}
+fn ck_push_bound(ck_in: Checker, b: PendingBound) -> Checker {
+    var c = ck_in;
+    var v = c.pending_bounds;
+    c.pending_bounds = Vec::new();
+    push(v, b);
+    c.pending_bounds = v;
+    return c;
+}
+fn ck_push_concrete_order(ck_in: Checker, name: String) -> Checker {
+    var c = ck_in;
+    var v = c.concrete_order;
+    c.concrete_order = Vec::new();
+    push(v, name);
+    c.concrete_order = v;
+    return c;
+}
+fn ck_push_pending_func(ck_in: Checker, f: Func) -> Checker {
+    var c = ck_in;
+    var v = c.pending_funcs;
+    c.pending_funcs = Vec::new();
+    push(v, f);
+    c.pending_funcs = v;
+    return c;
+}
+fn ck_push_out_struct(ck_in: Checker, s: StructDef) -> Checker {
+    var c = ck_in;
+    var v = c.out_structs;
+    c.out_structs = Vec::new();
+    push(v, s);
+    c.out_structs = v;
+    return c;
+}
+fn ck_push_out_enum(ck_in: Checker, e: EnumDef) -> Checker {
+    var c = ck_in;
+    var v = c.out_enums;
+    c.out_enums = Vec::new();
+    push(v, e);
+    c.out_enums = v;
+    return c;
+}
+fn ck_push_out_func(ck_in: Checker, f: Func) -> Checker {
+    var c = ck_in;
+    var v = c.out_funcs;
+    c.out_funcs = Vec::new();
+    push(v, f);
+    c.out_funcs = v;
+    return c;
+}
+fn ck_has_errors_since(ck: Checker, before: i64) -> bool {
+    var i = before;
+    while (i<len(ck.diags)) {
+        if (!diag_is_warning(ck.diags[i])) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn ck_struct_fields(ck: Checker, name: String) -> FieldsOpt {
+    if (name == "RunResult") {
+        var fs: Vec<NameTy> = Vec::new();
+        push(fs, NameTy {
+            name: "code", ty: Ty::I64
+        });
+        push(fs, NameTy {
+            name: "stdout", ty: Ty::String
+        });
+        push(fs, NameTy {
+            name: "stderr", ty: Ty::String
+        });
+        return FieldsOpt {
+            found: true, fields: fs
+        };
+    }
+    match (get(ck.structs, name)) {
+        Option::Some(info) => {
+            return FieldsOpt {
+                found: true, fields: info.fields
+            };
+        }
+        Option::None => {
+            var empty: Vec<NameTy> = Vec::new();
+            return FieldsOpt {
+                found: false, fields: empty
+            };
+        }
+    }
+}
+fn ck_enum_variants(ck: Checker, name: String, args: Vec<Ty>) -> VariantsOpt {
+    if (name == "Option") {
+        if (len(args)<1) {
+            var empty: Vec<VariantInfo> = Vec::new();
+            return VariantsOpt {
+                found: false, variants: empty
+            };
+        }
+        var vs: Vec<VariantInfo> = Vec::new();
+        var some_fields: Vec<Ty> = Vec::new();
+        push(some_fields, args[0]);
+        var none_fields: Vec<Ty> = Vec::new();
+        push(vs, VariantInfo {
+            name: "Some", fields: some_fields
+        });
+        push(vs, VariantInfo {
+            name: "None", fields: none_fields
+        });
+        return VariantsOpt {
+            found: true, variants: vs
+        };
+    }
+    if (name == "Result") {
+        if (len(args)<2) {
+            var empty2: Vec<VariantInfo> = Vec::new();
+            return VariantsOpt {
+                found: false, variants: empty2
+            };
+        }
+        var vs2: Vec<VariantInfo> = Vec::new();
+        var ok_fields: Vec<Ty> = Vec::new();
+        push(ok_fields, args[0]);
+        var err_fields: Vec<Ty> = Vec::new();
+        push(err_fields, args[1]);
+        push(vs2, VariantInfo {
+            name: "Ok", fields: ok_fields
+        });
+        push(vs2, VariantInfo {
+            name: "Err", fields: err_fields
+        });
+        return VariantsOpt {
+            found: true, variants: vs2
+        };
+    }
+    match (get(ck.enums, name)) {
+        Option::Some(info) => {
+            return VariantsOpt {
+                found: true, variants: info.variants
+            };
+        }
+        Option::None => {
+            var empty3: Vec<VariantInfo> = Vec::new();
+            return VariantsOpt {
+                found: false, variants: empty3
+            };
+        }
+    }
+}
+fn map_set_i64(m: Map<String, i64>, k: String) -> Map<String, i64> {
+    var out = m;
+    insert(out, k, 1);
+    return out;
+}
+fn map_remove_i64(m: Map<String, i64>, k: String) -> Map<String, i64> {
+    var out = m;
+    let ignored = remove(out, k);
+    return out;
+}
+fn eq_supported_seen(ck: Checker, ty: Ty, seen: Map<String, i64>) -> EqRes {
+    match (ty) {
+        Ty::I64 => {
+            return EqRes {
+                ok: true, seen: seen
+            };
+        }
+        Ty::F64 => {
+            return EqRes {
+                ok: true, seen: seen
+            };
+        }
+        Ty::Bool => {
+            return EqRes {
+                ok: true, seen: seen
+            };
+        }
+        Ty::String => {
+            return EqRes {
+                ok: true, seen: seen
+            };
+        }
+        Ty::Unit => {
+            return EqRes {
+                ok: true, seen: seen
+            };
+        }
+        Ty::Error => {
+            return EqRes {
+                ok: true, seen: seen
+            };
+        }
+        Ty::Fn(_, _) => {
+            return EqRes {
+                ok: false, seen: seen
+            };
+        }
+        Ty::Var(_) => {
+            return EqRes {
+                ok: false, seen: seen
+            };
+        }
+        Ty::Named(_, _) => {
+            return EqRes {
+                ok: false, seen: seen
+            };
+        }
+        Ty::Array(t, _) => {
+            return eq_supported_seen(ck, t, seen);
+        }
+        Ty::Vec(t) => {
+            return eq_supported_seen(ck, t, seen);
+        }
+        Ty::Map(k, v) => {
+            let r1 = eq_supported_seen(ck, k, seen);
+            if (!r1.ok) {
+                return EqRes {
+                    ok: false, seen: r1.seen
+                };
+            }
+            return eq_supported_seen(ck, v, r1.seen);
+        }
+        Ty::Struct(name, _) => {
+            if (name == "RunResult") {
+                return EqRes {
+                    ok: true, seen: seen
+                };
+            }
+            if (contains_key(seen, name)) {
+                return EqRes {
+                    ok: true, seen: seen
+                };
+            }
+            var s2 = map_set_i64(seen, name);
+            let fo = ck_struct_fields(ck, name);
+            var ok = false;
+            if (fo.found) {
+                ok = true;
+                var i = 0;
+                while (i<len(fo.fields) && ok) {
+                    let r = eq_supported_seen(ck, fo.fields[i].ty, s2);
+                    s2 = r.seen;
+                    if (!r.ok) {
+                        ok = false;
+                    }
+                    i = i + 1;
+                }
+            }
+            s2 = map_remove_i64(s2, name);
+            return EqRes {
+                ok: ok, seen: s2
+            };
+        }
+        Ty::Enum(name, args) => {
+            if (name == "Option" || name == "Result") {
+                var ok2 = true;
+                var s3 = seen;
+                var i2 = 0;
+                while (i2<len(args) && ok2) {
+                    let r2 = eq_supported_seen(ck, args[i2], s3);
+                    s3 = r2.seen;
+                    if (!r2.ok) {
+                        ok2 = false;
+                    }
+                    i2 = i2 + 1;
+                }
+                return EqRes {
+                    ok: ok2, seen: s3
+                };
+            }
+            if (contains_key(seen, name)) {
+                return EqRes {
+                    ok: true, seen: seen
+                };
+            }
+            var s4 = map_set_i64(seen, name);
+            var ok3 = false;
+            match (get(ck.enums, name)) {
+                Option::Some(info) => {
+                    ok3 = true;
+                    var vi = 0;
+                    while (vi<len(info.variants) && ok3) {
+                        let v = info.variants[vi];
+                        var fi = 0;
+                        while (fi<len(v.fields) && ok3) {
+                            let r3 = eq_supported_seen(ck, v.fields[fi], s4);
+                            s4 = r3.seen;
+                            if (!r3.ok) {
+                                ok3 = false;
+                            }
+                            fi = fi + 1;
+                        }
+                        vi = vi + 1;
+                    }
+                }
+                Option::None => {
+                }
+            }
+            s4 = map_remove_i64(s4, name);
+            return EqRes {
+                ok: ok3, seen: s4
+            };
+        }
+    }
+}
+fn eq_supported(ck: Checker, ty: Ty) -> bool {
+    var seen: Map<String, i64> = Map::new();
+    let r = eq_supported_seen(ck, ty, seen);
+    return r.ok;
+} // --- Unification / partial substitution ------------------------------------
+fn unify_pattern(ck: Checker, pat: Ty, actual: Ty, subst_in: Map<String, Ty>) -> Map<String, Ty> {
+    if (ty_is_error(actual)) {
+        return subst_in;
+    }
+    var subst = subst_in;
+    match (pat) {
+        Ty::Var(n) => {
+            if (!contains_key(subst, n)) {
+                var m = subst;
+                subst = Map::new();
+                insert(m, n, actual);
+                subst = m;
+            }
+            return subst;
+        }
+        Ty::Vec(a) => {
+            match (actual) {
+                Ty::Vec(b) => {
+                    return unify_pattern(ck, a, b, subst);
+                }
+                _ => {
+                    return subst;
+                }
+            }
+        }
+        Ty::Map(ak, av) => {
+            match (actual) {
+                Ty::Map(bk, bv) => {
+                    var s1 = unify_pattern(ck, ak, bk, subst);
+                    return unify_pattern(ck, av, bv, s1);
+                }
+                _ => {
+                    return subst;
+                }
+            }
+        }
+        Ty::Array(a, _) => {
+            match (actual) {
+                Ty::Array(b, _) => {
+                    return unify_pattern(ck, a, b, subst);
+                }
+                _ => {
+                    return subst;
+                }
+            }
+        }
+        Ty::Enum(n, pa) => {
+            match (actual) {
+                Ty::Enum(an, aa) => {
+                    if (n == an && len(pa) == len(aa)) {
+                        var i = 0;
+                        while (i<len(pa)) {
+                            subst = unify_pattern(ck, pa[i], aa[i], subst);
+                            i = i + 1;
+                        }
+                    }
+                    return subst;
+                }
+                _ => {
+                    return subst;
+                }
+            }
+        }
+        Ty::Named(n, pa) => {
+            var cn = "";
+            var is_known = false;
+            match (actual) {
+                Ty::Struct(x, _) => {
+                    cn = x;
+                    is_known = true;
+                }
+                Ty::Enum(x, _) => {
+                    cn = x;
+                    is_known = true;
+                }
+                _ => {
+                }
+            }
+            if (is_known) {
+                match (get(ck.mono_rev, cn)) {
+                    Option::Some(rev) => {
+                        if (rev.base == n && len(pa) == len(rev.args)) {
+                            var i = 0;
+                            while (i<len(pa)) {
+                                subst = unify_pattern(ck, pa[i], rev.args[i], subst);
+                                i = i + 1;
+                            }
+                        }
+                    }
+                    Option::None => {
+                    }
+                }
+            }
+            return subst;
+        }
+        Ty::Fn(pa, pr) => {
+            match (actual) {
+                Ty::Fn(aa, ar) => {
+                    if (len(pa) == len(aa)) {
+                        var i = 0;
+                        while (i<len(pa)) {
+                            subst = unify_pattern(ck, pa[i], aa[i], subst);
+                            i = i + 1;
+                        }
+                        subst = unify_pattern(ck, pr, ar, subst);
+                    }
+                    return subst;
+                }
+                _ => {
+                    return subst;
+                }
+            }
+        }
+        _ => {
+            return subst;
+        }
+    }
+}
+fn subst_partial(pat: Ty, subst: Map<String, Ty>) -> OptTy {
+    match (pat) {
+        Ty::Var(n) => {
+            match (get(subst, n)) {
+                Option::Some(t) => {
+                    return OptTy {
+                        has: true, ty: t
+                    };
+                }
+                Option::None => {
+                    return OptTy {
+                        has: false, ty: Ty::Unit
+                    };
+                }
+            }
+        }
+        Ty::Vec(t) => {
+            let r = subst_partial(t, subst);
+            if (!r.has) {
+                return OptTy {
+                    has: false, ty: Ty::Unit
+                };
+            }
+            return OptTy {
+                has: true, ty: Ty::Vec(r.ty)
+            };
+        }
+        Ty::Map(k, v) => {
+            let rk = subst_partial(k, subst);
+            if (!rk.has) {
+                return OptTy {
+                    has: false, ty: Ty::Unit
+                };
+            }
+            let rv = subst_partial(v, subst);
+            if (!rv.has) {
+                return OptTy {
+                    has: false, ty: Ty::Unit
+                };
+            }
+            return OptTy {
+                has: true, ty: Ty::Map(rk.ty, rv.ty)
+            };
+        }
+        Ty::Array(t, n) => {
+            let r = subst_partial(t, subst);
+            if (!r.has) {
+                return OptTy {
+                    has: false, ty: Ty::Unit
+                };
+            }
+            return OptTy {
+                has: true, ty: Ty::Array(r.ty, n)
+            };
+        }
+        Ty::Named(n, args) => {
+            var out: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                let r = subst_partial(args[i], subst);
+                if (!r.has) {
+                    return OptTy {
+                        has: false, ty: Ty::Unit
+                    };
+                }
+                push(out, r.ty);
+                i = i + 1;
+            }
+            return OptTy {
+                has: true, ty: Ty::Named(n, out)
+            };
+        }
+        Ty::Enum(n, args) => {
+            var out: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                let r = subst_partial(args[i], subst);
+                if (!r.has) {
+                    return OptTy {
+                        has: false, ty: Ty::Unit
+                    };
+                }
+                push(out, r.ty);
+                i = i + 1;
+            }
+            return OptTy {
+                has: true, ty: Ty::Enum(n, out)
+            };
+        }
+        Ty::Fn(args, ret) => {
+            var out: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                let r = subst_partial(args[i], subst);
+                if (!r.has) {
+                    return OptTy {
+                        has: false, ty: Ty::Unit
+                    };
+                }
+                push(out, r.ty);
+                i = i + 1;
+            }
+            let rr = subst_partial(ret, subst);
+            if (!rr.has) {
+                return OptTy {
+                    has: false, ty: Ty::Unit
+                };
+            }
+            return OptTy {
+                has: true, ty: Ty::Fn(out, rr.ty)
+            };
+        }
+        _ => {
+            return OptTy {
+                has: true, ty: pat
+            };
+        }
+    }
+}
+fn solve_all(tps: Vec<TypeParam>, subst: Map<String, Ty>) -> OptArgs {
+    var out: Vec<Ty> = Vec::new();
+    var i = 0;
+    while (i<len(tps)) {
+        match (get(subst, tps[i].name)) {
+            Option::Some(t) => {
+                push(out, t);
+            }
+            Option::None => {
+                var empty: Vec<Ty> = Vec::new();
+                return OptArgs {
+                    has: false, args: empty
+                };
+            }
+        }
+        i = i + 1;
+    }
+    return OptArgs {
+        has: true, args: out
+    };
+}
+fn fresh_mono_name(ck_in: Checker, kind: i64, base: String, args: Vec<Ty>) -> StrRes {
+    let enc = mono_kind_debug(kind) + "|" + base + "|" + type_list_key(args);
+    let h = fnv1a_string(enc);
+    let hx = hex16(h);
+    var name = base + "__g" + hx;
+    var suffix = 0;
+    var c = ck_in;
+    while (contains_key(c.used_names, name)) {
+        suffix = suffix + 1;
+        name = base + "__g" + hx + "_" + to_string(suffix);
+    }
+    c = ck_set_used_name(c, name);
+    c = ck_set_mono_rev(c, name, MonoRevInfo {
+        kind: kind, base: base, args: args
+    });
+    return StrRes {
+        ck: c, val: name
+    };
+}
+fn check_limits(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -> BoolRes {
+    if (ck_in.mono_total >= 4096) {
+        let msg = "monomorphization limit exceeded: " + to_string(ck_in.mono_total) + " total instantiations (limit 4096); at `" + base + "` with " + type_list_key(args);
+        var c = ck_push_diag(ck_in, diag_new("E0801", msg, span));
+        return BoolRes {
+            ck: c, val: false
+        };
+    }
+    var per = 0;
+    match (get(ck_in.mono_per_def, base)) {
+        Option::Some(v) => {
+            per = v;
+        }
+        Option::None => {
+        }
+    }
+    if (per >= 256) {
+        let msg2 = "monomorphization limit exceeded for `" + base + "`: " + to_string(per) + " instantiations (limit 256); at " + type_list_key(args);
+        var c2 = ck_push_diag(ck_in, diag_new("E0802", msg2, span));
+        return BoolRes {
+            ck: c2, val: false
+        };
+    }
+    var c3 = ck_in;
+    c3.mono_total = c3.mono_total + 1;
+    c3 = ck_set_mono_per_def(c3, base, per + 1);
+    return BoolRes {
+        ck: c3, val: true
+    };
+}
+fn check_bounds_now(ck_in: Checker, tps: Vec<TypeParam>, args: Vec<Ty>, span: Span) -> Checker {
+    var c = ck_in;
+    var i = 0;
+    while (i<len(tps)) {
+        if (i<len(args)) {
+            let tp = tps[i];
+            let arg = args[i];
+            var bi = 0;
+            while (bi<len(tp.bounds)) {
+                let bound = tp.bounds[bi];
+                if (!contains_key(c.trait_defs, bound)) {
+                    c = ck_push_diag(c, diag_new("E0901", "unknown trait `" + bound + "` in bound", span));
+                } else if (!contains_key(c.impls_keys, bound + "|" + ty_key(arg))) {
+                    c = ck_push_diag(c, diag_new("E0902", "trait bound not satisfied: `" + ty_name(arg) + "` does not implement `" + bound + "`", span));
+                }
+                bi = bi + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return c;
+}
+fn resolve_ty(ck_in: Checker, raw: Ty, subst: Map<String, Ty>, span: Span) -> TyRes {
+    var c = ck_in;
+    match (raw) {
+        Ty::I64 => {
+            return TyRes {
+                ck: c, ty: Ty::I64
+            };
+        }
+        Ty::F64 => {
+            return TyRes {
+                ck: c, ty: Ty::F64
+            };
+        }
+        Ty::Bool => {
+            return TyRes {
+                ck: c, ty: Ty::Bool
+            };
+        }
+        Ty::String => {
+            return TyRes {
+                ck: c, ty: Ty::String
+            };
+        }
+        Ty::Unit => {
+            return TyRes {
+                ck: c, ty: Ty::Unit
+            };
+        }
+        Ty::Error => {
+            return TyRes {
+                ck: c, ty: Ty::Error
+            };
+        }
+        Ty::Var(n) => {
+            match (get(subst, n)) {
+                Option::Some(t) => {
+                    return TyRes {
+                        ck: c, ty: t
+                    };
+                }
+                Option::None => {
+                    c = ck_push_diag(c, diag_new("E0111", "unknown type parameter `" + n + "`", span));
+                    return TyRes {
+                        ck: c, ty: Ty::Error
+                    };
+                }
+            }
+        }
+        Ty::Vec(t) => {
+            let r = resolve_ty(c, t, subst, span);
+            return TyRes {
+                ck: r.ck, ty: Ty::Vec(r.ty)
+            };
+        }
+        Ty::Map(k, v) => {
+            let kr = resolve_ty(c, k, subst, span);
+            c = kr.ck;
+            let vr = resolve_ty(c, v, subst, span);
+            c = vr.ck;
+            if (kr.ty != Ty::I64 && kr.ty != Ty::String && !ty_is_error(kr.ty)) {
+                c = ck_push_diag(c, diag_new("E0111", "Map keys must be `String` or `i64`, found `" + ty_name(kr.ty) + "`", span));
+            }
+            return TyRes {
+                ck: c, ty: Ty::Map(kr.ty, vr.ty)
+            };
+        }
+        Ty::Array(t, n) => {
+            let r = resolve_ty(c, t, subst, span);
+            return TyRes {
+                ck: r.ck, ty: Ty::Array(r.ty, n)
+            };
+        }
+        Ty::Fn(argsv, ret) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(argsv)) {
+                let r = resolve_ty(c, argsv[i], subst, span);
+                c = r.ck;
+                push(na, r.ty);
+                i = i + 1;
+            }
+            let rr = resolve_ty(c, ret, subst, span);
+            c = rr.ck;
+            return TyRes {
+                ck: c, ty: Ty::Fn(na, rr.ty)
+            };
+        }
+        Ty::Named(name, args) => {
+            var ra: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                let r = resolve_ty(c, args[i], subst, span);
+                c = r.ck;
+                push(ra, r.ty);
+                i = i + 1;
+            }
+            if (name == "RunResult" && len(ra) == 0) {
+                var empty0: Vec<Ty> = Vec::new();
+                return TyRes {
+                    ck: c, ty: Ty::Struct("RunResult", empty0)
+                };
+            }
+            if (contains_key(c.generic_structs, name)) {
+                let ir = instantiate_struct(c, name, ra, span);
+                c = ir.ck;
+                if (ir.val == "$error") {
+                    return TyRes {
+                        ck: c, ty: Ty::Error
+                    };
+                }
+                var empty1: Vec<Ty> = Vec::new();
+                return TyRes {
+                    ck: c, ty: Ty::Struct(ir.val, empty1)
+                };
+            }
+            if (contains_key(c.generic_enums, name)) {
+                let er = instantiate_enum(c, name, ra, span);
+                c = er.ck;
+                if (er.val == "$error") {
+                    return TyRes {
+                        ck: c, ty: Ty::Error
+                    };
+                }
+                var empty2: Vec<Ty> = Vec::new();
+                return TyRes {
+                    ck: c, ty: Ty::Enum(er.val, empty2)
+                };
+            }
+            if (contains_key(c.structs, name)) {
+                if (len(ra) == 0) {
+                    var empty3: Vec<Ty> = Vec::new();
+                    return TyRes {
+                        ck: c, ty: Ty::Struct(name, empty3)
+                    };
+                }
+                c = ck_push_diag(c, diag_new("E0111", "type `" + name + "` does not take type arguments", span));
+                return TyRes {
+                    ck: c, ty: Ty::Error
+                };
+            }
+            if (contains_key(c.enums, name)) {
+                if (len(ra) == 0) {
+                    var empty4: Vec<Ty> = Vec::new();
+                    return TyRes {
+                        ck: c, ty: Ty::Enum(name, empty4)
+                    };
+                }
+                c = ck_push_diag(c, diag_new("E0111", "type `" + name + "` does not take type arguments", span));
+                return TyRes {
+                    ck: c, ty: Ty::Error
+                };
+            }
+            if (name == "Option" && len(ra) == 1) {
+                return TyRes {
+                    ck: c, ty: Ty::Enum("Option", ra)
+                };
+            }
+            if (name == "Result" && len(ra) == 2) {
+                return TyRes {
+                    ck: c, ty: Ty::Enum("Result", ra)
+                };
+            }
+            c = ck_push_diag(c, diag_new("E0111", "unknown type `" + name + "`", span));
+            return TyRes {
+                ck: c, ty: Ty::Error
+            };
+        }
+        Ty::Struct(name, args) => {
+            if (len(args) == 0) {
+                var empty5: Vec<Ty> = Vec::new();
+                return TyRes {
+                    ck: c, ty: Ty::Struct(name, empty5)
+                };
+            }
+            var r2: Vec<Ty> = Vec::new();
+            var i2 = 0;
+            while (i2<len(args)) {
+                let r = resolve_ty(c, args[i2], subst, span);
+                c = r.ck;
+                push(r2, r.ty);
+                i2 = i2 + 1;
+            }
+            return TyRes {
+                ck: c, ty: Ty::Struct(name, r2)
+            };
+        }
+        Ty::Enum(name, args) => {
+            var r2: Vec<Ty> = Vec::new();
+            var i2 = 0;
+            while (i2<len(args)) {
+                let r = resolve_ty(c, args[i2], subst, span);
+                c = r.ck;
+                push(r2, r.ty);
+                i2 = i2 + 1;
+            }
+            if (name == "Option" || name == "Result") {
+                return TyRes {
+                    ck: c, ty: Ty::Enum(name, r2)
+                };
+            }
+            if (contains_key(c.enums, name)) {
+                var empty6: Vec<Ty> = Vec::new();
+                return TyRes {
+                    ck: c, ty: Ty::Enum(name, empty6)
+                };
+            }
+            c = ck_push_diag(c, diag_new("E0111", "unknown type `" + name + "`", span));
+            return TyRes {
+                ck: c, ty: Ty::Error
+            };
+        }
+    }
+}
+fn instantiate_struct(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -> StrRes {
+    var c = ck_in;
+    let key = "Struct|" + base + "|" + type_list_key(args);
+    match (get(c.mono_cache, key)) {
+        Option::Some(n) => {
+            return StrRes {
+                ck: c, val: n
+            };
+        }
+        Option::None => {
+        }
+    }
+    var tmpl = dummy_struct_tmpl();
+    match (get(c.generic_structs, base)) {
+        Option::Some(t) => {
+            tmpl = t;
+        }
+        Option::None => {
+            return StrRes {
+                ck: c, val: "$error"
+            };
+        }
+    }
+    if (len(tmpl.type_params) != len(args)) {
+        let msg = "generic struct `" + base + "` expects " + to_string(len(tmpl.type_params)) + " type argument(s), found " + to_string(len(args));
+        c = ck_push_diag(c, diag_new("E0111", msg, span));
+        c = ck_set_mono_cache(c, key, "$error");
+        return StrRes {
+            ck: c, val: "$error"
+        };
+    }
+    let lim = check_limits(c, base, args, span);
+    c = lim.ck;
+    if (!lim.val) {
+        c = ck_set_mono_cache(c, key, "$error");
+        return StrRes {
+            ck: c, val: "$error"
+        };
+    }
+    let cn = fresh_mono_name(c, 1, base, args);
+    c = cn.ck;
+    c = ck_set_mono_cache(c, key, cn.val);
+    c = ck_push_bound(c, PendingBound {
+        tps: tmpl.type_params, args: args, span: span
+    });
+    var sm: Map<String, Ty> = Map::new();
+    var si = 0;
+    while (si<len(tmpl.type_params)) {
+        insert(sm, tmpl.type_params[si].name, args[si]);
+        si = si + 1;
+    }
+    var empty_s: Vec<NameTy> = Vec::new();
+    c = ck_set_struct(c, cn.val, StructInfo {
+        fields: empty_s
+    });
+    var empty_m: Map<String, Ty> = Map::new();
+    var fields: Vec<NameTy> = Vec::new();
+    var ast_fields: Vec<Field> = Vec::new();
+    var fi = 0;
+    while (fi<len(tmpl.fields)) {
+        let f = tmpl.fields[fi];
+        let st = subst_ty_vars(f.ty, sm);
+        let r = resolve_ty(c, st, empty_m, f.span);
+        c = r.ck;
+        push(fields, NameTy {
+            name: f.name, ty: r.ty
+        });
+        push(ast_fields, Field {
+            name: f.name, ty: r.ty, span: f.span
+        });
+        fi = fi + 1;
+    }
+    c = ck_set_struct(c, cn.val, StructInfo {
+        fields: fields
+    });
+    var empty_tp: Vec<TypeParam> = Vec::new();
+    c = ck_push_out_struct(c, StructDef {
+        name: cn.val, type_params: empty_tp, fields: ast_fields, span: tmpl.span
+    });
+    return StrRes {
+        ck: c, val: cn.val
+    };
+}
+fn dummy_struct_tmpl() -> StructDef {
+    var tps: Vec<TypeParam> = Vec::new();
+    var fs: Vec<Field> = Vec::new();
+    return StructDef {
+        name: "", type_params: tps, fields: fs, span: span_new(0, 0)
+    };
+}
+fn instantiate_enum(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -> StrRes {
+    var c = ck_in;
+    let key = "Enum|" + base + "|" + type_list_key(args);
+    match (get(c.mono_cache, key)) {
+        Option::Some(n) => {
+            return StrRes {
+                ck: c, val: n
+            };
+        }
+        Option::None => {
+        }
+    }
+    var tmpl = dummy_enum_tmpl();
+    match (get(c.generic_enums, base)) {
+        Option::Some(t) => {
+            tmpl = t;
+        }
+        Option::None => {
+            return StrRes {
+                ck: c, val: "$error"
+            };
+        }
+    }
+    if (len(tmpl.type_params) != len(args)) {
+        let msg = "generic enum `" + base + "` expects " + to_string(len(tmpl.type_params)) + " type argument(s), found " + to_string(len(args));
+        c = ck_push_diag(c, diag_new("E0111", msg, span));
+        c = ck_set_mono_cache(c, key, "$error");
+        return StrRes {
+            ck: c, val: "$error"
+        };
+    }
+    let lim = check_limits(c, base, args, span);
+    c = lim.ck;
+    if (!lim.val) {
+        c = ck_set_mono_cache(c, key, "$error");
+        return StrRes {
+            ck: c, val: "$error"
+        };
+    }
+    let cn = fresh_mono_name(c, 2, base, args);
+    c = cn.ck;
+    c = ck_set_mono_cache(c, key, cn.val);
+    c = ck_push_bound(c, PendingBound {
+        tps: tmpl.type_params, args: args, span: span
+    });
+    var sm: Map<String, Ty> = Map::new();
+    var si = 0;
+    while (si<len(tmpl.type_params)) {
+        insert(sm, tmpl.type_params[si].name, args[si]);
+        si = si + 1;
+    }
+    var empty_v: Vec<VariantInfo> = Vec::new();
+    c = ck_set_enum(c, cn.val, EnumInfo {
+        variants: empty_v
+    });
+    var empty_m: Map<String, Ty> = Map::new();
+    var variants: Vec<VariantDef> = Vec::new();
+    var info_vars: Vec<VariantInfo> = Vec::new();
+    var vi = 0;
+    while (vi<len(tmpl.variants)) {
+        let v = tmpl.variants[vi];
+        var fields: Vec<Ty> = Vec::new();
+        var fi = 0;
+        while (fi<len(v.fields)) {
+            let st = subst_ty_vars(v.fields[fi], sm);
+            let r = resolve_ty(c, st, empty_m, v.span);
+            c = r.ck;
+            push(fields, r.ty);
+            fi = fi + 1;
+        }
+        push(variants, VariantDef {
+            name: v.name, fields: fields, span: v.span
+        });
+        push(info_vars, VariantInfo {
+            name: v.name, fields: fields
+        });
+        vi = vi + 1;
+    }
+    c = ck_set_enum(c, cn.val, EnumInfo {
+        variants: info_vars
+    });
+    var empty_tp: Vec<TypeParam> = Vec::new();
+    c = ck_push_out_enum(c, EnumDef {
+        name: cn.val, type_params: empty_tp, variants: variants, span: tmpl.span
+    });
+    return StrRes {
+        ck: c, val: cn.val
+    };
+}
+fn dummy_enum_tmpl() -> EnumDef {
+    var tps: Vec<TypeParam> = Vec::new();
+    var vs: Vec<VariantDef> = Vec::new();
+    return EnumDef {
+        name: "", type_params: tps, variants: vs, span: span_new(0, 0)
+    };
+}
+fn instantiate_func(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -> StrRes {
+    var c = ck_in;
+    let key = "Func|" + base + "|" + type_list_key(args);
+    match (get(c.mono_cache, key)) {
+        Option::Some(n) => {
+            return StrRes {
+                ck: c, val: n
+            };
+        }
+        Option::None => {
+        }
+    }
+    var tmpl = dummy_func_tmpl();
+    match (get(c.generic_funcs, base)) {
+        Option::Some(t) => {
+            tmpl = t;
+        }
+        Option::None => {
+            return StrRes {
+                ck: c, val: "$error"
+            };
+        }
+    }
+    if (len(tmpl.type_params) != len(args)) {
+        let msg = "generic function `" + base + "` expects " + to_string(len(tmpl.type_params)) + " type argument(s), found " + to_string(len(args));
+        c = ck_push_diag(c, diag_new("E0203", msg, span));
+        return StrRes {
+            ck: c, val: "$error"
+        };
+    }
+    c = check_bounds_now(c, tmpl.type_params, args, span);
+    let lim = check_limits(c, base, args, span);
+    c = lim.ck;
+    if (!lim.val) {
+        c = ck_set_mono_cache(c, key, "$error");
+        return StrRes {
+            ck: c, val: "$error"
+        };
+    }
+    let cn = fresh_mono_name(c, 0, base, args);
+    c = cn.ck;
+    c = ck_set_mono_cache(c, key, cn.val);
+    var sm: Map<String, Ty> = Map::new();
+    var si = 0;
+    while (si<len(tmpl.type_params)) {
+        insert(sm, tmpl.type_params[si].name, args[si]);
+        si = si + 1;
+    }
+    var f = tmpl;
+    f.name = cn.val;
+    var empty_tp: Vec<TypeParam> = Vec::new();
+    f.type_params = empty_tp;
+    f = subst_func_types(f, sm);
+    c = ck_set_concrete_raw(c, cn.val, f);
+    let rr = reach_concrete(c, cn.val, span);
+    c = rr.ck;
+    return StrRes {
+        ck: c, val: cn.val
+    };
+}
+fn dummy_func_tmpl() -> Func {
+    var tps: Vec<TypeParam> = Vec::new();
+    var params: Vec<Param> = Vec::new();
+    return Func {
+        name: "", type_params: tps, params: params, ret: Ty::Unit, body: empty_block(), span: span_new(0, 0)
+    };
+}
+fn reach_concrete(ck_in: Checker, name: String, span: Span) -> SigRes {
+    var c = ck_in;
+    if (!contains_key(c.queued_funcs, name)) {
+        match (get(c.concrete_raw, name)) {
+            Option::None => {
+                return SigRes {
+                    ck: c, has: false, sig: empty_sig()
+                };
+            }
+            Option::Some(raw) => {
+                var f = raw;
+                var params: Vec<Param> = Vec::new();
+                var empty_m: Map<String, Ty> = Map::new();
+                var i = 0;
+                while (i<len(f.params)) {
+                    let p = f.params[i];
+                    let r = resolve_ty(c, p.ty, empty_m, p.span);
+                    c = r.ck;
+                    push(params, Param {
+                        name: p.name, ty: r.ty, span: p.span
+                    });
+                    i = i + 1;
+                }
+                f.params = params;
+                let er = resolve_ty(c, f.ret, empty_m, f.span);
+                c = er.ck;
+                f.ret = er.ty;
+                var ps: Vec<Ty> = Vec::new();
+                i = 0;
+                while (i<len(f.params)) {
+                    push(ps, f.params[i].ty);
+                    i = i + 1;
+                }
+                let sig = Sig {
+                    params: ps, ret: f.ret
+                };
+                c = ck_set_sig(c, name, sig);
+                c = ck_set_queued(c, name);
+                c = ck_push_pending_func(c, f);
+                return SigRes {
+                    ck: c, has: true, sig: sig
+                };
+            }
+        }
+    }
+    match (get(c.sigs, name)) {
+        Option::Some(sig) => {
+            return SigRes {
+                ck: c, has: true, sig: sig
+            };
+        }
+        Option::None => {
+            return SigRes {
+                ck: c, has: false, sig: empty_sig()
+            };
+        }
+    }
+}
+fn check_place(ck_in: Checker, target: Expr) -> ExprRes {
+    var c = ck_in;
+    let span = target.span;
+    var ty = Ty::Error;
+    let k = target.kind;
+    match (k) {
+        ExprKind::Var(name) => {
+            let lk = ck_lookup(c, name);
+            if (!lk.found) {
+                c = ck_push_diag(c, diag_new("E0201", "undefined variable `" + name + "`", span));
+                ty = Ty::Error;
+            } else {
+                if (!lk.v.mutable) {
+                    c = ck_push_diag(c, diag_new("E0302", "cannot mutate immutable `" + name + "` (declared with `let`)", span));
+                }
+                ty = lk.v.ty;
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Var(name), span: span, ty: ty
+                }, ty: ty
+            };
+        }
+        ExprKind::Field(f) => {
+            let br = check_place(c, f.base);
+            c = br.ck;
+            let bty = br.ty;
+            var got = false;
+            match (bty) {
+                Ty::Struct(name, _) => {
+                    let fo = ck_struct_fields(c, name);
+                    if (fo.found) {
+                        var i = 0;
+                        while (i<len(fo.fields)) {
+                            if (fo.fields[i].name == f.field) {
+                                ty = fo.fields[i].ty;
+                                got = true;
+                            }
+                            i = i + 1;
+                        }
+                        if (!got) {
+                            c = ck_push_diag(c, diag_new("E0404", "struct `" + name + "` has no field `" + f.field + "`", span));
+                            ty = Ty::Error;
+                        }
+                    } else {
+                        ty = Ty::Error;
+                    }
+                }
+                _ => {
+                    if (!ty_is_error(bty)) {
+                        c = ck_push_diag(c, diag_new("E0404", "cannot access field `" + f.field + "` on `" + ty_name(bty) + "`", span));
+                        ty = Ty::Error;
+                    } else {
+                        ty = Ty::Error;
+                    }
+                }
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Field(FieldExpr {
+                        base: br.expr, field: f.field
+                    }), span: span, ty: ty
+                }, ty: ty,
+            };
+        }
+        ExprKind::Index(ix) => {
+            let br = check_place(c, ix.base);
+            c = br.ck;
+            let bty = br.ty;
+            let ispan = ix.index.span;
+            let ir = expr(c, ix.index, Option::Some(Ty::I64));
+            c = ir.ck;
+            let ity = ir.ty;
+            if (ity != Ty::I64 && !ty_is_error(ity)) {
+                c = ck_push_diag(c, diag_new("E0405", "index must be `i64`, found `" + ty_name(ity) + "`", ispan));
+            }
+            match (bty) {
+                Ty::Array(elem, _) => {
+                    ty = elem;
+                }
+                Ty::Vec(elem) => {
+                    ty = elem;
+                }
+                Ty::Error => {
+                    ty = Ty::Error;
+                }
+                _ => {
+                    c = ck_push_diag(c, diag_new("E0405", "type `" + ty_name(bty) + "` cannot be indexed", span));
+                    ty = Ty::Error;
+                }
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Index(IndexExpr {
+                        base: br.expr, index: ir.expr
+                    }), span: span, ty: ty
+                }, ty: ty,
+            };
+        }
+        _ => {
+            c = ck_push_diag(c, diag_new("E0310", "invalid assignment target", span));
+            ty = Ty::Error;
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: target.kind, span: span, ty: ty
+                }, ty: ty
+            };
+        }
+    }
+}
+fn check_pattern(ck_in: Checker, pat_in: Pattern, ty: Ty, bindings_in: Vec<NameTy>, seen_in: Map<String, i64>) -> PatRes {
+    var c = ck_in;
+    var bindings = bindings_in;
+    var seen = seen_in;
+    if (ty_is_error(ty)) {
+        return PatRes {
+            ck: c, pat: pat_in, bindings: bindings, seen: seen
+        };
+    }
+    match (pat_in) {
+        Pattern::Wild(sp) => {
+            return PatRes {
+                ck: c, pat: Pattern::Wild(sp), bindings: bindings, seen: seen
+            };
+        }
+        Pattern::Binding(name, sp) => {
+            if (contains_key(seen, name)) {
+                c = ck_push_diag(c, diag_new("E0311", "duplicate pattern binding `" + name + "`", sp));
+            } else {
+                var sm = seen;
+                seen = Map::new();
+                insert(sm, name, 1);
+                seen = sm;
+                push(bindings, NameTy {
+                    name: name, ty: ty
+                });
+            }
+            return PatRes {
+                ck: c, pat: Pattern::Binding(name, sp), bindings: bindings, seen: seen
+            };
+        }
+        Pattern::Int(v, sp) => {
+            if (ty != Ty::I64) {
+                c = ck_push_diag(c, diag_new("E0308", "integer pattern cannot match `" + ty_name(ty) + "`", sp));
+            }
+            return PatRes {
+                ck: c, pat: Pattern::Int(v, sp), bindings: bindings, seen: seen
+            };
+        }
+        Pattern::Float(v, sp) => {
+            if (ty != Ty::F64) {
+                c = ck_push_diag(c, diag_new("E0308", "float pattern cannot match `" + ty_name(ty) + "`", sp));
+            }
+            return PatRes {
+                ck: c, pat: Pattern::Float(v, sp), bindings: bindings, seen: seen
+            };
+        }
+        Pattern::Bool(v, sp) => {
+            if (ty != Ty::Bool) {
+                c = ck_push_diag(c, diag_new("E0308", "bool pattern cannot match `" + ty_name(ty) + "`", sp));
+            }
+            return PatRes {
+                ck: c, pat: Pattern::Bool(v, sp), bindings: bindings, seen: seen
+            };
+        }
+        Pattern::Str(v, sp) => {
+            if (ty != Ty::String) {
+                c = ck_push_diag(c, diag_new("E0308", "string pattern cannot match `" + ty_name(ty) + "`", sp));
+            }
+            return PatRes {
+                ck: c, pat: Pattern::Str(v, sp), bindings: bindings, seen: seen
+            };
+        }
+        Pattern::Enum(ep) => {
+            match (ty) {
+                Ty::Enum(ename, args) => {
+                    var epath = ep.enum_path;
+                    var pat_enum = join(epath, "::");
+                    if (pat_enum != ename) {
+                        match (get(c.mono_rev, ename)) {
+                            Option::Some(info) => {
+                                if (info.kind == 2 && pat_enum == info.base) {
+                                    epath = Vec::new();
+                                    push(epath, ename);
+                                    pat_enum = ename;
+                                }
+                            }
+                            Option::None => {
+                            }
+                        }
+                    }
+                    if (pat_enum != ename) {
+                        c = ck_push_diag(c, diag_new("E0308", "pattern expects enum `" + pat_enum + "` but scrutinee is `" + ename + "`", ep.span));
+                        return PatRes {
+                            ck: c, pat: Pattern::Enum(EnumPattern {
+                                enum_path: epath, variant: ep.variant, subs: ep.subs, span: ep.span
+                            }), bindings: bindings, seen: seen
+                        };
+                    }
+                    let vo = ck_enum_variants(c, ename, args);
+                    if (!vo.found) {
+                        return PatRes {
+                            ck: c, pat: Pattern::Enum(EnumPattern {
+                                enum_path: epath, variant: ep.variant, subs: ep.subs, span: ep.span
+                            }), bindings: bindings, seen: seen
+                        };
+                    }
+                    var fields: Vec<Ty> = Vec::new();
+                    var found = false;
+                    var vi = 0;
+                    while (vi<len(vo.variants)) {
+                        if (vo.variants[vi].name == ep.variant) {
+                            fields = vo.variants[vi].fields;
+                            found = true;
+                        }
+                        vi = vi + 1;
+                    }
+                    if (!found) {
+                        c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + ep.variant + "` for enum `" + ename + "`", ep.span));
+                        return PatRes {
+                            ck: c, pat: Pattern::Enum(EnumPattern {
+                                enum_path: epath, variant: ep.variant, subs: ep.subs, span: ep.span
+                            }), bindings: bindings, seen: seen
+                        };
+                    }
+                    if (len(fields) != len(ep.subs)) {
+                        let msg = "variant `" + ep.variant + "` expects " + to_string(len(fields)) + " field(s), pattern has " + to_string(len(ep.subs));
+                        c = ck_push_diag(c, diag_new("E0408", msg, ep.span));
+                        return PatRes {
+                            ck: c, pat: Pattern::Enum(EnumPattern {
+                                enum_path: epath, variant: ep.variant, subs: ep.subs, span: ep.span
+                            }), bindings: bindings, seen: seen
+                        };
+                    }
+                    var subs: Vec<Pattern> = Vec::new();
+                    var i = 0;
+                    while (i<len(ep.subs)) {
+                        let sr = check_pattern(c, ep.subs[i], fields[i], bindings, seen);
+                        c = sr.ck;
+                        bindings = sr.bindings;
+                        seen = sr.seen;
+                        push(subs, sr.pat);
+                        i = i + 1;
+                    }
+                    return PatRes {
+                        ck: c, pat: Pattern::Enum(EnumPattern {
+                            enum_path: epath, variant: ep.variant, subs: subs, span: ep.span
+                        }), bindings: bindings, seen: seen,
+                    };
+                }
+                _ => {
+                    c = ck_push_diag(c, diag_new("E0308", "enum pattern cannot match `" + ty_name(ty) + "`", ep.span));
+                    return PatRes {
+                        ck: c, pat: Pattern::Enum(ep), bindings: bindings, seen: seen
+                    };
+                }
+            }
+        }
+    }
+}
+fn pat_is_wild_or_bind(p: Pattern) -> bool {
+    match (p) {
+        Pattern::Wild(_) => {
+            return true;
+        }
+        Pattern::Binding(_, _) => {
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn pat_is_bool(p: Pattern, v: bool) -> bool {
+    match (p) {
+        Pattern::Bool(b, _) => {
+            return b == v;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn pat_is_variant(p: Pattern, vname: String, ename: String, ck: Checker) -> bool {
+    match (p) {
+        Pattern::Enum(ep) => {
+            if (ep.variant != vname) {
+                return false;
+            }
+            let j = join(ep.enum_path, "::");
+            if (j == ename) {
+                return true;
+            }
+            match (get(ck.mono_rev, ename)) {
+                Option::Some(info) => {
+                    return info.base == j;
+                }
+                Option::None => {
+                    return false;
+                }
+            }
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn pat_enum_sub_at(p: Pattern, idx: i64) -> OptPattern {
+    match (p) {
+        Pattern::Enum(ep) => {
+            if (idx<len(ep.subs)) {
+                return OptPattern {
+                    has: true, pat: ep.subs[idx]
+                };
+            }
+            return OptPattern {
+                has: false, pat: Pattern::Wild(span_new(0, 0))
+            };
+        }
+        _ => {
+            return OptPattern {
+                has: false, pat: Pattern::Wild(span_new(0, 0))
+            };
+        }
+    }
+}
+struct OptPattern {
+    has: bool, pat: Pattern,
+}
+fn is_exhaustive(ck: Checker, ty: Ty, pats: Vec<Pattern>) -> bool {
+    var i = 0;
+    while (i<len(pats)) {
+        if (pat_is_wild_or_bind(pats[i])) {
+            return true;
+        }
+        i = i + 1;
+    }
+    match (ty) {
+        Ty::Bool => {
+            var seen_t = false;
+            var seen_f = false;
+            var j = 0;
+            while (j<len(pats)) {
+                if (pat_is_bool(pats[j], true)) {
+                    seen_t = true;
+                }
+                if (pat_is_bool(pats[j], false)) {
+                    seen_f = true;
+                }
+                j = j + 1;
+            }
+            return seen_t && seen_f;
+        }
+        Ty::Enum(ename, args) => {
+            let vo = ck_enum_variants(ck, ename, args);
+            if (!vo.found) {
+                return false;
+            }
+            var vi = 0;
+            while (vi<len(vo.variants)) {
+                let vname = vo.variants[vi].name;
+                let fields = vo.variants[vi].fields;
+                var arms: Vec<Pattern> = Vec::new();
+                var pi = 0;
+                while (pi<len(pats)) {
+                    if (pat_is_variant(pats[pi], vname, ename, ck)) {
+                        push(arms, pats[pi]);
+                    }
+                    pi = pi + 1;
+                }
+                if (len(arms) == 0) {
+                    return false;
+                }
+                if (len(fields)> 0) {
+                    var fi = 0;
+                    while (fi<len(fields)) {
+                        var subpats: Vec<Pattern> = Vec::new();
+                        var ai = 0;
+                        while (ai<len(arms)) {
+                            let sp = pat_enum_sub_at(arms[ai], fi);
+                            if (sp.has) {
+                                push(subpats, sp.pat);
+                            }
+                            ai = ai + 1;
+                        }
+                        if (!is_exhaustive(ck, fields[fi], subpats)) {
+                            return false;
+                        }
+                        fi = fi + 1;
+                    }
+                }
+                vi = vi + 1;
+            }
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn block(ck_in: Checker, b_in: Block) -> BlockRes {
+    var c = ck_in;
+    c = ck_push_scope_empty(c);
+    var diverged = false;
+    var stmts: Vec<Stmt> = Vec::new();
+    var i = 0;
+    while (i<len(b_in.stmts)) {
+        let s = b_in.stmts[i];
+        if (len(c.diags) >= 20) {
+            push(stmts, s);
+        } else if (diverged) {
+            c = ck_push_diag(c, diag_warning("E0313", "unreachable statement after a diverging statement", stmt_span(s)));
+            push(stmts, s);
+        } else {
+            let sr = stmt(c, s);
+            c = sr.ck;
+            push(stmts, sr.stmt);
+            if (stmt_diverges(sr.stmt)) {
+                diverged = true;
+            }
+        }
+        i = i + 1;
+    }
+    c = ck_pop_scope(c);
+    return BlockRes {
+        ck: c, block: Block {
+            stmts: stmts
+        }
+    };
+}
+fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
+    var c = ck_in;
+    match (s) {
+        Stmt::Let(st) => {
+            var ann: Option<Ty> = Option::None;
+            match (st.ty_ann) {
+                Option::Some(t) => {
+                    var empty_m: Map<String, Ty> = Map::new();
+                    let r = resolve_ty(c, t, empty_m, st.span);
+                    c = r.ck;
+                    ann = Option::Some(r.ty);
+                }
+                Option::None => {
+                }
+            }
+            let ir = expr(c, st.init, ann);
+            c = ir.ck;
+            let init_ty = ir.ty;
+            var ty = Ty::Error;
+            var have_ann = false;
+            match (ann) {
+                Option::Some(a) => {
+                    have_ann = true;
+                    if (!ty_is_error(init_ty) && !ty_is_error(a) && a != init_ty) {
+                        let msg = "cannot initialize `" + st.name + "` of type `" + ty_name(a) + "` with value of type `" + ty_name(init_ty) + "`";
+                        c = ck_push_diag(c, diag_new("E0303", msg, st.span));
+                    }
+                    ty = a;
+                }
+                Option::None => {
+                }
+            }
+            if (!have_ann) {
+                ty = init_ty;
+            }
+            if (ck_scope_last_has(c, st.name)) {
+                c = ck_push_diag(c, diag_new("E0301", "`" + st.name + "` is already declared in this scope", st.span));
+            } else {
+                c = ck_scope_insert(c, st.name, VarInfo {
+                    ty: ty, mutable: st.mutable
+                });
+            }
+            return StmtRes {
+                ck: c, stmt: Stmt::Let(LetStmt {
+                    name: st.name, mutable: st.mutable, ty_ann: ann, init: ir.expr, span: st.span
+                }),
+            };
+        }
+        Stmt::Assign(st) => {
+            let pr = check_place(c, st.target);
+            c = pr.ck;
+            let target_ty = pr.ty;
+            var expected: Option<Ty> = Option::None;
+            if (!ty_is_error(target_ty)) {
+                expected = Option::Some(target_ty);
+            }
+            let vr = expr(c, st.value, expected);
+            c = vr.ck;
+            let vty = vr.ty;
+            if (!ty_is_error(target_ty) && !ty_is_error(vty) && target_ty != vty) {
+                let msg = "cannot assign `" + ty_name(vty) + "` to target of type `" + ty_name(target_ty) + "`";
+                c = ck_push_diag(c, diag_new("E0303", msg, st.span));
+            }
+            return StmtRes {
+                ck: c, stmt: Stmt::Assign(AssignStmt {
+                    target: pr.expr, value: vr.expr, span: st.span
+                }),
+            };
+        }
+        Stmt::If(st) => {
+            let cr = expr(c, st.cond, Option::None);
+            c = cr.ck;
+            let cty = cr.ty;
+            if (cty != Ty::Bool && !ty_is_error(cty)) {
+                c = ck_push_diag(c, diag_new("E0304", "`if` condition must be `bool`, found `" + ty_name(cty) + "`", st.span));
+            }
+            let tr = block(c, st.then);
+            c = tr.ck;
+            var els: Option<Block> = Option::None;
+            match (st.els) {
+                Option::Some(eb) => {
+                    let er = block(c, eb);
+                    c = er.ck;
+                    els = Option::Some(er.block);
+                }
+                Option::None => {
+                }
+            }
+            return StmtRes {
+                ck: c, stmt: Stmt::If(IfStmt {
+                    cond: cr.expr, then: tr.block, els: els, span: st.span
+                }),
+            };
+        }
+        Stmt::While(st) => {
+            let cr = expr(c, st.cond, Option::None);
+            c = cr.ck;
+            let cty = cr.ty;
+            if (cty != Ty::Bool && !ty_is_error(cty)) {
+                c = ck_push_diag(c, diag_new("E0305", "`while` condition must be `bool`, found `" + ty_name(cty) + "`", st.span));
+            }
+            let br = block(c, st.body);
+            c = br.ck;
+            return StmtRes {
+                ck: c, stmt: Stmt::While(WhileStmt {
+                    cond: cr.expr, body: br.block, span: st.span
+                }),
+            };
+        }
+        Stmt::Match(st) => {
+            let scr = expr(c, st.scrutinee, Option::None);
+            c = scr.ck;
+            let sty = scr.ty;
+            var arms: Vec<MatchArm> = Vec::new();
+            var ai = 0;
+            while (ai<len(st.arms)) {
+                let arm = st.arms[ai];
+                var bindings: Vec<NameTy> = Vec::new();
+                var seen: Map<String, i64> = Map::new();
+                let pr = check_pattern(c, arm.pattern, sty, bindings, seen);
+                c = pr.ck;
+                c = ck_push_scope_empty(c);
+                var bi = 0;
+                while (bi<len(pr.bindings)) {
+                    let b = pr.bindings[bi];
+                    c = ck_scope_insert(c, b.name, VarInfo {
+                        ty: b.ty, mutable: false
+                    });
+                    bi = bi + 1;
+                }
+                let br = block(c, arm.body);
+                c = br.ck;
+                c = ck_pop_scope(c);
+                push(arms, MatchArm {
+                    pattern: pr.pat, body: br.block, span: arm.span
+                });
+                ai = ai + 1;
+            }
+            var pats: Vec<Pattern> = Vec::new();
+            var pi = 0;
+            while (pi<len(arms)) {
+                push(pats, arms[pi].pattern);
+                pi = pi + 1;
+            }
+            if (!ty_is_error(sty) && !is_exhaustive(c, sty, pats)) {
+                c = ck_push_diag(c, diag_new("E0307", "non-exhaustive match on type `" + ty_name(sty) + "`", st.span));
+            }
+            return StmtRes {
+                ck: c, stmt: Stmt::Match(MatchStmt {
+                    scrutinee: scr.expr, arms: arms, span: st.span
+                }),
+            };
+        }
+        Stmt::Return(st) => {
+            let expected = c.ret;
+            var ty = Ty::Unit;
+            var val_opt: Option<Expr> = Option::None;
+            match (st.value) {
+                Option::Some(e) => {
+                    let er = expr(c, e, Option::Some(expected));
+                    c = er.ck;
+                    ty = er.ty;
+                    val_opt = Option::Some(er.expr);
+                }
+                Option::None => {
+                    ty = Ty::Unit;
+                }
+            }
+            if (!ty_is_error(ty) && ty != c.ret) {
+                let msg = "return type mismatch: expected `" + ty_name(c.ret) + "`, found `" + ty_name(ty) + "`";
+                c = ck_push_diag(c, diag_new("E0306", msg, st.span));
+            }
+            return StmtRes {
+                ck: c, stmt: Stmt::Return(ReturnStmt {
+                    value: val_opt, span: st.span
+                })
+            };
+        }
+        Stmt::Expr(e) => {
+            let er = expr(c, e, Option::None);
+            c = er.ck;
+            return StmtRes {
+                ck: c, stmt: Stmt::Expr(er.expr)
+            };
+        }
+    }
+}
+fn expr(ck_in: Checker, e_in: Expr, expected: Option<Ty>) -> ExprRes {
+    let ir = expr_inner(ck_in, e_in, expected);
+    var e2 = ir.expr;
+    e2.ty = ir.ty;
+    return ExprRes {
+        ck: ir.ck, expr: e2, ty: ir.ty
+    };
+}
+fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
+    var c = ck_in;
+    if (len(c.diags) >= 20) {
+        return ExprRes {
+            ck: c, expr: e, ty: Ty::Error
+        };
+    }
+    let span = e.span;
+    let ety = e.ty;
+    let k = e.kind;
+    match (k) {
+        ExprKind::Int(v) => {
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Int(v), span: span, ty: ety
+                }, ty: Ty::I64
+            };
+        }
+        ExprKind::Float(v) => {
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Float(v), span: span, ty: ety
+                }, ty: Ty::F64
+            };
+        }
+        ExprKind::Bool(v) => {
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Bool(v), span: span, ty: ety
+                }, ty: Ty::Bool
+            };
+        }
+        ExprKind::Str(v) => {
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Str(v), span: span, ty: ety
+                }, ty: Ty::String
+            };
+        }
+        ExprKind::Var(name) => {
+            let lk = ck_lookup(c, name);
+            if (!lk.found) {
+                c = ck_push_diag(c, diag_new("E0201", "undefined variable `" + name + "`", span));
+                return ExprRes {
+                    ck: c, expr: Expr {
+                        kind: ExprKind::Var(name), span: span, ty: ety
+                    }, ty: Ty::Error
+                };
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Var(name), span: span, ty: ety
+                }, ty: lk.v.ty
+            };
+        }
+        ExprKind::Path(path) => {
+            let pr = check_enum_unit_path(c, path, expected, span);
+            c = pr.ck;
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Path(pr.path), span: span, ty: ety
+                }, ty: pr.ty
+            };
+        }
+        ExprKind::Unary(op, inner) => {
+            let ir = expr(c, inner, Option::None);
+            c = ir.ck;
+            let t = ir.ty;
+            var ty = Ty::Error;
+            if (!ty_is_error(t)) {
+                match (op) {
+                    UnOp::Neg => {
+                        if (t == Ty::I64 || t == Ty::F64) {
+                            ty = t;
+                        } else {
+                            c = ck_push_diag(c, diag_new("E0402", "cannot negate `" + ty_name(t) + "`", span));
+                            ty = Ty::Error;
+                        }
+                    }
+                    UnOp::Not => {
+                        if (t == Ty::Bool) {
+                            ty = Ty::Bool;
+                        } else {
+                            c = ck_push_diag(c, diag_new("E0402", "cannot apply `!` to `" + ty_name(t) + "`", span));
+                            ty = Ty::Error;
+                        }
+                    }
+                }
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Unary(op, ir.expr), span: span, ty: ety
+                }, ty: ty
+            };
+        }
+        ExprKind::Binary(op, l, r) => {
+            let lr = expr(c, l, Option::None);
+            c = lr.ck;
+            let lt = lr.ty;
+            var exp_r: Option<Ty> = Option::None;
+            if (!ty_is_error(lt)) {
+                exp_r = Option::Some(lt);
+            }
+            let rr = expr(c, r, exp_r);
+            c = rr.ck;
+            let rt = rr.ty;
+            var res_has = false;
+            var res_ty = Ty::Error;
+            if (!ty_is_error(lt) && !ty_is_error(rt)) {
+                match (op) {
+                    BinOp::Add => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64 || lt == Ty::String)) {
+                            res_has = true;
+                            res_ty = lt;
+                        }
+                    }
+                    BinOp::Sub => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64)) {
+                            res_has = true;
+                            res_ty = lt;
+                        }
+                    }
+                    BinOp::Mul => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64)) {
+                            res_has = true;
+                            res_ty = lt;
+                        }
+                    }
+                    BinOp::Div => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64)) {
+                            res_has = true;
+                            res_ty = lt;
+                        }
+                    }
+                    BinOp::Rem => {
+                        if (lt == Ty::I64 && rt == Ty::I64) {
+                            res_has = true;
+                            res_ty = Ty::I64;
+                        }
+                    }
+                    BinOp::Lt => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64 || lt == Ty::String)) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::Le => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64 || lt == Ty::String)) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::Gt => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64 || lt == Ty::String)) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::Ge => {
+                        if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64 || lt == Ty::String)) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::Eq => {
+                        if (lt == rt && eq_supported(c, lt)) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::Ne => {
+                        if (lt == rt && eq_supported(c, lt)) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::And => {
+                        if (lt == Ty::Bool && rt == Ty::Bool) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                    BinOp::Or => {
+                        if (lt == Ty::Bool && rt == Ty::Bool) {
+                            res_has = true;
+                            res_ty = Ty::Bool;
+                        }
+                    }
+                }
+            }
+            var ty = Ty::Error;
+            if (res_has) {
+                ty = res_ty;
+            } else {
+                let is_eq = op == BinOp::Eq || op == BinOp::Ne;
+                if (is_eq && lt == rt && !ty_is_error(lt) && !eq_supported(c, lt)) {
+                    c = ck_push_diag(c, diag_new("E0409", "type `" + ty_name(lt) + "` does not support equality", span));
+                } else {
+                    let msg = "operator `" + binop_sym(op) + "` cannot apply to `" + ty_name(lt) + "` and `" + ty_name(rt) + "`";
+                    c = ck_push_diag(c, diag_new("E0401", msg, span));
+                }
+                ty = Ty::Error;
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Binary(op, lr.expr, rr.expr), span: span, ty: ety
+                }, ty: ty
+            };
+        }
+        ExprKind::Call(call) => {
+            let cr = check_call(c, call.path, call.args, expected, span);
+            c = cr.ck;
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Call(CallExpr {
+                        path: cr.path, args: cr.args
+                    }), span: span, ty: ety
+                }, ty: cr.ty,
+            };
+        }
+        ExprKind::Field(f) => {
+            let br = expr(c, f.base, Option::None);
+            c = br.ck;
+            let bty = br.ty;
+            var ty = Ty::Error;
+            if (!ty_is_error(bty)) {
+                match (bty) {
+                    Ty::Struct(name, _) => {
+                        let fo = ck_struct_fields(c, name);
+                        var got = false;
+                        if (fo.found) {
+                            var i = 0;
+                            while (i<len(fo.fields)) {
+                                if (fo.fields[i].name == f.field) {
+                                    ty = fo.fields[i].ty;
+                                    got = true;
+                                }
+                                i = i + 1;
+                            }
+                        }
+                        if (!got) {
+                            c = ck_push_diag(c, diag_new("E0404", "struct `" + name + "` has no field `" + f.field + "`", span));
+                            ty = Ty::Error;
+                        }
+                    }
+                    _ => {
+                        c = ck_push_diag(c, diag_new("E0404", "cannot access field `" + f.field + "` on `" + ty_name(bty) + "`", span));
+                        ty = Ty::Error;
+                    }
+                }
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Field(FieldExpr {
+                        base: br.expr, field: f.field
+                    }), span: span, ty: ety
+                }, ty: ty,
+            };
+        }
+        ExprKind::Index(ix) => {
+            let br = expr(c, ix.base, Option::None);
+            c = br.ck;
+            let bty = br.ty;
+            let ispan = ix.index.span;
+            let ir = expr(c, ix.index, Option::Some(Ty::I64));
+            c = ir.ck;
+            let ity = ir.ty;
+            if (!ty_is_error(ity) && ity != Ty::I64) {
+                c = ck_push_diag(c, diag_new("E0405", "index must be `i64`, found `" + ty_name(ity) + "`", ispan));
+            }
+            var ty = Ty::Error;
+            match (bty) {
+                Ty::Array(elem, _) => {
+                    ty = elem;
+                }
+                Ty::Vec(elem) => {
+                    ty = elem;
+                }
+                Ty::Error => {
+                    ty = Ty::Error;
+                }
+                _ => {
+                    c = ck_push_diag(c, diag_new("E0405", "type `" + ty_name(bty) + "` cannot be indexed", span));
+                    ty = Ty::Error;
+                }
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Index(IndexExpr {
+                        base: br.expr, index: ir.expr
+                    }), span: span, ty: ety
+                }, ty: ty,
+            };
+        }
+        ExprKind::Try(inner) => {
+            let ir = expr(c, inner, Option::None);
+            c = ir.ck;
+            let ity = ir.ty;
+            var ty = Ty::Error;
+            if (!ty_is_error(ity)) {
+                match (ity) {
+                    Ty::Enum(name, args) => {
+                        if (name != "Result" || len(args) != 2) {
+                            c = ck_push_diag(c, diag_new("E0410", "`?` requires a `Result`, found `" + ty_name(ity) + "`", span));
+                            ty = Ty::Error;
+                        } else {
+                            let inner_err = args[1];
+                            let ok_ty = args[0];
+                            match (c.ret) {
+                                Ty::Enum(rname, rargs) => {
+                                    if (rname == "Result" && len(rargs) == 2) {
+                                        if (rargs[1] != inner_err) {
+                                            let msg = "`?` error type `" + ty_name(inner_err) + "` does not match function error type `" + ty_name(rargs[1]) + "`";
+                                            c = ck_push_diag(c, diag_new("E0410", msg, span));
+                                            ty = Ty::Error;
+                                        } else {
+                                            ty = ok_ty;
+                                        }
+                                    } else {
+                                        c = ck_push_diag(c, diag_new("E0410", "`?` is only valid in a function returning `Result`", span));
+                                        ty = Ty::Error;
+                                    }
+                                }
+                                _ => {
+                                    c = ck_push_diag(c, diag_new("E0410", "`?` is only valid in a function returning `Result`", span));
+                                    ty = Ty::Error;
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        c = ck_push_diag(c, diag_new("E0410", "`?` requires a `Result`, found `" + ty_name(ity) + "`", span));
+                        ty = Ty::Error;
+                    }
+                }
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Try(ir.expr), span: span, ty: ety
+                }, ty: ty
+            };
+        }
+        ExprKind::StructLit(sl) => {
+            let sr = check_struct_lit(c, sl.name, sl.fields, expected, span);
+            c = sr.ck;
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::StructLit(StructLit {
+                        name: sr.name, fields: sr.fields
+                    }), span: span, ty: ety
+                }, ty: sr.ty,
+            };
+        }
+        ExprKind::ArrayLit(elems) => {
+            var exp_elem: Option<Ty> = Option::None;
+            match (expected) {
+                Option::Some(Ty::Array(t, _)) => {
+                    exp_elem = Option::Some(t);
+                }
+                Option::Some(Ty::Vec(t)) => {
+                    exp_elem = Option::Some(t);
+                }
+                _ => {
+                }
+            }
+            var elem_ty: Option<Ty> = Option::None;
+            var ne: Vec<Expr> = Vec::new();
+            var i = 0;
+            while (i<len(elems)) {
+                let orig_span = elems[i].span;
+                var exp_for_el = exp_elem;
+                var have_prev = false;
+                var prev_ty = Ty::Error;
+                match (elem_ty) {
+                    Option::Some(p) => {
+                        exp_for_el = Option::Some(p);
+                        have_prev = true;
+                        prev_ty = p;
+                    }
+                    Option::None => {
+                    }
+                }
+                let er = expr(c, elems[i], exp_for_el);
+                c = er.ck;
+                let t = er.ty;
+                if (have_prev) {
+                    if (!ty_is_error(t) && !ty_is_error(prev_ty) && prev_ty != t) {
+                        let msg = "array elements must have the same type, found `" + ty_name(prev_ty) + "` and `" + ty_name(t) + "`";
+                        c = ck_push_diag(c, diag_new("E0401", msg, orig_span));
+                    }
+                } else {
+                    elem_ty = Option::Some(t);
+                }
+                push(ne, er.expr);
+                i = i + 1;
+            }
+            var t2 = Ty::Error;
+            var got_t = false;
+            match (elem_ty) {
+                Option::Some(t) => {
+                    t2 = t;
+                    got_t = true;
+                }
+                Option::None => {
+                }
+            }
+            if (!got_t) {
+                match (exp_elem) {
+                    Option::Some(t) => {
+                        t2 = t;
+                    }
+                    Option::None => {
+                        t2 = Ty::Error;
+                    }
+                }
+            }
+            if (ty_is_error(t2) && len(elems) == 0) {
+                c = ck_push_diag(c, diag_new("E0403", "cannot infer element type of empty array; add a type annotation", span));
+            }
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::ArrayLit(ne), span: span, ty: ety
+                }, ty: Ty::Array(t2, len(elems)),
+            };
+        }
+        ExprKind::ArrayRepeat(elem, n) => {
+            var exp_elem2: Option<Ty> = Option::None;
+            match (expected) {
+                Option::Some(Ty::Array(t, _)) => {
+                    exp_elem2 = Option::Some(t);
+                }
+                _ => {
+                }
+            }
+            let er = expr(c, elem, exp_elem2);
+            c = er.ck;
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::ArrayRepeat(er.expr, n), span: span, ty: ety
+                }, ty: Ty::Array(er.ty, n),
+            };
+        }
+        ExprKind::Closure(cl) => {
+            let cr = check_closure(c, cl.params, cl.ret, cl.body, cl.captures, span);
+            c = cr.ck;
+            return ExprRes {
+                ck: c, expr: Expr {
+                    kind: ExprKind::Closure(ClosureExpr {
+                        params: cr.params, ret: cr.ret, body: cr.body, captures: cr.captures
+                    }), span: span, ty: ety,
+                }, ty: cr.ty,
+            };
+        }
+    }
+}
+fn check_closure(ck_in: Checker, params_in: Vec<Param>, ret_in: Ty, body_in: Block, caps_in: Vec<Capture>, span: Span) -> ClosureRes {
+    var c = ck_in;
+    var ptypes: Vec<Ty> = Vec::new();
+    var pnames: Map<String, i64> = Map::new();
+    var params: Vec<Param> = Vec::new();
+    var empty_m: Map<String, Ty> = Map::new();
+    var i = 0;
+    while (i<len(params_in)) {
+        let p = params_in[i];
+        if (contains_key(pnames, p.name)) {
+            c = ck_push_diag(c, diag_new("E0110", "duplicate parameter `" + p.name + "`", p.span));
+        } else {
+            var pm = pnames;
+            pnames = Map::new();
+            insert(pm, p.name, 1);
+            pnames = pm;
+        }
+        let r = resolve_ty(c, p.ty, empty_m, p.span);
+        c = r.ck;
+        push(ptypes, r.ty);
+        push(params, Param {
+            name: p.name, ty: r.ty, span: p.span
+        });
+        i = i + 1;
+    }
+    let rtr = resolve_ty(c, ret_in, empty_m, span);
+    c = rtr.ck;
+    let ret_ty = rtr.ty;
+    var bound: Vec<String> = Vec::new();
+    i = 0;
+    while (i<len(params)) {
+        push(bound, params[i].name);
+        i = i + 1;
+    }
+    var empty_free: Vec<FreeVar> = Vec::new();
+    let fr = free_block(body_in, bound, empty_free);
+    let free = fr.out;
+    var seen: Map<String, i64> = Map::new();
+    var caps: Vec<Capture> = Vec::new();
+    i = 0;
+    while (i<len(free)) {
+        let name = free[i].name;
+        if (!contains_key(seen, name)) {
+            var sm = seen;
+            seen = Map::new();
+            insert(sm, name, 1);
+            seen = sm;
+            let lk = ck_lookup(c, name);
+            if (lk.found) {
+                push(caps, Capture {
+                    name: name, ty: lk.v.ty
+                });
+            }
+        }
+        i = i + 1;
+    }
+    var scope: Map<String, VarInfo> = Map::new();
+    i = 0;
+    while (i<len(caps)) {
+        insert(scope, caps[i].name, VarInfo {
+            ty: caps[i].ty, mutable: false
+        });
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(params)) {
+        insert(scope, params[i].name, VarInfo {
+            ty: params[i].ty, mutable: false
+        });
+        i = i + 1;
+    }
+    let saved_ret = c.ret;
+    c.ret = ret_ty;
+    c = ck_push_scope_map(c, scope);
+    let before = len(c.diags);
+    let br = block(c, body_in);
+    c = br.ck;
+    c = ck_pop_scope(c);
+    c.ret = saved_ret;
+    let had_errors = ck_has_errors_since(c, before);
+    if (ret_ty != Ty::Unit && !block_diverges(br.block) && !had_errors) {
+        c = ck_push_diag(c, diag_new("E0104", "closure may finish without returning a value", span));
+    }
+    return ClosureRes {
+        ck: c, params: params, ret: ret_ty, body: br.block, captures: caps, ty: Ty::Fn(ptypes, ret_ty)
+    };
+}
+struct OptVariant {
+    has: bool, fields: Vec<Ty>,
+}
+fn find_name_ty(fields: Vec<NameTy>, name: String) -> OptTy {
+    var i = 0;
+    while (i<len(fields)) {
+        if (fields[i].name == name) {
+            return OptTy {
+                has: true, ty: fields[i].ty
+            };
+        }
+        i = i + 1;
+    }
+    return OptTy {
+        has: false, ty: Ty::Unit
+    };
+}
+fn find_variant(variants: Vec<VariantInfo>, name: String) -> OptVariant {
+    var i = 0;
+    while (i<len(variants)) {
+        if (variants[i].name == name) {
+            return OptVariant {
+                has: true, fields: variants[i].fields
+            };
+        }
+        i = i + 1;
+    }
+    var empty: Vec<Ty> = Vec::new();
+    return OptVariant {
+        has: false, fields: empty
+    };
+}
+fn check_struct_lit(ck_in: Checker, name_in: String, fields_in: Vec<FieldInit>, expected: Option<Ty>, span: Span) -> StructLitRes {
+    var c = ck_in;
+    var name = name_in;
+    var concrete = name;
+    var fields = fields_in;
+    var exp_display = "";
+    var has_struct_expected = false;
+    var exp_name = "";
+    match (expected) {
+        Option::Some(Ty::Struct(en, _)) => {
+            has_struct_expected = true;
+            exp_name = en;
+            exp_display = ty_name(Ty::Struct(en, Vec::new()));
+        }
+        Option::Some(t) => {
+            exp_display = ty_name(t);
+        }
+        Option::None => {
+        }
+    }
+    if (contains_key(c.generic_structs, name)) {
+        var tmpl = dummy_struct_tmpl();
+        match (get(c.generic_structs, name)) {
+            Option::Some(t) => {
+                tmpl = t;
+            }
+            Option::None => {
+            }
+        }
+        if (has_struct_expected) {
+            var ok_mono = false;
+            match (get(c.mono_rev, exp_name)) {
+                Option::Some(info) => {
+                    if (info.kind == 1 && info.base == name) {
+                        ok_mono = true;
+                    }
+                }
+                Option::None => {
+                }
+            }
+            if (ok_mono) {
+                concrete = exp_name;
+            } else {
+                c = ck_push_diag(c, diag_new("E0204", "expected `" + exp_display + "` does not match struct `" + name + "`", span));
+                return StructLitRes {
+                    ck: c, name: name, fields: fields, ty: Ty::Error
+                };
+            }
+        } else {
+            var seen: Map<String, i64> = Map::new();
+            var provided: Map<String, i64> = Map::new();
+            var actuals: Vec<VarNameTySpan> = Vec::new();
+            var nf: Vec<FieldInit> = Vec::new();
+            var i = 0;
+            while (i<len(fields)) {
+                let f = fields[i];
+                if (contains_key(seen, f.name)) {
+                    c = ck_push_diag(c, diag_new("E0412", "duplicate field `" + f.name + "` in struct literal", f.span));
+                } else {
+                    var sm = seen;
+                    seen = Map::new();
+                    insert(sm, f.name, 1);
+                    seen = sm;
+                }
+                let er = expr(c, f.value, Option::None);
+                c = er.ck;
+                push(nf, FieldInit {
+                    name: f.name, value: er.expr, span: f.span
+                });
+                push(actuals, VarNameTySpan {
+                    name: f.name, ty: er.ty, span: f.span
+                });
+                var pm = provided;
+                provided = Map::new();
+                insert(pm, f.name, 1);
+                provided = pm;
+                i = i + 1;
+            }
+            fields = nf;
+            var subst: Map<String, Ty> = Map::new();
+            i = 0;
+            while (i<len(tmpl.fields)) {
+                let tf = tmpl.fields[i];
+                var ai = 0;
+                while (ai<len(actuals)) {
+                    if (actuals[ai].name == tf.name) {
+                        subst = unify_pattern(c, tf.ty, actuals[ai].ty, subst);
+                    }
+                    ai = ai + 1;
+                }
+                i = i + 1;
+            }
+            let sa = solve_all(tmpl.type_params, subst);
+            if (!sa.has) {
+                c = ck_push_diag(c, diag_new("E0403", "cannot infer type arguments of `" + name + "`; add a type annotation", span));
+                return StructLitRes {
+                    ck: c, name: name, fields: fields, ty: Ty::Error
+                };
+            }
+            let ir = instantiate_struct(c, name, sa.args, span);
+            c = ir.ck;
+            if (ir.val == "$error") {
+                return StructLitRes {
+                    ck: c, name: name, fields: fields, ty: Ty::Error
+                };
+            }
+            concrete = ir.val;
+            let cfo = ck_struct_fields(c, concrete);
+            var aj = 0;
+            while (aj<len(actuals)) {
+                let act = actuals[aj];
+                let fo = find_name_ty(cfo.fields, act.name);
+                if (fo.has) {
+                    if (!ty_is_error(act.ty) && act.ty != fo.ty) {
+                        let msg = "field `" + act.name + "` expects `" + ty_name(fo.ty) + "`, found `" + ty_name(act.ty) + "`";
+                        c = ck_push_diag(c, diag_new("E0204", msg, act.span));
+                    }
+                }
+                aj = aj + 1;
+            }
+            var empty: Vec<Ty> = Vec::new();
+            return StructLitRes {
+                ck: c, name: concrete, fields: fields, ty: Ty::Struct(concrete, empty)
+            };
+        }
+    }
+    let fo2 = ck_struct_fields(c, concrete);
+    if (!fo2.found) {
+        c = ck_push_diag(c, diag_new("E0406", "unknown struct `" + name + "`", span));
+        return StructLitRes {
+            ck: c, name: name, fields: fields, ty: Ty::Error
+        };
+    }
+    let def_fields = fo2.fields;
+    var seen2: Map<String, i64> = Map::new();
+    var provided2: Map<String, i64> = Map::new();
+    var nf2: Vec<FieldInit> = Vec::new();
+    var i2 = 0;
+    while (i2<len(fields)) {
+        let f = fields[i2];
+        if (contains_key(seen2, f.name)) {
+            c = ck_push_diag(c, diag_new("E0412", "duplicate field `" + f.name + "` in struct literal", f.span));
+        } else {
+            var sm = seen2;
+            seen2 = Map::new();
+            insert(sm, f.name, 1);
+            seen2 = sm;
+        }
+        let eo = find_name_ty(def_fields, f.name);
+        var exp_opt: Option<Ty> = Option::None;
+        if (eo.has) {
+            exp_opt = Option::Some(eo.ty);
+        } else {
+            c = ck_push_diag(c, diag_new("E0412", "struct `" + name + "` has no field `" + f.name + "`", f.span));
+        }
+        let er = expr(c, f.value, exp_opt);
+        c = er.ck;
+        push(nf2, FieldInit {
+            name: f.name, value: er.expr, span: f.span
+        });
+        if (eo.has) {
+            if (!ty_is_error(er.ty) && er.ty != eo.ty) {
+                let msg = "field `" + f.name + "` of `" + name + "` expects `" + ty_name(eo.ty) + "`, found `" + ty_name(er.ty) + "`";
+                c = ck_push_diag(c, diag_new("E0204", msg, f.span));
+            }
+        }
+        var pm = provided2;
+        provided2 = Map::new();
+        insert(pm, f.name, 1);
+        provided2 = pm;
+        i2 = i2 + 1;
+    }
+    fields = nf2;
+    var di = 0;
+    while (di<len(def_fields)) {
+        if (!contains_key(provided2, def_fields[di].name)) {
+            c = ck_push_diag(c, diag_new("E0412", "missing field `" + def_fields[di].name + "` in struct literal `" + name + "`", span));
+        }
+        di = di + 1;
+    }
+    var empty2: Vec<Ty> = Vec::new();
+    return StructLitRes {
+        ck: c, name: concrete, fields: fields, ty: Ty::Struct(concrete, empty2)
+    };
+}
+fn check_enum_unit_path(ck_in: Checker, path_in: Vec<String>, expected: Option<Ty>, span: Span) -> PathTyRes {
+    var c = ck_in;
+    var path = path_in;
+    if (len(path)<2) {
+        c = ck_push_diag(c, diag_new("E0202", "undefined name `" + join(path, "::") + "`", span));
+        return PathTyRes {
+            ck: c, path: path, ty: Ty::Error
+        };
+    }
+    let base = path[0];
+    let variant = path[len(path) - 1];
+    if (base == "Option" || base == "Result") {
+        var args: Vec<Ty> = Vec::new();
+        var got = false;
+        match (expected) {
+            Option::Some(Ty::Enum(n, a)) => {
+                if (n == base) {
+                    args = a;
+                    got = true;
+                }
+            }
+            _ => {
+            }
+        }
+        if (!got) {
+            c = ck_push_diag(c, diag_new("E0403", "cannot infer type of `" + base + "`; add a type annotation", span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        let vo = ck_enum_variants(c, base, args);
+        if (!vo.found) {
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        let fv = find_variant(vo.variants, variant);
+        if (!fv.has) {
+            c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + base + "`", span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        if (len(fv.fields)> 0) {
+            let msg = "variant `" + variant + "` expects " + to_string(len(fv.fields)) + " argument(s), found 0";
+            c = ck_push_diag(c, diag_new("E0408", msg, span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        return PathTyRes {
+            ck: c, path: path, ty: Ty::Enum(base, args)
+        };
+    }
+    if (contains_key(c.generic_enums, base)) {
+        var tmpl = dummy_enum_tmpl();
+        match (get(c.generic_enums, base)) {
+            Option::Some(t) => {
+                tmpl = t;
+            }
+            Option::None => {
+            }
+        }
+        var expected_enum = "";
+        var has_exp = false;
+        match (expected) {
+            Option::Some(Ty::Enum(en, _)) => {
+                expected_enum = en;
+                has_exp = true;
+            }
+            _ => {
+            }
+        }
+        if (!has_exp) {
+            c = ck_push_diag(c, diag_new("E0403", "cannot infer type arguments of `" + base + "`; add a type annotation", span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        var ok_mono = false;
+        match (get(c.mono_rev, expected_enum)) {
+            Option::Some(info) => {
+                if (info.kind == 2 && info.base == base) {
+                    ok_mono = true;
+                }
+            }
+            Option::None => {
+            }
+        }
+        if (!ok_mono) {
+            c = ck_push_diag(c, diag_new("E0308", "expected `" + expected_enum + "` does not match enum `" + base + "`", span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        let concrete = expected_enum;
+        var empty: Vec<Ty> = Vec::new();
+        let vo = ck_enum_variants(c, concrete, empty);
+        if (!vo.found) {
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        let fv = find_variant(vo.variants, variant);
+        if (!fv.has) {
+            c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + tmpl.name + "`", span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        if (len(fv.fields)> 0) {
+            let msg = "variant `" + variant + "` expects " + to_string(len(fv.fields)) + " argument(s), found 0";
+            c = ck_push_diag(c, diag_new("E0408", msg, span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        path[0] = concrete;
+        var empty2: Vec<Ty> = Vec::new();
+        return PathTyRes {
+            ck: c, path: path, ty: Ty::Enum(concrete, empty2)
+        };
+    }
+    if (contains_key(c.enums, base)) {
+        var empty: Vec<Ty> = Vec::new();
+        let vo = ck_enum_variants(c, base, empty);
+        if (!vo.found) {
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        let fv = find_variant(vo.variants, variant);
+        if (!fv.has) {
+            c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + base + "`", span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        if (len(fv.fields)> 0) {
+            let msg = "variant `" + variant + "` expects " + to_string(len(fv.fields)) + " argument(s), found 0";
+            c = ck_push_diag(c, diag_new("E0408", msg, span));
+            return PathTyRes {
+                ck: c, path: path, ty: Ty::Error
+            };
+        }
+        var empty2: Vec<Ty> = Vec::new();
+        return PathTyRes {
+            ck: c, path: path, ty: Ty::Enum(base, empty2)
+        };
+    }
+    c = ck_push_diag(c, diag_new("E0202", "undefined enum `" + base + "`", span));
+    return PathTyRes {
+        ck: c, path: path, ty: Ty::Error
+    };
+}
+fn check_trait_call(ck_in: Checker, trait_name: String, method: String, path_in: Vec<String>, args_in: Vec<Expr>, span: Span) -> CallRes {
+    var c = ck_in;
+    var path = path_in;
+    var args = args_in;
+    var tdef = dummy_trait_tmpl();
+    match (get(c.trait_defs, trait_name)) {
+        Option::Some(t) => {
+            tdef = t;
+        }
+        Option::None => {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+    }
+    var tm = dummy_trait_method();
+    var found_m = false;
+    var i = 0;
+    while (i<len(tdef.methods)) {
+        if (tdef.methods[i].name == method) {
+            tm = tdef.methods[i];
+            found_m = true;
+        }
+        i = i + 1;
+    }
+    if (!found_m) {
+        c = ck_push_diag(c, diag_new("E0904", "trait `" + trait_name + "` has no method `" + method + "`", span));
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    if (len(args) != len(tm.params)) {
+        let msg = "trait method `" + trait_name + "::" + method + "` expects " + to_string(len(tm.params)) + " argument(s), found " + to_string(len(args));
+        c = ck_push_diag(c, diag_new("E0203", msg, span));
+        i = 0;
+        while (i<len(args)) {
+            let ar = expr(c, args[i], Option::None);
+            c = ar.ck;
+            args[i] = ar.expr;
+            i = i + 1;
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    if (len(args) == 0) {
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    let a0span = args[0].span;
+    let ar0 = expr(c, args[0], Option::None);
+    c = ar0.ck;
+    args[0] = ar0.expr;
+    let self_ty = ar0.ty;
+    if (ty_is_error(self_ty)) {
+        i = 1;
+        while (i<len(args)) {
+            let ar = expr(c, args[i], Option::None);
+            c = ar.ck;
+            args[i] = ar.expr;
+            i = i + 1;
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    var subst: Map<String, Ty> = Map::new();
+    insert(subst, "Self", self_ty);
+    var params: Vec<Ty> = Vec::new();
+    var empty_m: Map<String, Ty> = Map::new();
+    i = 0;
+    while (i<len(tm.params)) {
+        let p = tm.params[i];
+        let st = subst_ty_vars(p.ty, subst);
+        let r = resolve_ty(c, st, empty_m, p.span);
+        c = r.ck;
+        push(params, r.ty);
+        i = i + 1;
+    }
+    let st_ret = subst_ty_vars(tm.ret, subst);
+    let rr = resolve_ty(c, st_ret, empty_m, tm.span);
+    c = rr.ck;
+    let ret = rr.ty;
+    var bad = false;
+    i = 1;
+    while (i<len(args)) {
+        let exp = params[i];
+        let aspan = args[i].span;
+        let ar = expr(c, args[i], Option::Some(exp));
+        c = ar.ck;
+        args[i] = ar.expr;
+        let at = ar.ty;
+        if (!ty_is_error(at) && at != exp) {
+            bad = true;
+            let msg = "argument " + to_string(i + 1) + " of `" + trait_name + "::" + method + "`: expected `" + ty_name(exp) + "`, found `" + ty_name(at) + "`";
+            c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+        } else if (ty_is_error(at)) {
+            bad = true;
+        }
+        i = i + 1;
+    }
+    if (bad) {
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    let mkey = trait_name + "|" + ty_key(self_ty) + "|" + method;
+    match (get(c.impls_methods, mkey)) {
+        Option::Some(cname) => {
+            let rcr = reach_concrete(c, cname, span);
+            c = rcr.ck;
+            var np: Vec<String> = Vec::new();
+            push(np, cname);
+            path = np;
+            return CallRes {
+                ck: c, path: path, args: args, ty: ret
+            };
+        }
+        Option::None => {
+            c = ck_push_diag(c, diag_new("E0907", "no impl of trait `" + trait_name + "` for type `" + ty_name(self_ty) + "`", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+    }
+}
+fn dummy_trait_tmpl() -> TraitDef {
+    var ms: Vec<TraitMethod> = Vec::new();
+    return TraitDef {
+        name: "", methods: ms, span: span_new(0, 0)
+    };
+}
+fn dummy_trait_method() -> TraitMethod {
+    var ps: Vec<Param> = Vec::new();
+    return TraitMethod {
+        name: "", params: ps, ret: Ty::Unit, span: span_new(0, 0)
+    };
+}
+fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
+    var c = ck_in;
+    var path = path_in;
+    var args = args_in;
+    let base = path[0];
+    let variant = path[1];
+    if (base == "Option" || base == "Result") {
+        var enum_args: Vec<Ty> = Vec::new();
+        match (expected) {
+            Option::Some(Ty::Enum(n, a)) => {
+                if (n == base) {
+                    enum_args = a;
+                }
+            }
+            _ => {
+            }
+        }
+        if (len(enum_args) == 0) {
+            if (base == "Option") {
+                if (variant != "Some") {
+                    c = ck_push_diag(c, diag_new("E0403", "cannot infer type of `Option`; add a type annotation", span));
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                if (len(args) != 1) {
+                    let msg = "`Option::Some` expects 1 argument, found " + to_string(len(args));
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                let ar = expr(c, args[0], Option::None);
+                c = ar.ck;
+                args[0] = ar.expr;
+                if (ty_is_error(ar.ty)) {
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                push(enum_args, ar.ty);
+            } else {
+                if (len(args) != 1) {
+                    let msg = "`Result::" + variant + "` expects 1 argument, found " + to_string(len(args));
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                let ar = expr(c, args[0], Option::None);
+                c = ar.ck;
+                args[0] = ar.expr;
+                if (ty_is_error(ar.ty)) {
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                c = ck_push_diag(c, diag_new("E0403", "cannot infer type argument of `Result`; add a type annotation", span));
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Error
+                };
+            }
+        }
+        let vo = ck_enum_variants(c, base, enum_args);
+        if (!vo.found) {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        let fv = find_variant(vo.variants, variant);
+        if (!fv.has) {
+            c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + base + "`", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        let fields = fv.fields;
+        if (len(fields) != len(args)) {
+            let msg = "variant `" + variant + "` expects " + to_string(len(fields)) + " argument(s), found " + to_string(len(args));
+            c = ck_push_diag(c, diag_new("E0203", msg, span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        var bad = false;
+        var i = 0;
+        while (i<len(args)) {
+            let fty = fields[i];
+            let aspan = args[i].span;
+            let ar = expr(c, args[i], Option::Some(fty));
+            c = ar.ck;
+            args[i] = ar.expr;
+            if (ty_is_error(ar.ty)) {
+                bad = true;
+            } else if (ar.ty != fty) {
+                bad = true;
+                let msg = "argument " + to_string(i + 1) + " of `" + base + "::" + variant + "`: expected `" + ty_name(fty) + "`, found `" + ty_name(ar.ty) + "`";
+                c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+            }
+            i = i + 1;
+        }
+        if (bad) {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Enum(base, enum_args)
+        };
+    }
+    if (contains_key(c.generic_enums, base)) {
+        var tmpl = dummy_enum_tmpl();
+        match (get(c.generic_enums, base)) {
+            Option::Some(t) => {
+                tmpl = t;
+            }
+            Option::None => {
+            }
+        }
+        var has_expected_enum = false;
+        var exp_enum = "";
+        var exp_display = "";
+        match (expected) {
+            Option::Some(Ty::Enum(en, _)) => {
+                has_expected_enum = true;
+                exp_enum = en;
+                exp_display = ty_name(Ty::Enum(en, Vec::new()));
+            }
+            Option::Some(t) => {
+                exp_display = ty_name(t);
+            }
+            Option::None => {
+            }
+        }
+        if (has_expected_enum) {
+            var ok_mono = false;
+            match (get(c.mono_rev, exp_enum)) {
+                Option::Some(info) => {
+                    if (info.kind == 2 && info.base == base) {
+                        ok_mono = true;
+                    }
+                }
+                Option::None => {
+                }
+            }
+            if (ok_mono) {
+                let concrete = exp_enum;
+                var empty: Vec<Ty> = Vec::new();
+                let vo = ck_enum_variants(c, concrete, empty);
+                if (!vo.found) {
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                let fv = find_variant(vo.variants, variant);
+                if (!fv.has) {
+                    c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + base + "`", span));
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                let fields = fv.fields;
+                if (len(fields) != len(args)) {
+                    let msg = "variant `" + variant + "` expects " + to_string(len(fields)) + " argument(s), found " + to_string(len(args));
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                var bad = false;
+                var i = 0;
+                while (i<len(args)) {
+                    let fty = fields[i];
+                    let aspan = args[i].span;
+                    let ar = expr(c, args[i], Option::Some(fty));
+                    c = ar.ck;
+                    args[i] = ar.expr;
+                    if (ty_is_error(ar.ty)) {
+                        bad = true;
+                    } else if (ar.ty != fty) {
+                        bad = true;
+                        let msg = "argument " + to_string(i + 1) + " of `" + base + "::" + variant + "`: expected `" + ty_name(fty) + "`, found `" + ty_name(ar.ty) + "`";
+                        c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+                    }
+                    i = i + 1;
+                }
+                if (bad) {
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                path[0] = concrete;
+                var empty2: Vec<Ty> = Vec::new();
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Enum(concrete, empty2)
+                };
+            }
+            c = ck_push_diag(c, diag_new("E0204", "expected `" + exp_display + "` does not match enum `" + base + "`", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        var tv = dummy_variant();
+        var found_tv = false;
+        var ti = 0;
+        while (ti<len(tmpl.variants)) {
+            if (tmpl.variants[ti].name == variant) {
+                tv = tmpl.variants[ti];
+                found_tv = true;
+            }
+            ti = ti + 1;
+        }
+        if (!found_tv) {
+            c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + base + "`", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        if (len(tv.fields) != len(args)) {
+            let msg = "variant `" + variant + "` expects " + to_string(len(tv.fields)) + " argument(s), found " + to_string(len(args));
+            c = ck_push_diag(c, diag_new("E0203", msg, span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        var actuals: Vec<Ty> = Vec::new();
+        var i = 0;
+        while (i<len(args)) {
+            let ar = expr(c, args[i], Option::None);
+            c = ar.ck;
+            args[i] = ar.expr;
+            push(actuals, ar.ty);
+            i = i + 1;
+        }
+        var subst: Map<String, Ty> = Map::new();
+        i = 0;
+        while (i<len(tv.fields)) {
+            subst = unify_pattern(c, tv.fields[i], actuals[i], subst);
+            i = i + 1;
+        }
+        let sa = solve_all(tmpl.type_params, subst);
+        if (!sa.has) {
+            c = ck_push_diag(c, diag_new("E0403", "cannot infer type arguments of `" + base + "`; add a type annotation", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        let ir = instantiate_enum(c, base, sa.args, span);
+        c = ir.ck;
+        if (ir.val == "$error") {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        let cname = ir.val;
+        var empty_m: Vec<Ty> = Vec::new();
+        let vo2 = ck_enum_variants(c, cname, empty_m);
+        var concrete_fields: Vec<Ty> = Vec::new();
+        if (vo2.found) {
+            let fv2 = find_variant(vo2.variants, variant);
+            if (fv2.has) {
+                concrete_fields = fv2.fields;
+            }
+        }
+        i = 0;
+        while (i<len(actuals) && i<len(concrete_fields)) {
+            let exp = concrete_fields[i];
+            let actual = actuals[i];
+            if (!ty_is_error(actual) && actual != exp) {
+                let aspan = args[i].span;
+                let msg = "argument " + to_string(i + 1) + " of `" + base + "::" + variant + "`: expected `" + ty_name(exp) + "`, found `" + ty_name(actual) + "`";
+                c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+            }
+            i = i + 1;
+        }
+        path[0] = cname;
+        var empty3: Vec<Ty> = Vec::new();
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Enum(cname, empty3)
+        };
+    }
+    if (contains_key(c.enums, base)) {
+        var empty: Vec<Ty> = Vec::new();
+        let vo = ck_enum_variants(c, base, empty);
+        if (!vo.found) {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        let fv = find_variant(vo.variants, variant);
+        if (!fv.has) {
+            c = ck_push_diag(c, diag_new("E0407", "unknown variant `" + variant + "` for enum `" + base + "`", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        let fields = fv.fields;
+        if (len(fields) != len(args)) {
+            let msg = "variant `" + variant + "` expects " + to_string(len(fields)) + " argument(s), found " + to_string(len(args));
+            c = ck_push_diag(c, diag_new("E0203", msg, span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        var bad = false;
+        var i = 0;
+        while (i<len(args)) {
+            let fty = fields[i];
+            let aspan = args[i].span;
+            let ar = expr(c, args[i], Option::Some(fty));
+            c = ar.ck;
+            args[i] = ar.expr;
+            if (ty_is_error(ar.ty)) {
+                bad = true;
+            } else if (ar.ty != fty) {
+                bad = true;
+                let msg = "argument " + to_string(i + 1) + " of `" + base + "::" + variant + "`: expected `" + ty_name(fty) + "`, found `" + ty_name(ar.ty) + "`";
+                c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+            }
+            i = i + 1;
+        }
+        if (bad) {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        var empty2: Vec<Ty> = Vec::new();
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Enum(base, empty2)
+        };
+    }
+    c = ck_push_diag(c, diag_new("E0202", "undefined constructor `" + base + "::" + variant + "`", span));
+    return CallRes {
+        ck: c, path: path, args: args, ty: Ty::Error
+    };
+}
+fn dummy_variant() -> VariantDef {
+    var fs: Vec<Ty> = Vec::new();
+    return VariantDef {
+        name: "", fields: fs, span: span_new(0, 0)
+    };
+}
+fn check_generic_call(ck_in: Checker, name: String, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
+    var c = ck_in;
+    var path = path_in;
+    var args = args_in;
+    var tmpl = dummy_func_tmpl();
+    match (get(c.generic_funcs, name)) {
+        Option::Some(t) => {
+            tmpl = t;
+        }
+        Option::None => {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+    }
+    if (len(args) != len(tmpl.params)) {
+        let msg = "function `" + name + "` expects " + to_string(len(tmpl.params)) + " argument(s), found " + to_string(len(args));
+        c = ck_push_diag(c, diag_new("E0203", msg, span));
+        var i = 0;
+        while (i<len(args)) {
+            let ar = expr(c, args[i], Option::None);
+            c = ar.ck;
+            args[i] = ar.expr;
+            i = i + 1;
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    var subst: Map<String, Ty> = Map::new();
+    match (expected) {
+        Option::Some(exp) => {
+            subst = unify_pattern(c, tmpl.ret, exp, subst);
+        }
+        Option::None => {
+        }
+    }
+    var actuals: Vec<Ty> = Vec::new();
+    var i = 0;
+    while (i<len(args)) {
+        let pat = tmpl.params[i].ty;
+        let sp = subst_partial(pat, subst);
+        var exp_opt: Option<Ty> = Option::None;
+        if (sp.has) {
+            var empty_m: Map<String, Ty> = Map::new();
+            let rr = resolve_ty(c, sp.ty, empty_m, args[i].span);
+            c = rr.ck;
+            exp_opt = Option::Some(rr.ty);
+        }
+        let aspan = args[i].span;
+        let ar = expr(c, args[i], exp_opt);
+        c = ar.ck;
+        args[i] = ar.expr;
+        subst = unify_pattern(c, pat, ar.ty, subst);
+        push(actuals, ar.ty);
+        i = i + 1;
+    }
+    let sa = solve_all(tmpl.type_params, subst);
+    if (!sa.has) {
+        c = ck_push_diag(c, diag_new("E0403", "cannot infer type arguments of generic function `" + name + "`; add an annotation", span));
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    var smap: Map<String, Ty> = Map::new();
+    i = 0;
+    while (i<len(tmpl.type_params)) {
+        insert(smap, tmpl.type_params[i].name, sa.args[i]);
+        i = i + 1;
+    }
+    var bad = false;
+    var empty_m2: Map<String, Ty> = Map::new();
+    i = 0;
+    while (i<len(tmpl.params)) {
+        let p = tmpl.params[i];
+        let at = actuals[i];
+        let raw = subst_ty_vars(p.ty, smap);
+        let aspan = args[i].span;
+        let pr = resolve_ty(c, raw, empty_m2, aspan);
+        c = pr.ck;
+        let pt = pr.ty;
+        if (ty_is_error(pt) || ty_is_error(at)) {
+            bad = true;
+        } else if (at != pt) {
+            bad = true;
+            let msg = "argument " + to_string(i + 1) + " of `" + name + "`: expected `" + ty_name(pt) + "`, found `" + ty_name(at) + "`";
+            c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+        }
+        i = i + 1;
+    }
+    if (bad) {
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    let ir = instantiate_func(c, name, sa.args, span);
+    c = ir.ck;
+    if (ir.val == "$error") {
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    path[0] = ir.val;
+    let ret_raw = subst_ty_vars(tmpl.ret, smap);
+    let rr2 = resolve_ty(c, ret_raw, empty_m2, span);
+    c = rr2.ck;
+    return CallRes {
+        ck: c, path: path, args: args, ty: rr2.ty
+    };
+}
+fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
+    var c = ck_in;
+    var path = path_in;
+    var args = args_in;
+    if (len(path) == 2) {
+        let first = path[0];
+        let second = path[1];
+        if (contains_key(c.trait_defs, first)) {
+            return check_trait_call(c, first, second, path, args, span);
+        }
+        if (first == "Vec") {
+            var expected_elem: Option<Ty> = Option::None;
+            var has_elem = false;
+            var elem_ty = Ty::Error;
+            match (expected) {
+                Option::Some(Ty::Vec(t)) => {
+                    has_elem = true;
+                    elem_ty = t;
+                    expected_elem = Option::Some(t);
+                }
+                _ => {
+                }
+            }
+            if (!has_elem) {
+                c = ck_push_diag(c, diag_new("E0403", "cannot infer element type of `Vec`; add a type annotation", span));
+                var i = 0;
+                while (i<len(args)) {
+                    let ar = expr(c, args[i], Option::None);
+                    c = ar.ck;
+                    args[i] = ar.expr;
+                    i = i + 1;
+                }
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Error
+                };
+            }
+            if (second == "new") {
+                if (len(args) != 0) {
+                    let msg = "`Vec::new` expects 0 arguments, found " + to_string(len(args));
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                }
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Vec(elem_ty)
+                };
+            }
+            if (second == "with_capacity") {
+                if (len(args) != 1) {
+                    let msg = "`Vec::with_capacity` expects 1 argument, found " + to_string(len(args));
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                    var i = 0;
+                    while (i<len(args)) {
+                        let ar = expr(c, args[i], Option::None);
+                        c = ar.ck;
+                        args[i] = ar.expr;
+                        i = i + 1;
+                    }
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                let aspan = args[0].span;
+                let ar = expr(c, args[0], Option::Some(Ty::I64));
+                c = ar.ck;
+                args[0] = ar.expr;
+                if (!ty_is_error(ar.ty) && ar.ty != Ty::I64) {
+                    c = ck_push_diag(c, diag_new("E0204", "capacity must be `i64`, found `" + ty_name(ar.ty) + "`", aspan));
+                }
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Vec(elem_ty)
+                };
+            }
+            c = ck_push_diag(c, diag_new("E0202", "undefined constructor `Vec::" + second + "`", span));
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        if (first == "Map") {
+            var has_pair = false;
+            var kt = Ty::Error;
+            var vt = Ty::Error;
+            match (expected) {
+                Option::Some(Ty::Map(k, v)) => {
+                    has_pair = true;
+                    kt = k;
+                    vt = v;
+                }
+                _ => {
+                }
+            }
+            if (!has_pair) {
+                c = ck_push_diag(c, diag_new("E0403", "cannot infer key/value types of `Map`; add a type annotation", span));
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Error
+                };
+            }
+            if (second != "new") {
+                c = ck_push_diag(c, diag_new("E0202", "undefined constructor `Map::" + second + "`", span));
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Error
+                };
+            }
+            if (len(args) != 0) {
+                let msg = "`Map::new` expects 0 arguments, found " + to_string(len(args));
+                c = ck_push_diag(c, diag_new("E0203", msg, span));
+            }
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Map(kt, vt)
+            };
+        }
+        return check_enum_constructor(c, path, args, expected, span);
+    }
+    if (len(path) != 1) {
+        c = ck_push_diag(c, diag_new("E0202", "undefined function `" + join(path, "::") + "`", span));
+        var i = 0;
+        while (i<len(args)) {
+            let ar = expr(c, args[i], Option::None);
+            c = ar.ck;
+            args[i] = ar.expr;
+            i = i + 1;
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
+    let name = path[0];
+    if (is_builtin_fn(name)) {
+        let ar = check_builtin(c, name, args, span);
+        c = ar.ck;
+        return CallRes {
+            ck: c, path: path, args: ar.args, ty: ar.ty
+        };
+    }
+    let lk = ck_lookup(c, name);
+    if (lk.found) {
+        match (lk.v.ty) {
+            Ty::Fn(params, ret) => {
+                if (len(params) != len(args)) {
+                    let msg = "closure `" + name + "` expects " + to_string(len(params)) + " argument(s), found " + to_string(len(args));
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                    var i = 0;
+                    while (i<len(args)) {
+                        let ar = expr(c, args[i], Option::None);
+                        c = ar.ck;
+                        args[i] = ar.expr;
+                        i = i + 1;
+                    }
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                var bad = false;
+                var i = 0;
+                while (i<len(args)) {
+                    let p = params[i];
+                    let aspan = args[i].span;
+                    let ar = expr(c, args[i], Option::Some(p));
+                    c = ar.ck;
+                    args[i] = ar.expr;
+                    if (ty_is_error(ar.ty)) {
+                        bad = true;
+                    } else if (ar.ty != p) {
+                        bad = true;
+                        let msg = "argument of closure `" + name + "`: expected `" + ty_name(p) + "`, found `" + ty_name(ar.ty) + "`";
+                        c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+                    }
+                    i = i + 1;
+                }
+                if (bad) {
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
+                return CallRes {
+                    ck: c, path: path, args: args, ty: ret
+                };
+            }
+            _ => {
+            }
+        }
+    }
+    var has_sig = false;
+    var sig = empty_sig();
+    if (contains_key(c.sigs, name) || contains_key(c.concrete_raw, name)) {
+        let sr = reach_concrete(c, name, span);
+        c = sr.ck;
+        if (sr.has) {
+            has_sig = true;
+            sig = sr.sig;
+        }
+    }
+    if (has_sig) {
+        if (len(sig.params) != len(args)) {
+            let msg = "function `" + name + "` expects " + to_string(len(sig.params)) + " argument(s), found " + to_string(len(args));
+            c = ck_push_diag(c, diag_new("E0203", msg, span));
+            var i = 0;
+            while (i<len(args)) {
+                let ar = expr(c, args[i], Option::None);
+                c = ar.ck;
+                args[i] = ar.expr;
+                i = i + 1;
+            }
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        var bad = false;
+        var i = 0;
+        while (i<len(args)) {
+            let p = sig.params[i];
+            let aspan = args[i].span;
+            let ar = expr(c, args[i], Option::Some(p));
+            c = ar.ck;
+            args[i] = ar.expr;
+            if (ty_is_error(ar.ty)) {
+                bad = true;
+            } else if (ar.ty != p) {
+                bad = true;
+                let msg = "argument " + to_string(i + 1) + " of `" + name + "`: expected `" + ty_name(p) + "`, found `" + ty_name(ar.ty) + "`";
+                c = ck_push_diag(c, diag_new("E0204", msg, aspan));
+            }
+            i = i + 1;
+        }
+        if (bad) {
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: sig.ret
+        };
+    }
+    if (contains_key(c.generic_funcs, name)) {
+        return check_generic_call(c, name, path, args, expected, span);
+    }
+    c = ck_push_diag(c, diag_new("E0202", "undefined function `" + name + "`", span));
+    var i2 = 0;
+    while (i2<len(args)) {
+        let ar = expr(c, args[i2], Option::None);
+        c = ar.ck;
+        args[i2] = ar.expr;
+        i2 = i2 + 1;
+    }
+    return CallRes {
+        ck: c, path: path, args: args, ty: Ty::Error
+    };
+}
+fn check_mut_receiver(ck_in: Checker, e: Expr, fname: String) -> OptTyRes {
+    var c = ck_in;
+    let k = e.kind;
+    match (k) {
+        ExprKind::Var(name) => {
+            let lk = ck_lookup(c, name);
+            if (!lk.found) {
+                return OptTyRes {
+                    ck: c, has: false, ty: Ty::Unit
+                };
+            }
+            if (!lk.v.mutable) {
+                c = ck_push_diag(c, diag_new("E0302", "cannot mutate immutable `" + name + "` (declared with `let`)", e.span));
+            }
+            return OptTyRes {
+                ck: c, has: true, ty: lk.v.ty
+            };
+        }
+        _ => {
+            c = ck_push_diag(c, diag_new("E0309", "mutating function `" + fname + "` requires a mutable variable receiver", e.span));
+            return OptTyRes {
+                ck: c, has: false, ty: Ty::Unit
+            };
+        }
+    }
+}
+struct ArityRes {
+    ck: Checker, args: Vec<Expr>, ok: bool,
+}
+fn builtin_arity(ck_in: Checker, name: String, args_in: Vec<Expr>, n: i64, span: Span) -> ArityRes {
+    if (len(args_in) == n) {
+        return ArityRes {
+            ck: ck_in, args: args_in, ok: true
+        };
+    }
+    let msg = "`" + name + "` expects " + to_string(n) + " argument(s), found " + to_string(len(args_in));
+    var c = ck_push_diag(ck_in, diag_new("E0203", msg, span));
+    var args = args_in;
+    var i = 0;
+    while (i<len(args)) {
+        let ar = expr(c, args[i], Option::None);
+        c = ar.ck;
+        args[i] = ar.expr;
+        i = i + 1;
+    }
+    return ArityRes {
+        ck: c, args: args, ok: false
+    };
+}
+fn expect_ty(ck_in: Checker, func: String, what: String, actual: Ty, expected: Ty, span: Span) -> BoolRes {
+    if (ty_is_error(actual)) {
+        return BoolRes {
+            ck: ck_in, val: false
+        };
+    }
+    if (actual != expected) {
+        let msg = "`" + func + "` " + what + ": expected `" + ty_name(expected) + "`, found `" + ty_name(actual) + "`";
+        var c = ck_push_diag(ck_in, diag_new("E0204", msg, span));
+        return BoolRes {
+            ck: c, val: false
+        };
+    }
+    return BoolRes {
+        ck: ck_in, val: true
+    };
+}
+fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
+    var c = ck_in;
+    var args = args_in;
+    if (name == "print" || name == "eprint") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let er = expr(c, args[0], Option::None);
+        c = er.ck;
+        args[0] = er.expr;
+        let t = er.ty;
+        if (ty_is_error(t)) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        if (t == Ty::I64 || t == Ty::F64 || t == Ty::Bool || t == Ty::String) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        c = ck_push_diag(c, diag_new("E0204", "`" + name + "` cannot print a value of type `" + ty_name(t) + "`", s0));
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "len") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let er = expr(c, args[0], Option::None);
+        c = er.ck;
+        args[0] = er.expr;
+        let t = er.ty;
+        match (t) {
+            Ty::String => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::I64
+                };
+            }
+            Ty::Vec(_) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::I64
+                };
+            }
+            Ty::Array(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::I64
+                };
+            }
+            Ty::Map(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::I64
+                };
+            }
+            Ty::Error => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`len` cannot apply to `" + ty_name(t) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "is_empty") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let er = expr(c, args[0], Option::None);
+        c = er.ck;
+        args[0] = er.expr;
+        let t = er.ty;
+        match (t) {
+            Ty::String => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Vec(_) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Array(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Map(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Error => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`is_empty` cannot apply to `" + ty_name(t) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "byte_at") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::I64));
+        c = e1.ck;
+        args[1] = e1.expr;
+        let k0 = expect_ty(c, "byte_at", "string", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "byte_at", "index", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (ty_is_error(e0.ty) || ty_is_error(e1.ty)) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::I64
+        };
+    }
+    if (name == "slice") {
+        let ar = builtin_arity(c, name, args, 3, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::I64));
+        c = e1.ck;
+        args[1] = e1.expr;
+        let e2 = expr(c, args[2], Option::Some(Ty::I64));
+        c = e2.ck;
+        args[2] = e2.expr;
+        let k0 = expect_ty(c, "slice", "string", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "slice", "start", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        let k2 = expect_ty(c, "slice", "end", e2.ty, Ty::I64, s2);
+        c = k2.ck;
+        if (k0.val && k1.val && k2.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "to_i64") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "to_i64", "argument", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: option_ty(Ty::I64)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "to_f64") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "to_f64", "argument", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: option_ty(Ty::F64)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "from_byte") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::I64));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "from_byte", "argument", e0.ty, Ty::I64, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "join") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::Vec(Ty::String)));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::String));
+        c = e1.ck;
+        args[1] = e1.expr;
+        var ok = true;
+        match (e0.ty) {
+            Ty::Vec(t) => {
+                if (t != Ty::String) {
+                    ok = false;
+                    c = ck_push_diag(c, diag_new("E0204", "`join` expects `Vec<String>`, found `" + ty_name(e0.ty) + "`", s0));
+                }
+            }
+            Ty::Error => {
+                ok = false;
+            }
+            _ => {
+                ok = false;
+                c = ck_push_diag(c, diag_new("E0204", "`join` expects `Vec<String>`, found `" + ty_name(e0.ty) + "`", s0));
+            }
+        }
+        let k1 = expect_ty(c, "join", "separator", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        if (!k1.val) {
+            ok = false;
+        }
+        if (ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "to_string") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        let t = e0.ty;
+        if (ty_is_error(t)) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        if (t == Ty::I64 || t == Ty::F64 || t == Ty::Bool || t == Ty::String) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        c = ck_push_diag(c, diag_new("E0204", "`to_string` cannot convert `" + ty_name(t) + "`", s0));
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "get") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Vec(elem) => {
+                let e1 = expr(c, args[1], Option::Some(Ty::I64));
+                c = e1.ck;
+                args[1] = e1.expr;
+                let k = expect_ty(c, "get", "index", e1.ty, Ty::I64, s1);
+                c = k.ck;
+                if (k.val) {
+                    return ArgRes {
+                        ck: c, args: args, ty: option_ty(elem)
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            Ty::Map(k, v) => {
+                let e1 = expr(c, args[1], Option::Some(k));
+                c = e1.ck;
+                args[1] = e1.expr;
+                let kk = expect_ty(c, "get", "key", e1.ty, k, s1);
+                c = kk.ck;
+                if (kk.val) {
+                    return ArgRes {
+                        ck: c, args: args, ty: option_ty(v)
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                c = ck_push_diag(c, diag_new("E0204", "`get` cannot apply to `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "push") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let mr = check_mut_receiver(c, args[0], "push");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Vec(elem) => {
+                let e1 = expr(c, args[1], Option::Some(elem));
+                c = e1.ck;
+                args[1] = e1.expr;
+                if (!ty_is_error(e1.ty) && e1.ty != elem) {
+                    let msg = "`push` expects `" + ty_name(elem) + "`, found `" + ty_name(e1.ty) + "`";
+                    c = ck_push_diag(c, diag_new("E0204", msg, s1));
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Error
+                    };
+                } else if (ty_is_error(e1.ty)) {
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Error
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
+            }
+            Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                c = ck_push_diag(c, diag_new("E0204", "`push` expects `Vec<T>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "pop") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let mr = check_mut_receiver(c, args[0], "pop");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Vec(elem) => {
+                return ArgRes {
+                    ck: c, args: args, ty: option_ty(elem)
+                };
+            }
+            Ty::Error => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`pop` expects `Vec<T>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "set") {
+        let ar = builtin_arity(c, name, args, 3, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        let mr = check_mut_receiver(c, args[0], "set");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Vec(elem) => {
+                let e1 = expr(c, args[1], Option::Some(Ty::I64));
+                c = e1.ck;
+                args[1] = e1.expr;
+                let e2 = expr(c, args[2], Option::Some(elem));
+                c = e2.ck;
+                args[2] = e2.expr;
+                let k0 = expect_ty(c, "set", "index", e1.ty, Ty::I64, s1);
+                c = k0.ck;
+                let k1 = expect_ty(c, "set", "value", e2.ty, elem, s2);
+                c = k1.ck;
+                if (k0.val && k1.val) {
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Unit
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                let e2 = expr(c, args[2], Option::None);
+                c = e2.ck;
+                args[2] = e2.expr;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                let e2 = expr(c, args[2], Option::None);
+                c = e2.ck;
+                args[2] = e2.expr;
+                c = ck_push_diag(c, diag_new("E0204", "`set` expects `Vec<T>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "clear") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let mr = check_mut_receiver(c, args[0], "clear");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Vec(_) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
+            }
+            Ty::Map(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
+            }
+            Ty::Error => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`clear` expects `Vec<T>` or `Map<K, V>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "insert") {
+        let ar = builtin_arity(c, name, args, 3, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        let mr = check_mut_receiver(c, args[0], "insert");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Map(k, v) => {
+                let e1 = expr(c, args[1], Option::Some(k));
+                c = e1.ck;
+                args[1] = e1.expr;
+                let e2 = expr(c, args[2], Option::Some(v));
+                c = e2.ck;
+                args[2] = e2.expr;
+                let k0 = expect_ty(c, "insert", "key", e1.ty, k, s1);
+                c = k0.ck;
+                let k1 = expect_ty(c, "insert", "value", e2.ty, v, s2);
+                c = k1.ck;
+                if (k0.val && k1.val) {
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Unit
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                let e2 = expr(c, args[2], Option::None);
+                c = e2.ck;
+                args[2] = e2.expr;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                let e2 = expr(c, args[2], Option::None);
+                c = e2.ck;
+                args[2] = e2.expr;
+                c = ck_push_diag(c, diag_new("E0204", "`insert` expects `Map<K, V>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "contains_key") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Map(k, _) => {
+                let e1 = expr(c, args[1], Option::Some(k));
+                c = e1.ck;
+                args[1] = e1.expr;
+                let kk = expect_ty(c, "contains_key", "key", e1.ty, k, s1);
+                c = kk.ck;
+                if (kk.val) {
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Bool
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                c = ck_push_diag(c, diag_new("E0204", "`contains_key` expects `Map<K, V>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "remove") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let mr = check_mut_receiver(c, args[0], "remove");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        match (e0.ty) {
+            Ty::Map(k, v) => {
+                let e1 = expr(c, args[1], Option::Some(k));
+                c = e1.ck;
+                args[1] = e1.expr;
+                let kk = expect_ty(c, "remove", "key", e1.ty, k, s1);
+                c = kk.ck;
+                if (kk.val) {
+                    return ArgRes {
+                        ck: c, args: args, ty: option_ty(v)
+                    };
+                }
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                let e1 = expr(c, args[1], Option::None);
+                c = e1.ck;
+                args[1] = e1.expr;
+                c = ck_push_diag(c, diag_new("E0204", "`remove` expects `Map<K, V>`, found `" + ty_name(e0.ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
+    }
+    if (name == "read_file") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "read_file", "path", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "write_file") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::String));
+        c = e1.ck;
+        args[1] = e1.expr;
+        let k0 = expect_ty(c, "write_file", "path", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "write_file", "contents", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::Unit, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "remove_file") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "remove_file", "path", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::Unit, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "assert") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::Bool));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::String));
+        c = e1.ck;
+        args[1] = e1.expr;
+        let k0 = expect_ty(c, "assert", "condition", e0.ty, Ty::Bool, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "assert", "message", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "assert_eq") {
+        let ar = builtin_arity(c, name, args, 3, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        let e0 = expr(c, args[0], Option::None);
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(e0.ty));
+        c = e1.ck;
+        args[1] = e1.expr;
+        let e2 = expr(c, args[2], Option::Some(Ty::String));
+        c = e2.ck;
+        args[2] = e2.expr;
+        var ok = true;
+        if (!ty_is_error(e0.ty) && !ty_is_error(e1.ty) && e0.ty != e1.ty) {
+            ok = false;
+            let msg = "`assert_eq` operands have different types `" + ty_name(e0.ty) + "` and `" + ty_name(e1.ty) + "`";
+            c = ck_push_diag(c, diag_new("E0204", msg, s1));
+        }
+        if (!ty_is_error(e0.ty) && !eq_supported(c, e0.ty)) {
+            ok = false;
+            c = ck_push_diag(c, diag_new("E0409", "type `" + ty_name(e0.ty) + "` does not support equality", s0));
+        }
+        let k2 = expect_ty(c, "assert_eq", "message", e2.ty, Ty::String, s2);
+        c = k2.ck;
+        if (!k2.val) {
+            ok = false;
+        }
+        if (ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "args") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Vec(Ty::String)
+        };
+    }
+    if (name == "get_env") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "get_env", "name", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: option_ty(Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "exit") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::I64));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "exit", "code", e0.ty, Ty::I64, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "run_process") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::Vec(Ty::String)));
+        c = e1.ck;
+        args[1] = e1.expr;
+        let k0 = expect_ty(c, "run_process", "program", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        var aok = false;
+        match (e1.ty) {
+            Ty::Vec(t) => {
+                if (t == Ty::String) {
+                    aok = true;
+                }
+            }
+            Ty::Error => {
+                aok = false;
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`run_process` expects `Vec<String>`, found `" + ty_name(e1.ty) + "`", s1));
+                aok = false;
+            }
+        }
+        if (k0.val && aok) {
+            var empty_a: Vec<Ty> = Vec::new();
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::Struct("RunResult", empty_a), Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    return ArgRes {
+        ck: c, args: args, ty: Ty::Error
+    };
+}
+struct ExpectedSig {
+    params: Vec<Ty>, ret: Ty,
+}
+struct NameSpan {
+    name: String, span: Span,
+}
+fn rsplit_dollar(s: String) -> String {
+    let idx = str_last_index_of(s, "$");
+    if (idx<0) {
+        return s;
+    }
+    return slice(s, idx + 1, len(s));
+}
+fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
+    var c = ck_in;
+    var params: Map<String, VarInfo> = Map::new();
+    var i = 0;
+    while (i<len(f.params)) {
+        let p = f.params[i];
+        insert(params, p.name, VarInfo {
+            ty: p.ty, mutable: false
+        });
+        i = i + 1;
+    }
+    let saved_ret = c.ret;
+    let saved_scopes = c.scopes;
+    c.ret = f.ret;
+    c.scopes = Vec::new();
+    c = ck_push_scope_map(c, params);
+    let br = block(c, f.body);
+    c = br.ck;
+    c.scopes = saved_scopes;
+    c.ret = saved_ret;
+    return FuncRes {
+        ck: c, func: Func {
+            name: f.name, type_params: f.type_params, params: f.params, ret: f.ret, body: br.block, span: f.span
+        },
+    };
+}
+fn check_full(items_in: Vec<Item>, require_main: bool) -> CheckOutput {
+    var c = ck_new(require_main);
+    var concrete_structs: Vec<StructDef> = Vec::new();
+    var concrete_enums: Vec<EnumDef> = Vec::new();
+    var concrete_funcs: Vec<Func> = Vec::new();
+    var impls_raw: Vec<ImplDef> = Vec::new();
+    var seen: Map<String, Span> = Map::new();
+    var ri = 0;
+    while (ri<len(items_in)) {
+        let item = items_in[ri];
+        match (item) {
+            Item::Func(f) => {
+                var skip = false;
+                if (f.name != "main" && is_reserved(f.name)) {
+                    c = ck_push_diag(c, diag_new("E0101", "`" + f.name + "` is a builtin and cannot be redefined", f.span));
+                    skip = true;
+                }
+                if (!skip) {
+                    match (get(seen, f.name)) {
+                        Option::Some(prev) => {
+                            var d = diag_new("E0101", "duplicate top-level item `" + f.name + "`", f.span);
+                            d = diag_with_label(d, label_new(prev, "first declared here", false));
+                            c = ck_push_diag(c, d);
+                        }
+                        Option::None => {
+                            var sm = seen;
+                            seen = Map::new();
+                            insert(sm, f.name, f.span);
+                            seen = sm;
+                            c = ck_set_used_name(c, f.name);
+                            if (len(f.type_params) == 0) {
+                                push(concrete_funcs, f);
+                            } else {
+                                c = ck_set_generic_func(c, f.name, f);
+                            }
+                        }
+                    }
+                }
+            }
+            Item::Struct(s) => {
+                var skip = false;
+                if (is_reserved(s.name)) {
+                    c = ck_push_diag(c, diag_new("E0101", "`" + s.name + "` is a builtin and cannot be redefined", s.span));
+                    skip = true;
+                }
+                if (!skip) {
+                    match (get(seen, s.name)) {
+                        Option::Some(prev) => {
+                            var d = diag_new("E0101", "duplicate top-level item `" + s.name + "`", s.span);
+                            d = diag_with_label(d, label_new(prev, "first declared here", false));
+                            c = ck_push_diag(c, d);
+                        }
+                        Option::None => {
+                            var sm = seen;
+                            seen = Map::new();
+                            insert(sm, s.name, s.span);
+                            seen = sm;
+                            c = ck_set_used_name(c, s.name);
+                            if (len(s.type_params) == 0) {
+                                push(concrete_structs, s);
+                            } else {
+                                c = ck_set_generic_struct(c, s.name, s);
+                            }
+                        }
+                    }
+                }
+            }
+            Item::Enum(e) => {
+                var skip = false;
+                if (is_reserved(e.name)) {
+                    c = ck_push_diag(c, diag_new("E0101", "`" + e.name + "` is a builtin and cannot be redefined", e.span));
+                    skip = true;
+                }
+                if (!skip) {
+                    match (get(seen, e.name)) {
+                        Option::Some(prev) => {
+                            var d = diag_new("E0101", "duplicate top-level item `" + e.name + "`", e.span);
+                            d = diag_with_label(d, label_new(prev, "first declared here", false));
+                            c = ck_push_diag(c, d);
+                        }
+                        Option::None => {
+                            var sm = seen;
+                            seen = Map::new();
+                            insert(sm, e.name, e.span);
+                            seen = sm;
+                            c = ck_set_used_name(c, e.name);
+                            if (len(e.type_params) == 0) {
+                                push(concrete_enums, e);
+                            } else {
+                                c = ck_set_generic_enum(c, e.name, e);
+                            }
+                        }
+                    }
+                }
+            }
+            Item::Trait(t) => {
+                var skip = false;
+                if (is_reserved(t.name)) {
+                    c = ck_push_diag(c, diag_new("E0101", "`" + t.name + "` is a builtin and cannot be redefined", t.span));
+                    skip = true;
+                }
+                if (!skip) {
+                    match (get(seen, t.name)) {
+                        Option::Some(prev) => {
+                            var d = diag_new("E0101", "duplicate top-level item `" + t.name + "`", t.span);
+                            d = diag_with_label(d, label_new(prev, "first declared here", false));
+                            c = ck_push_diag(c, d);
+                        }
+                        Option::None => {
+                            var sm = seen;
+                            seen = Map::new();
+                            insert(sm, t.name, t.span);
+                            seen = sm;
+                            c = ck_set_used_name(c, t.name);
+                            var ms: Map<String, i64> = Map::new();
+                            var mi = 0;
+                            while (mi<len(t.methods)) {
+                                let m = t.methods[mi];
+                                if (contains_key(ms, m.name)) {
+                                    c = ck_push_diag(c, diag_new("E0903", "duplicate trait method `" + m.name + "`", m.span));
+                                } else {
+                                    var mm = ms;
+                                    ms = Map::new();
+                                    insert(mm, m.name, 1);
+                                    ms = mm;
+                                }
+                                var self_ok = false;
+                                if (len(m.params)> 0) {
+                                    match (m.params[0].ty) {
+                                        Ty::Var(n) => {
+                                            if (n == "Self") {
+                                                self_ok = true;
+                                            }
+                                        }
+                                        _ => {
+                                        }
+                                    }
+                                }
+                                if (!self_ok) {
+                                    c = ck_push_diag(c, diag_new("E0904", "trait method `" + m.name + "` must take `Self` as its first parameter", m.span));
+                                }
+                                mi = mi + 1;
+                            }
+                            c = ck_set_trait_def(c, t.name, t);
+                        }
+                    }
+                }
+            }
+            Item::Impl(im) => {
+                push(impls_raw, im);
+            }
+        }
+        ri = ri + 1;
+    }
+    var empty_m: Map<String, Ty> = Map::new();
+    var i = 0;
+    while (i<len(concrete_structs)) {
+        var empty_f: Vec<NameTy> = Vec::new();
+        c = ck_set_struct(c, concrete_structs[i].name, StructInfo {
+            fields: empty_f
+        });
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(concrete_enums)) {
+        var empty_v: Vec<VariantInfo> = Vec::new();
+        c = ck_set_enum(c, concrete_enums[i].name, EnumInfo {
+            variants: empty_v
+        });
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(concrete_structs)) {
+        let s = concrete_structs[i];
+        var fields: Vec<Field> = Vec::new();
+        var info_fields: Vec<NameTy> = Vec::new();
+        var fi = 0;
+        while (fi<len(s.fields)) {
+            let f = s.fields[fi];
+            let r = resolve_ty(c, f.ty, empty_m, f.span);
+            c = r.ck;
+            push(fields, Field {
+                name: f.name, ty: r.ty, span: f.span
+            });
+            push(info_fields, NameTy {
+                name: f.name, ty: r.ty
+            });
+            fi = fi + 1;
+        }
+        c = ck_set_struct(c, s.name, StructInfo {
+            fields: info_fields
+        });
+        var empty_tp: Vec<TypeParam> = Vec::new();
+        c = ck_push_out_struct(c, StructDef {
+            name: s.name, type_params: empty_tp, fields: fields, span: s.span
+        });
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(concrete_enums)) {
+        let e = concrete_enums[i];
+        var variants: Vec<VariantDef> = Vec::new();
+        var info_vars: Vec<VariantInfo> = Vec::new();
+        var vi = 0;
+        while (vi<len(e.variants)) {
+            let v = e.variants[vi];
+            var vfields: Vec<Ty> = Vec::new();
+            var fi2 = 0;
+            while (fi2<len(v.fields)) {
+                let r = resolve_ty(c, v.fields[fi2], empty_m, v.span);
+                c = r.ck;
+                push(vfields, r.ty);
+                fi2 = fi2 + 1;
+            }
+            push(variants, VariantDef {
+                name: v.name, fields: vfields, span: v.span
+            });
+            push(info_vars, VariantInfo {
+                name: v.name, fields: vfields
+            });
+            vi = vi + 1;
+        }
+        c = ck_set_enum(c, e.name, EnumInfo {
+            variants: info_vars
+        });
+        var empty_tp2: Vec<TypeParam> = Vec::new();
+        c = ck_push_out_enum(c, EnumDef {
+            name: e.name, type_params: empty_tp2, variants: variants, span: e.span
+        });
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(impls_raw)) {
+        let im = impls_raw[i];
+        var skip = false;
+        if (!contains_key(c.trait_defs, im.trait_name)) {
+            c = ck_push_diag(c, diag_new("E0901", "unknown trait `" + im.trait_name + "`", im.span));
+            skip = true;
+        }
+        if (!skip) {
+            let tr = resolve_ty(c, im.target_ty, empty_m, im.span);
+            c = tr.ck;
+            if (ty_is_error(tr.ty)) {
+                skip = true;
+            } else {
+                let target = tr.ty;
+                let key = im.trait_name + "|" + ty_key(target);
+                if (contains_key(c.impls_keys, key)) {
+                    let msg = "duplicate impl of trait `" + im.trait_name + "` for `" + ty_name(target) + "`";
+                    c = ck_push_diag(c, diag_new("E0903", msg, im.span));
+                    skip = true;
+                }
+                if (!skip) {
+                    var tdef = dummy_trait_tmpl();
+                    match (get(c.trait_defs, im.trait_name)) {
+                        Option::Some(t) => {
+                            tdef = t;
+                        }
+                        Option::None => {
+                        }
+                    }
+                    var self_subst: Map<String, Ty> = Map::new();
+                    insert(self_subst, "Self", target);
+                    var expected: Map<String, ExpectedSig> = Map::new();
+                    var mi = 0;
+                    while (mi<len(tdef.methods)) {
+                        let m = tdef.methods[mi];
+                        var eparams: Vec<Ty> = Vec::new();
+                        var pi = 0;
+                        while (pi<len(m.params)) {
+                            let p = m.params[pi];
+                            let st = subst_ty_vars(p.ty, self_subst);
+                            let r = resolve_ty(c, st, empty_m, p.span);
+                            c = r.ck;
+                            push(eparams, r.ty);
+                            pi = pi + 1;
+                        }
+                        let sret = subst_ty_vars(m.ret, self_subst);
+                        let rr = resolve_ty(c, sret, empty_m, m.span);
+                        c = rr.ck;
+                        var em = expected;
+                        expected = Map::new();
+                        insert(em, m.name, ExpectedSig {
+                            params: eparams, ret: rr.ty
+                        });
+                        expected = em;
+                        mi = mi + 1;
+                    }
+                    var seen_methods: Map<String, i64> = Map::new();
+                    var mfi = 0;
+                    while (mfi<len(im.methods)) {
+                        let mf = im.methods[mfi];
+                        var ms_skip = false;
+                        if (len(mf.type_params)> 0) {
+                            c = ck_push_diag(c, diag_new("E0904", "impl methods cannot have type parameters", mf.span));
+                            ms_skip = true;
+                        }
+                        if (!ms_skip) {
+                            if (contains_key(seen_methods, mf.name)) {
+                                c = ck_push_diag(c, diag_new("E0903", "duplicate impl method `" + mf.name + "`", mf.span));
+                                ms_skip = true;
+                            } else {
+                                var sm = seen_methods;
+                                seen_methods = Map::new();
+                                insert(sm, mf.name, 1);
+                                seen_methods = sm;
+                            }
+                        }
+                        if (!ms_skip) {
+                            match (get(expected, mf.name)) {
+                                Option::None => {
+                                    c = ck_push_diag(c, diag_new("E0904", "method `" + mf.name + "` is not declared by trait `" + im.trait_name + "`", mf.span));
+                                }
+                                Option::Some(esig) => {
+                                    var mf2 = subst_func_types(mf, self_subst);
+                                    var params: Vec<Param> = Vec::new();
+                                    var pi2 = 0;
+                                    while (pi2<len(mf2.params)) {
+                                        let p = mf2.params[pi2];
+                                        let r = resolve_ty(c, p.ty, empty_m, p.span);
+                                        c = r.ck;
+                                        push(params, Param {
+                                            name: p.name, ty: r.ty, span: p.span
+                                        });
+                                        pi2 = pi2 + 1;
+                                    }
+                                    mf2.params = params;
+                                    let rr2 = resolve_ty(c, mf2.ret, empty_m, mf2.span);
+                                    c = rr2.ck;
+                                    mf2.ret = rr2.ty;
+                                    var ps: Vec<Ty> = Vec::new();
+                                    pi2 = 0;
+                                    while (pi2<len(params)) {
+                                        push(ps, params[pi2].ty);
+                                        pi2 = pi2 + 1;
+                                    }
+                                    var mismatch = len(ps) != len(esig.params);
+                                    if (!mismatch) {
+                                        var ci = 0;
+                                        while (ci<len(ps)) {
+                                            if (ps[ci] != esig.params[ci]) {
+                                                mismatch = true;
+                                            }
+                                            ci = ci + 1;
+                                        }
+                                        if (mf2.ret != esig.ret) {
+                                            mismatch = true;
+                                        }
+                                    }
+                                    if (mismatch) {
+                                        let msg = "impl method `" + mf2.name + "` does not match trait `" + im.trait_name + "` signature";
+                                        c = ck_push_diag(c, diag_new("E0906", msg, mf2.span));
+                                    }
+                                    let orig_name = mf2.name;
+                                    let h = fnv1a_string(im.trait_name + "|" + ty_key(target) + "|" + orig_name);
+                                    let hx = hex16(h);
+                                    var cname = "__impl_" + hx + "_" + orig_name;
+                                    var extra = 0;
+                                    while (contains_key(c.used_names, cname)) {
+                                        extra = extra + 1;
+                                        cname = "__impl_" + hx + "_" + orig_name + "_" + to_string(extra);
+                                    }
+                                    c = ck_set_used_name(c, cname);
+                                    mf2.name = cname;
+                                    var empty_tp3: Vec<TypeParam> = Vec::new();
+                                    mf2.type_params = empty_tp3;
+                                    c = ck_set_impl_method(c, key + "|" + orig_name, cname);
+                                    c = ck_set_concrete_raw(c, cname, mf2);
+                                }
+                            }
+                        }
+                        mfi = mfi + 1;
+                    }
+                    var mj = 0;
+                    while (mj<len(tdef.methods)) {
+                        if (!contains_key(seen_methods, tdef.methods[mj].name)) {
+                            let msg = "impl of trait `" + im.trait_name + "` for `" + ty_name(target) + "` is missing method `" + tdef.methods[mj].name + "`";
+                            c = ck_push_diag(c, diag_new("E0905", msg, im.span));
+                        }
+                        mj = mj + 1;
+                    }
+                    c = ck_set_impl_key(c, key);
+                }
+            }
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(concrete_funcs)) {
+        let f = concrete_funcs[i];
+        c = ck_push_concrete_order(c, f.name);
+        c = ck_set_concrete_raw(c, f.name, f);
+        i = i + 1;
+    }
+    if (require_main) {
+        match (get(c.concrete_raw, "main")) {
+            Option::Some(mf) => {
+                let sr = reach_concrete(c, "main", mf.span);
+                c = sr.ck;
+                if (sr.has) {
+                    if (len(sr.sig.params) != 0 || sr.sig.ret != Ty::Unit) {
+                        c = ck_push_diag(c, diag_new("E0103", "`main` must take no parameters and return no value", mf.span));
+                    }
+                }
+            }
+            Option::None => {
+                c = ck_push_diag(c, diag_new("E0102", "no `main` function found", span_new(0, 0)));
+            }
+        }
+    } else {
+        var roots: Vec<NameSpan> = Vec::new();
+        i = 0;
+        while (i<len(c.concrete_order)) {
+            let nm = c.concrete_order[i];
+            let local = rsplit_dollar(nm);
+            if (str_starts_with(local, "test_")) {
+                match (get(c.concrete_raw, nm)) {
+                    Option::Some(f) => {
+                        push(roots, NameSpan {
+                            name: nm, span: f.span
+                        });
+                    }
+                    Option::None => {
+                    }
+                }
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while (i<len(roots)) {
+            let sr = reach_concrete(c, roots[i].name, roots[i].span);
+            c = sr.ck;
+            i = i + 1;
+        }
+    }
+    while (c.pending_head<len(c.pending_funcs) && len(c.diags)<20) {
+        let f = c.pending_funcs[c.pending_head];
+        c.pending_head = c.pending_head + 1;
+        let before = len(c.diags);
+        let fr = check_func_body(c, f);
+        c = fr.ck;
+        let f2 = fr.func;
+        let had_errors = ck_has_errors_since(c, before);
+        if (f2.ret != Ty::Unit && !block_diverges(f2.body) && !had_errors) {
+            let msg = "function `" + f2.name + "` may finish without returning `" + ty_name(f2.ret) + "`";
+            c = ck_push_diag(c, diag_new("E0104", msg, f2.span));
+        }
+        c = ck_push_out_func(c, f2);
+    }
+    let pending = c.pending_bounds;
+    c.pending_bounds = Vec::new();
+    i = 0;
+    while (i<len(pending)) {
+        let pb = pending[i];
+        c = check_bounds_now(c, pb.tps, pb.args, pb.span);
+        i = i + 1;
+    }
+    var has_err = false;
+    i = 0;
+    while (i<len(c.diags)) {
+        if (!diag_is_warning(c.diags[i])) {
+            has_err = true;
+        }
+        i = i + 1;
+    }
+    var out_items: Vec<Item> = Vec::new();
+    if (has_err) {
+        return CheckOutput {
+            ok: false, items: out_items, diags: c.diags
+        };
+    }
+    i = 0;
+    while (i<len(c.out_structs)) {
+        push(out_items, Item::Struct(c.out_structs[i]));
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(c.out_enums)) {
+        push(out_items, Item::Enum(c.out_enums[i]));
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(c.out_funcs)) {
+        push(out_items, Item::Func(c.out_funcs[i]));
+        i = i + 1;
+    }
+    return CheckOutput {
+        ok: true, items: out_items, diags: c.diags
+    };
+}
