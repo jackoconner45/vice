@@ -88,8 +88,13 @@ fn emit_captured(s: String, to_stderr: bool) {
     if (len(s) == 0) {
         return;
     }
+    var dest = "/dev/stdout";
+    if (to_stderr) { dest = "/dev/stderr"; }
+    match (write_file(dest, s)) {
+        Result::Ok(_) => { return; }
+        Result::Err(_) => {}
+    }
     let l = len(s);
-    // shortcut: raw streams ending without a newline get one appended by print/eprint.
     var out = s;
     if (byte_at(s, l - 1) == 10) {
         out = slice(s, 0, l - 1);
