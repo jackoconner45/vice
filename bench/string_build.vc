@@ -1,0 +1,12 @@
+// RC benchmark: build 200,000 small strings, join, compare.
+fn main() {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i < 200000) {
+        push(parts, to_string(i));
+        i = i + 1;
+    }
+    let joined = join(parts, ",");
+    print(len(joined));
+    print(joined == "");
+}

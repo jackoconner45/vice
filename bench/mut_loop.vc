@@ -1,0 +1,30 @@
+// RC benchmark: imperative Vec pushes/sets + Map counter loop.
+fn main() {
+    var v: Vec<i64> = Vec::with_capacity(65536);
+    var i = 0;
+    while (i < 1000000) {
+        push(v, i);
+        i = i + 1;
+    }
+    var total = 0;
+    i = 0;
+    while (i < 1000000) {
+        let idx = i % 65536;
+        set(v, idx, i);
+        total = total + v[idx];
+        i = i + 1;
+    }
+    var m: Map<String, i64> = Map::new();
+    var j = 0;
+    while (j < 200000) {
+        let key = to_string(j % 64);
+        match (get(m, key)) {
+            Option::Some(old) => { insert(m, key, old + 1); }
+            Option::None => { insert(m, key, 1); }
+        }
+        j = j + 1;
+    }
+    print(len(v));
+    print(len(m));
+    print(total % 1000000);
+}

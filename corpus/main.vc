@@ -1,0 +1,5079 @@
+// 5k-LOC compile-budget corpus (generated, deterministic).
+struct Rec { a: i64, b: i64, s: String, }
+fn work_0(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 0);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s0" };
+    return r.a + r.b + len(r.s);
+}
+fn work_1(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 1);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s1" };
+    return r.a + r.b + len(r.s);
+}
+fn work_2(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 2);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s2" };
+    return r.a + r.b + len(r.s);
+}
+fn work_3(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 3);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s3" };
+    return r.a + r.b + len(r.s);
+}
+fn work_4(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 4);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s4" };
+    return r.a + r.b + len(r.s);
+}
+fn work_5(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 5);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s5" };
+    return r.a + r.b + len(r.s);
+}
+fn work_6(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 6);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s6" };
+    return r.a + r.b + len(r.s);
+}
+fn work_7(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 7);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s7" };
+    return r.a + r.b + len(r.s);
+}
+fn work_8(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 8);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s8" };
+    return r.a + r.b + len(r.s);
+}
+fn work_9(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 9);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s9" };
+    return r.a + r.b + len(r.s);
+}
+fn work_10(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 10);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s10" };
+    return r.a + r.b + len(r.s);
+}
+fn work_11(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 11);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s11" };
+    return r.a + r.b + len(r.s);
+}
+fn work_12(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 12);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s12" };
+    return r.a + r.b + len(r.s);
+}
+fn work_13(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 13);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s13" };
+    return r.a + r.b + len(r.s);
+}
+fn work_14(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 14);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s14" };
+    return r.a + r.b + len(r.s);
+}
+fn work_15(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 15);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s15" };
+    return r.a + r.b + len(r.s);
+}
+fn work_16(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 16);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s16" };
+    return r.a + r.b + len(r.s);
+}
+fn work_17(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 17);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s17" };
+    return r.a + r.b + len(r.s);
+}
+fn work_18(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 18);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s18" };
+    return r.a + r.b + len(r.s);
+}
+fn work_19(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 19);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s19" };
+    return r.a + r.b + len(r.s);
+}
+fn work_20(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 20);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s20" };
+    return r.a + r.b + len(r.s);
+}
+fn work_21(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 21);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s21" };
+    return r.a + r.b + len(r.s);
+}
+fn work_22(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 22);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s22" };
+    return r.a + r.b + len(r.s);
+}
+fn work_23(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 23);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s23" };
+    return r.a + r.b + len(r.s);
+}
+fn work_24(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 24);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s24" };
+    return r.a + r.b + len(r.s);
+}
+fn work_25(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 25);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s25" };
+    return r.a + r.b + len(r.s);
+}
+fn work_26(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 26);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s26" };
+    return r.a + r.b + len(r.s);
+}
+fn work_27(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 27);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s27" };
+    return r.a + r.b + len(r.s);
+}
+fn work_28(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 28);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s28" };
+    return r.a + r.b + len(r.s);
+}
+fn work_29(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 29);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s29" };
+    return r.a + r.b + len(r.s);
+}
+fn work_30(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 30);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s30" };
+    return r.a + r.b + len(r.s);
+}
+fn work_31(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 31);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s31" };
+    return r.a + r.b + len(r.s);
+}
+fn work_32(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 32);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s32" };
+    return r.a + r.b + len(r.s);
+}
+fn work_33(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 33);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s33" };
+    return r.a + r.b + len(r.s);
+}
+fn work_34(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 34);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s34" };
+    return r.a + r.b + len(r.s);
+}
+fn work_35(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 35);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s35" };
+    return r.a + r.b + len(r.s);
+}
+fn work_36(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 36);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s36" };
+    return r.a + r.b + len(r.s);
+}
+fn work_37(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 37);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s37" };
+    return r.a + r.b + len(r.s);
+}
+fn work_38(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 38);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s38" };
+    return r.a + r.b + len(r.s);
+}
+fn work_39(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 39);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s39" };
+    return r.a + r.b + len(r.s);
+}
+fn work_40(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 40);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s40" };
+    return r.a + r.b + len(r.s);
+}
+fn work_41(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 41);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s41" };
+    return r.a + r.b + len(r.s);
+}
+fn work_42(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 42);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s42" };
+    return r.a + r.b + len(r.s);
+}
+fn work_43(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 43);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s43" };
+    return r.a + r.b + len(r.s);
+}
+fn work_44(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 44);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s44" };
+    return r.a + r.b + len(r.s);
+}
+fn work_45(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 45);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s45" };
+    return r.a + r.b + len(r.s);
+}
+fn work_46(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 46);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s46" };
+    return r.a + r.b + len(r.s);
+}
+fn work_47(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 47);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s47" };
+    return r.a + r.b + len(r.s);
+}
+fn work_48(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 48);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s48" };
+    return r.a + r.b + len(r.s);
+}
+fn work_49(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 49);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s49" };
+    return r.a + r.b + len(r.s);
+}
+fn work_50(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 50);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s50" };
+    return r.a + r.b + len(r.s);
+}
+fn work_51(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 51);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s51" };
+    return r.a + r.b + len(r.s);
+}
+fn work_52(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 52);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s52" };
+    return r.a + r.b + len(r.s);
+}
+fn work_53(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 53);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s53" };
+    return r.a + r.b + len(r.s);
+}
+fn work_54(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 54);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s54" };
+    return r.a + r.b + len(r.s);
+}
+fn work_55(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 55);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s55" };
+    return r.a + r.b + len(r.s);
+}
+fn work_56(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 56);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s56" };
+    return r.a + r.b + len(r.s);
+}
+fn work_57(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 57);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s57" };
+    return r.a + r.b + len(r.s);
+}
+fn work_58(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 58);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s58" };
+    return r.a + r.b + len(r.s);
+}
+fn work_59(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 59);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s59" };
+    return r.a + r.b + len(r.s);
+}
+fn work_60(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 60);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s60" };
+    return r.a + r.b + len(r.s);
+}
+fn work_61(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 61);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s61" };
+    return r.a + r.b + len(r.s);
+}
+fn work_62(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 62);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s62" };
+    return r.a + r.b + len(r.s);
+}
+fn work_63(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 63);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s63" };
+    return r.a + r.b + len(r.s);
+}
+fn work_64(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 64);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s64" };
+    return r.a + r.b + len(r.s);
+}
+fn work_65(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 65);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s65" };
+    return r.a + r.b + len(r.s);
+}
+fn work_66(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 66);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s66" };
+    return r.a + r.b + len(r.s);
+}
+fn work_67(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 67);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s67" };
+    return r.a + r.b + len(r.s);
+}
+fn work_68(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 68);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s68" };
+    return r.a + r.b + len(r.s);
+}
+fn work_69(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 69);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s69" };
+    return r.a + r.b + len(r.s);
+}
+fn work_70(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 70);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s70" };
+    return r.a + r.b + len(r.s);
+}
+fn work_71(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 71);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s71" };
+    return r.a + r.b + len(r.s);
+}
+fn work_72(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 72);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s72" };
+    return r.a + r.b + len(r.s);
+}
+fn work_73(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 73);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s73" };
+    return r.a + r.b + len(r.s);
+}
+fn work_74(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 74);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s74" };
+    return r.a + r.b + len(r.s);
+}
+fn work_75(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 75);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s75" };
+    return r.a + r.b + len(r.s);
+}
+fn work_76(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 76);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s76" };
+    return r.a + r.b + len(r.s);
+}
+fn work_77(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 77);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s77" };
+    return r.a + r.b + len(r.s);
+}
+fn work_78(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 78);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s78" };
+    return r.a + r.b + len(r.s);
+}
+fn work_79(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 79);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s79" };
+    return r.a + r.b + len(r.s);
+}
+fn work_80(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 80);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s80" };
+    return r.a + r.b + len(r.s);
+}
+fn work_81(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 81);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s81" };
+    return r.a + r.b + len(r.s);
+}
+fn work_82(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 82);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s82" };
+    return r.a + r.b + len(r.s);
+}
+fn work_83(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 83);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s83" };
+    return r.a + r.b + len(r.s);
+}
+fn work_84(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 84);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s84" };
+    return r.a + r.b + len(r.s);
+}
+fn work_85(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 85);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s85" };
+    return r.a + r.b + len(r.s);
+}
+fn work_86(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 86);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s86" };
+    return r.a + r.b + len(r.s);
+}
+fn work_87(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 87);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s87" };
+    return r.a + r.b + len(r.s);
+}
+fn work_88(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 88);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s88" };
+    return r.a + r.b + len(r.s);
+}
+fn work_89(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 89);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s89" };
+    return r.a + r.b + len(r.s);
+}
+fn work_90(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 90);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s90" };
+    return r.a + r.b + len(r.s);
+}
+fn work_91(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 91);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s91" };
+    return r.a + r.b + len(r.s);
+}
+fn work_92(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 92);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s92" };
+    return r.a + r.b + len(r.s);
+}
+fn work_93(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 93);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s93" };
+    return r.a + r.b + len(r.s);
+}
+fn work_94(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 94);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s94" };
+    return r.a + r.b + len(r.s);
+}
+fn work_95(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 95);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s95" };
+    return r.a + r.b + len(r.s);
+}
+fn work_96(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 96);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s96" };
+    return r.a + r.b + len(r.s);
+}
+fn work_97(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 97);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s97" };
+    return r.a + r.b + len(r.s);
+}
+fn work_98(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 98);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s98" };
+    return r.a + r.b + len(r.s);
+}
+fn work_99(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 99);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s99" };
+    return r.a + r.b + len(r.s);
+}
+fn work_100(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 100);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s100" };
+    return r.a + r.b + len(r.s);
+}
+fn work_101(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 101);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s101" };
+    return r.a + r.b + len(r.s);
+}
+fn work_102(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 102);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s102" };
+    return r.a + r.b + len(r.s);
+}
+fn work_103(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 103);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s103" };
+    return r.a + r.b + len(r.s);
+}
+fn work_104(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 104);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s104" };
+    return r.a + r.b + len(r.s);
+}
+fn work_105(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 105);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s105" };
+    return r.a + r.b + len(r.s);
+}
+fn work_106(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 106);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s106" };
+    return r.a + r.b + len(r.s);
+}
+fn work_107(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 107);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s107" };
+    return r.a + r.b + len(r.s);
+}
+fn work_108(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 108);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s108" };
+    return r.a + r.b + len(r.s);
+}
+fn work_109(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 109);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s109" };
+    return r.a + r.b + len(r.s);
+}
+fn work_110(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 110);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s110" };
+    return r.a + r.b + len(r.s);
+}
+fn work_111(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 111);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s111" };
+    return r.a + r.b + len(r.s);
+}
+fn work_112(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 112);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s112" };
+    return r.a + r.b + len(r.s);
+}
+fn work_113(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 113);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s113" };
+    return r.a + r.b + len(r.s);
+}
+fn work_114(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 114);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s114" };
+    return r.a + r.b + len(r.s);
+}
+fn work_115(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 115);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s115" };
+    return r.a + r.b + len(r.s);
+}
+fn work_116(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 116);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s116" };
+    return r.a + r.b + len(r.s);
+}
+fn work_117(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 117);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s117" };
+    return r.a + r.b + len(r.s);
+}
+fn work_118(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 118);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s118" };
+    return r.a + r.b + len(r.s);
+}
+fn work_119(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 119);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s119" };
+    return r.a + r.b + len(r.s);
+}
+fn work_120(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 120);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s120" };
+    return r.a + r.b + len(r.s);
+}
+fn work_121(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 121);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s121" };
+    return r.a + r.b + len(r.s);
+}
+fn work_122(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 122);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s122" };
+    return r.a + r.b + len(r.s);
+}
+fn work_123(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 123);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s123" };
+    return r.a + r.b + len(r.s);
+}
+fn work_124(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 124);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s124" };
+    return r.a + r.b + len(r.s);
+}
+fn work_125(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 125);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s125" };
+    return r.a + r.b + len(r.s);
+}
+fn work_126(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 126);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s126" };
+    return r.a + r.b + len(r.s);
+}
+fn work_127(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 127);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s127" };
+    return r.a + r.b + len(r.s);
+}
+fn work_128(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 128);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s128" };
+    return r.a + r.b + len(r.s);
+}
+fn work_129(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 129);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s129" };
+    return r.a + r.b + len(r.s);
+}
+fn work_130(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 130);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s130" };
+    return r.a + r.b + len(r.s);
+}
+fn work_131(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 131);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s131" };
+    return r.a + r.b + len(r.s);
+}
+fn work_132(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 132);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s132" };
+    return r.a + r.b + len(r.s);
+}
+fn work_133(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 133);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s133" };
+    return r.a + r.b + len(r.s);
+}
+fn work_134(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 134);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s134" };
+    return r.a + r.b + len(r.s);
+}
+fn work_135(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 135);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s135" };
+    return r.a + r.b + len(r.s);
+}
+fn work_136(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 136);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s136" };
+    return r.a + r.b + len(r.s);
+}
+fn work_137(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 137);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s137" };
+    return r.a + r.b + len(r.s);
+}
+fn work_138(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 138);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s138" };
+    return r.a + r.b + len(r.s);
+}
+fn work_139(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 139);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s139" };
+    return r.a + r.b + len(r.s);
+}
+fn work_140(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 140);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s140" };
+    return r.a + r.b + len(r.s);
+}
+fn work_141(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 141);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s141" };
+    return r.a + r.b + len(r.s);
+}
+fn work_142(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 142);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s142" };
+    return r.a + r.b + len(r.s);
+}
+fn work_143(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 143);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s143" };
+    return r.a + r.b + len(r.s);
+}
+fn work_144(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 144);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s144" };
+    return r.a + r.b + len(r.s);
+}
+fn work_145(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 145);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s145" };
+    return r.a + r.b + len(r.s);
+}
+fn work_146(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 146);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s146" };
+    return r.a + r.b + len(r.s);
+}
+fn work_147(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 147);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s147" };
+    return r.a + r.b + len(r.s);
+}
+fn work_148(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 148);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s148" };
+    return r.a + r.b + len(r.s);
+}
+fn work_149(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 149);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s149" };
+    return r.a + r.b + len(r.s);
+}
+fn work_150(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 150);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s150" };
+    return r.a + r.b + len(r.s);
+}
+fn work_151(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 151);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s151" };
+    return r.a + r.b + len(r.s);
+}
+fn work_152(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 152);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s152" };
+    return r.a + r.b + len(r.s);
+}
+fn work_153(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 153);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s153" };
+    return r.a + r.b + len(r.s);
+}
+fn work_154(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 154);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s154" };
+    return r.a + r.b + len(r.s);
+}
+fn work_155(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 155);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s155" };
+    return r.a + r.b + len(r.s);
+}
+fn work_156(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 156);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s156" };
+    return r.a + r.b + len(r.s);
+}
+fn work_157(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 157);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s157" };
+    return r.a + r.b + len(r.s);
+}
+fn work_158(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 158);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s158" };
+    return r.a + r.b + len(r.s);
+}
+fn work_159(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 159);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s159" };
+    return r.a + r.b + len(r.s);
+}
+fn work_160(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 160);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s160" };
+    return r.a + r.b + len(r.s);
+}
+fn work_161(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 161);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s161" };
+    return r.a + r.b + len(r.s);
+}
+fn work_162(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 162);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s162" };
+    return r.a + r.b + len(r.s);
+}
+fn work_163(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 163);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s163" };
+    return r.a + r.b + len(r.s);
+}
+fn work_164(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 164);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s164" };
+    return r.a + r.b + len(r.s);
+}
+fn work_165(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 165);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s165" };
+    return r.a + r.b + len(r.s);
+}
+fn work_166(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 166);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s166" };
+    return r.a + r.b + len(r.s);
+}
+fn work_167(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 167);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s167" };
+    return r.a + r.b + len(r.s);
+}
+fn work_168(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 168);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s168" };
+    return r.a + r.b + len(r.s);
+}
+fn work_169(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 169);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s169" };
+    return r.a + r.b + len(r.s);
+}
+fn work_170(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 170);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s170" };
+    return r.a + r.b + len(r.s);
+}
+fn work_171(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 171);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s171" };
+    return r.a + r.b + len(r.s);
+}
+fn work_172(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 172);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s172" };
+    return r.a + r.b + len(r.s);
+}
+fn work_173(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 173);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s173" };
+    return r.a + r.b + len(r.s);
+}
+fn work_174(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 174);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s174" };
+    return r.a + r.b + len(r.s);
+}
+fn work_175(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 175);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s175" };
+    return r.a + r.b + len(r.s);
+}
+fn work_176(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 176);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s176" };
+    return r.a + r.b + len(r.s);
+}
+fn work_177(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 177);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s177" };
+    return r.a + r.b + len(r.s);
+}
+fn work_178(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 178);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s178" };
+    return r.a + r.b + len(r.s);
+}
+fn work_179(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 179);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s179" };
+    return r.a + r.b + len(r.s);
+}
+fn work_180(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 180);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s180" };
+    return r.a + r.b + len(r.s);
+}
+fn work_181(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 181);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s181" };
+    return r.a + r.b + len(r.s);
+}
+fn work_182(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 182);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s182" };
+    return r.a + r.b + len(r.s);
+}
+fn work_183(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 183);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s183" };
+    return r.a + r.b + len(r.s);
+}
+fn work_184(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 184);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s184" };
+    return r.a + r.b + len(r.s);
+}
+fn work_185(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 185);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s185" };
+    return r.a + r.b + len(r.s);
+}
+fn work_186(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 186);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s186" };
+    return r.a + r.b + len(r.s);
+}
+fn work_187(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 187);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s187" };
+    return r.a + r.b + len(r.s);
+}
+fn work_188(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 188);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s188" };
+    return r.a + r.b + len(r.s);
+}
+fn work_189(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 189);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s189" };
+    return r.a + r.b + len(r.s);
+}
+fn work_190(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 190);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s190" };
+    return r.a + r.b + len(r.s);
+}
+fn work_191(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 191);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s191" };
+    return r.a + r.b + len(r.s);
+}
+fn work_192(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 192);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s192" };
+    return r.a + r.b + len(r.s);
+}
+fn work_193(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 193);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s193" };
+    return r.a + r.b + len(r.s);
+}
+fn work_194(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 194);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s194" };
+    return r.a + r.b + len(r.s);
+}
+fn work_195(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 195);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s195" };
+    return r.a + r.b + len(r.s);
+}
+fn work_196(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 196);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s196" };
+    return r.a + r.b + len(r.s);
+}
+fn work_197(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 197);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s197" };
+    return r.a + r.b + len(r.s);
+}
+fn work_198(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 198);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s198" };
+    return r.a + r.b + len(r.s);
+}
+fn work_199(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 199);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s199" };
+    return r.a + r.b + len(r.s);
+}
+fn work_200(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 200);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s200" };
+    return r.a + r.b + len(r.s);
+}
+fn work_201(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 201);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s201" };
+    return r.a + r.b + len(r.s);
+}
+fn work_202(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 202);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s202" };
+    return r.a + r.b + len(r.s);
+}
+fn work_203(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 203);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s203" };
+    return r.a + r.b + len(r.s);
+}
+fn work_204(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 204);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s204" };
+    return r.a + r.b + len(r.s);
+}
+fn work_205(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 205);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s205" };
+    return r.a + r.b + len(r.s);
+}
+fn work_206(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 206);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s206" };
+    return r.a + r.b + len(r.s);
+}
+fn work_207(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 207);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s207" };
+    return r.a + r.b + len(r.s);
+}
+fn work_208(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 208);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s208" };
+    return r.a + r.b + len(r.s);
+}
+fn work_209(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 209);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s209" };
+    return r.a + r.b + len(r.s);
+}
+fn work_210(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 210);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s210" };
+    return r.a + r.b + len(r.s);
+}
+fn work_211(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 211);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s211" };
+    return r.a + r.b + len(r.s);
+}
+fn work_212(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 212);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s212" };
+    return r.a + r.b + len(r.s);
+}
+fn work_213(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 213);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s213" };
+    return r.a + r.b + len(r.s);
+}
+fn work_214(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 214);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s214" };
+    return r.a + r.b + len(r.s);
+}
+fn work_215(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 215);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s215" };
+    return r.a + r.b + len(r.s);
+}
+fn work_216(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 216);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s216" };
+    return r.a + r.b + len(r.s);
+}
+fn work_217(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 217);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s217" };
+    return r.a + r.b + len(r.s);
+}
+fn work_218(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 218);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s218" };
+    return r.a + r.b + len(r.s);
+}
+fn work_219(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 219);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s219" };
+    return r.a + r.b + len(r.s);
+}
+fn work_220(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 220);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s220" };
+    return r.a + r.b + len(r.s);
+}
+fn work_221(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 221);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s221" };
+    return r.a + r.b + len(r.s);
+}
+fn work_222(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 222);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s222" };
+    return r.a + r.b + len(r.s);
+}
+fn work_223(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 223);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s223" };
+    return r.a + r.b + len(r.s);
+}
+fn work_224(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 224);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s224" };
+    return r.a + r.b + len(r.s);
+}
+fn work_225(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 225);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s225" };
+    return r.a + r.b + len(r.s);
+}
+fn work_226(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 226);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s226" };
+    return r.a + r.b + len(r.s);
+}
+fn work_227(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 227);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s227" };
+    return r.a + r.b + len(r.s);
+}
+fn work_228(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 228);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s228" };
+    return r.a + r.b + len(r.s);
+}
+fn work_229(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 229);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s229" };
+    return r.a + r.b + len(r.s);
+}
+fn work_230(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 230);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s230" };
+    return r.a + r.b + len(r.s);
+}
+fn work_231(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 231);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s231" };
+    return r.a + r.b + len(r.s);
+}
+fn work_232(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 232);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s232" };
+    return r.a + r.b + len(r.s);
+}
+fn work_233(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 233);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s233" };
+    return r.a + r.b + len(r.s);
+}
+fn work_234(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 234);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s234" };
+    return r.a + r.b + len(r.s);
+}
+fn work_235(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 235);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s235" };
+    return r.a + r.b + len(r.s);
+}
+fn work_236(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 236);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s236" };
+    return r.a + r.b + len(r.s);
+}
+fn work_237(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 237);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s237" };
+    return r.a + r.b + len(r.s);
+}
+fn work_238(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 238);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s238" };
+    return r.a + r.b + len(r.s);
+}
+fn work_239(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 239);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s239" };
+    return r.a + r.b + len(r.s);
+}
+fn work_240(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 240);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s240" };
+    return r.a + r.b + len(r.s);
+}
+fn work_241(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 241);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s241" };
+    return r.a + r.b + len(r.s);
+}
+fn work_242(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 242);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s242" };
+    return r.a + r.b + len(r.s);
+}
+fn work_243(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 243);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s243" };
+    return r.a + r.b + len(r.s);
+}
+fn work_244(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 244);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s244" };
+    return r.a + r.b + len(r.s);
+}
+fn work_245(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 245);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s245" };
+    return r.a + r.b + len(r.s);
+}
+fn work_246(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 246);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s246" };
+    return r.a + r.b + len(r.s);
+}
+fn work_247(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 247);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s247" };
+    return r.a + r.b + len(r.s);
+}
+fn work_248(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 248);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s248" };
+    return r.a + r.b + len(r.s);
+}
+fn work_249(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 249);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s249" };
+    return r.a + r.b + len(r.s);
+}
+fn work_250(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 250);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s250" };
+    return r.a + r.b + len(r.s);
+}
+fn work_251(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 251);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s251" };
+    return r.a + r.b + len(r.s);
+}
+fn work_252(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 252);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s252" };
+    return r.a + r.b + len(r.s);
+}
+fn work_253(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 253);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s253" };
+    return r.a + r.b + len(r.s);
+}
+fn work_254(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 254);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s254" };
+    return r.a + r.b + len(r.s);
+}
+fn work_255(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 255);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s255" };
+    return r.a + r.b + len(r.s);
+}
+fn work_256(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 256);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s256" };
+    return r.a + r.b + len(r.s);
+}
+fn work_257(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 257);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s257" };
+    return r.a + r.b + len(r.s);
+}
+fn work_258(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 258);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s258" };
+    return r.a + r.b + len(r.s);
+}
+fn work_259(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 259);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s259" };
+    return r.a + r.b + len(r.s);
+}
+fn work_260(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 260);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s260" };
+    return r.a + r.b + len(r.s);
+}
+fn work_261(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 261);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s261" };
+    return r.a + r.b + len(r.s);
+}
+fn work_262(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 262);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s262" };
+    return r.a + r.b + len(r.s);
+}
+fn work_263(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 263);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s263" };
+    return r.a + r.b + len(r.s);
+}
+fn work_264(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 264);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s264" };
+    return r.a + r.b + len(r.s);
+}
+fn work_265(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 265);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s265" };
+    return r.a + r.b + len(r.s);
+}
+fn work_266(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 266);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s266" };
+    return r.a + r.b + len(r.s);
+}
+fn work_267(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 267);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s267" };
+    return r.a + r.b + len(r.s);
+}
+fn work_268(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 268);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s268" };
+    return r.a + r.b + len(r.s);
+}
+fn work_269(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 269);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s269" };
+    return r.a + r.b + len(r.s);
+}
+fn work_270(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 270);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s270" };
+    return r.a + r.b + len(r.s);
+}
+fn work_271(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 271);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s271" };
+    return r.a + r.b + len(r.s);
+}
+fn work_272(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 272);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s272" };
+    return r.a + r.b + len(r.s);
+}
+fn work_273(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 273);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s273" };
+    return r.a + r.b + len(r.s);
+}
+fn work_274(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 274);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s274" };
+    return r.a + r.b + len(r.s);
+}
+fn work_275(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 275);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s275" };
+    return r.a + r.b + len(r.s);
+}
+fn work_276(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 276);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s276" };
+    return r.a + r.b + len(r.s);
+}
+fn work_277(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 277);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s277" };
+    return r.a + r.b + len(r.s);
+}
+fn work_278(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 278);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s278" };
+    return r.a + r.b + len(r.s);
+}
+fn work_279(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 279);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s279" };
+    return r.a + r.b + len(r.s);
+}
+fn work_280(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 280);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s280" };
+    return r.a + r.b + len(r.s);
+}
+fn work_281(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 281);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s281" };
+    return r.a + r.b + len(r.s);
+}
+fn work_282(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 282);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s282" };
+    return r.a + r.b + len(r.s);
+}
+fn work_283(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 283);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s283" };
+    return r.a + r.b + len(r.s);
+}
+fn work_284(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 284);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s284" };
+    return r.a + r.b + len(r.s);
+}
+fn work_285(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 285);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s285" };
+    return r.a + r.b + len(r.s);
+}
+fn work_286(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 286);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s286" };
+    return r.a + r.b + len(r.s);
+}
+fn work_287(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 287);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s287" };
+    return r.a + r.b + len(r.s);
+}
+fn work_288(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 288);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s288" };
+    return r.a + r.b + len(r.s);
+}
+fn work_289(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 289);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s289" };
+    return r.a + r.b + len(r.s);
+}
+fn work_290(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 290);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s290" };
+    return r.a + r.b + len(r.s);
+}
+fn work_291(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 291);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s291" };
+    return r.a + r.b + len(r.s);
+}
+fn work_292(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 292);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s292" };
+    return r.a + r.b + len(r.s);
+}
+fn work_293(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 293);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s293" };
+    return r.a + r.b + len(r.s);
+}
+fn work_294(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 294);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s294" };
+    return r.a + r.b + len(r.s);
+}
+fn work_295(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 295);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s295" };
+    return r.a + r.b + len(r.s);
+}
+fn work_296(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 296);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s296" };
+    return r.a + r.b + len(r.s);
+}
+fn work_297(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 297);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s297" };
+    return r.a + r.b + len(r.s);
+}
+fn work_298(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 298);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s298" };
+    return r.a + r.b + len(r.s);
+}
+fn work_299(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 299);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s299" };
+    return r.a + r.b + len(r.s);
+}
+fn work_300(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 300);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s300" };
+    return r.a + r.b + len(r.s);
+}
+fn work_301(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 301);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s301" };
+    return r.a + r.b + len(r.s);
+}
+fn work_302(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 302);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s302" };
+    return r.a + r.b + len(r.s);
+}
+fn work_303(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 303);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s303" };
+    return r.a + r.b + len(r.s);
+}
+fn work_304(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 304);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s304" };
+    return r.a + r.b + len(r.s);
+}
+fn work_305(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 305);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s305" };
+    return r.a + r.b + len(r.s);
+}
+fn work_306(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 306);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s306" };
+    return r.a + r.b + len(r.s);
+}
+fn work_307(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 307);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s307" };
+    return r.a + r.b + len(r.s);
+}
+fn work_308(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 308);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s308" };
+    return r.a + r.b + len(r.s);
+}
+fn work_309(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 309);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s309" };
+    return r.a + r.b + len(r.s);
+}
+fn work_310(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 310);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s310" };
+    return r.a + r.b + len(r.s);
+}
+fn work_311(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 311);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s311" };
+    return r.a + r.b + len(r.s);
+}
+fn work_312(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 312);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s312" };
+    return r.a + r.b + len(r.s);
+}
+fn work_313(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 313);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s313" };
+    return r.a + r.b + len(r.s);
+}
+fn work_314(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 314);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s314" };
+    return r.a + r.b + len(r.s);
+}
+fn work_315(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 315);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s315" };
+    return r.a + r.b + len(r.s);
+}
+fn work_316(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 316);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s316" };
+    return r.a + r.b + len(r.s);
+}
+fn work_317(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 317);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s317" };
+    return r.a + r.b + len(r.s);
+}
+fn work_318(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 318);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s318" };
+    return r.a + r.b + len(r.s);
+}
+fn work_319(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 319);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s319" };
+    return r.a + r.b + len(r.s);
+}
+fn work_320(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 320);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s320" };
+    return r.a + r.b + len(r.s);
+}
+fn work_321(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 321);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s321" };
+    return r.a + r.b + len(r.s);
+}
+fn work_322(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 322);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s322" };
+    return r.a + r.b + len(r.s);
+}
+fn work_323(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 323);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s323" };
+    return r.a + r.b + len(r.s);
+}
+fn work_324(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 324);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s324" };
+    return r.a + r.b + len(r.s);
+}
+fn work_325(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 325);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s325" };
+    return r.a + r.b + len(r.s);
+}
+fn work_326(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 326);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s326" };
+    return r.a + r.b + len(r.s);
+}
+fn work_327(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 327);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s327" };
+    return r.a + r.b + len(r.s);
+}
+fn work_328(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 328);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s328" };
+    return r.a + r.b + len(r.s);
+}
+fn work_329(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 329);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s329" };
+    return r.a + r.b + len(r.s);
+}
+fn work_330(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 330);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s330" };
+    return r.a + r.b + len(r.s);
+}
+fn work_331(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 331);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s331" };
+    return r.a + r.b + len(r.s);
+}
+fn work_332(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 332);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s332" };
+    return r.a + r.b + len(r.s);
+}
+fn work_333(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 333);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s333" };
+    return r.a + r.b + len(r.s);
+}
+fn work_334(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 334);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s334" };
+    return r.a + r.b + len(r.s);
+}
+fn work_335(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 335);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s335" };
+    return r.a + r.b + len(r.s);
+}
+fn work_336(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 336);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s336" };
+    return r.a + r.b + len(r.s);
+}
+fn work_337(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 337);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s337" };
+    return r.a + r.b + len(r.s);
+}
+fn work_338(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 338);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s338" };
+    return r.a + r.b + len(r.s);
+}
+fn work_339(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 339);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s339" };
+    return r.a + r.b + len(r.s);
+}
+fn work_340(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 340);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s340" };
+    return r.a + r.b + len(r.s);
+}
+fn work_341(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 341);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s341" };
+    return r.a + r.b + len(r.s);
+}
+fn work_342(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 342);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s342" };
+    return r.a + r.b + len(r.s);
+}
+fn work_343(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 343);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s343" };
+    return r.a + r.b + len(r.s);
+}
+fn work_344(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 344);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s344" };
+    return r.a + r.b + len(r.s);
+}
+fn work_345(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 345);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s345" };
+    return r.a + r.b + len(r.s);
+}
+fn work_346(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 346);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s346" };
+    return r.a + r.b + len(r.s);
+}
+fn work_347(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 347);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s347" };
+    return r.a + r.b + len(r.s);
+}
+fn work_348(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 348);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s348" };
+    return r.a + r.b + len(r.s);
+}
+fn work_349(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 349);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s349" };
+    return r.a + r.b + len(r.s);
+}
+fn work_350(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 350);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s350" };
+    return r.a + r.b + len(r.s);
+}
+fn work_351(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 351);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s351" };
+    return r.a + r.b + len(r.s);
+}
+fn work_352(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 352);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s352" };
+    return r.a + r.b + len(r.s);
+}
+fn work_353(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 353);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s353" };
+    return r.a + r.b + len(r.s);
+}
+fn work_354(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 354);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s354" };
+    return r.a + r.b + len(r.s);
+}
+fn work_355(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 355);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s355" };
+    return r.a + r.b + len(r.s);
+}
+fn work_356(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 356);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s356" };
+    return r.a + r.b + len(r.s);
+}
+fn work_357(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 357);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s357" };
+    return r.a + r.b + len(r.s);
+}
+fn work_358(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 358);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s358" };
+    return r.a + r.b + len(r.s);
+}
+fn work_359(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 359);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s359" };
+    return r.a + r.b + len(r.s);
+}
+fn work_360(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 360);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s360" };
+    return r.a + r.b + len(r.s);
+}
+fn work_361(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 361);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s361" };
+    return r.a + r.b + len(r.s);
+}
+fn work_362(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 362);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s362" };
+    return r.a + r.b + len(r.s);
+}
+fn work_363(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 363);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s363" };
+    return r.a + r.b + len(r.s);
+}
+fn work_364(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 364);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s364" };
+    return r.a + r.b + len(r.s);
+}
+fn work_365(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 365);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s365" };
+    return r.a + r.b + len(r.s);
+}
+fn work_366(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 366);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s366" };
+    return r.a + r.b + len(r.s);
+}
+fn work_367(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 367);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s367" };
+    return r.a + r.b + len(r.s);
+}
+fn work_368(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 368);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s368" };
+    return r.a + r.b + len(r.s);
+}
+fn work_369(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 369);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s369" };
+    return r.a + r.b + len(r.s);
+}
+fn work_370(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 370);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s370" };
+    return r.a + r.b + len(r.s);
+}
+fn work_371(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 371);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s371" };
+    return r.a + r.b + len(r.s);
+}
+fn work_372(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 372);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s372" };
+    return r.a + r.b + len(r.s);
+}
+fn work_373(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 373);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s373" };
+    return r.a + r.b + len(r.s);
+}
+fn work_374(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 374);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s374" };
+    return r.a + r.b + len(r.s);
+}
+fn work_375(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 375);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s375" };
+    return r.a + r.b + len(r.s);
+}
+fn work_376(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 376);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s376" };
+    return r.a + r.b + len(r.s);
+}
+fn work_377(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 377);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s377" };
+    return r.a + r.b + len(r.s);
+}
+fn work_378(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 378);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s378" };
+    return r.a + r.b + len(r.s);
+}
+fn work_379(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 379);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s379" };
+    return r.a + r.b + len(r.s);
+}
+fn work_380(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 380);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s380" };
+    return r.a + r.b + len(r.s);
+}
+fn work_381(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 381);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s381" };
+    return r.a + r.b + len(r.s);
+}
+fn work_382(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 382);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s382" };
+    return r.a + r.b + len(r.s);
+}
+fn work_383(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 383);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s383" };
+    return r.a + r.b + len(r.s);
+}
+fn work_384(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 384);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s384" };
+    return r.a + r.b + len(r.s);
+}
+fn work_385(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 385);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s385" };
+    return r.a + r.b + len(r.s);
+}
+fn work_386(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 386);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s386" };
+    return r.a + r.b + len(r.s);
+}
+fn work_387(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 387);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s387" };
+    return r.a + r.b + len(r.s);
+}
+fn work_388(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 388);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s388" };
+    return r.a + r.b + len(r.s);
+}
+fn work_389(x: i64) -> i64 {
+    var v: Vec<i64> = Vec::new();
+    push(v, x);
+    push(v, x + 389);
+    var j = 0;
+    var sum = 0;
+    while (j < 4) {
+        sum = sum + v[0] + v[1] + j;
+        j = j + 1;
+    }
+    let r = Rec { a: sum, b: x, s: "s389" };
+    return r.a + r.b + len(r.s);
+}
+fn main() {
+    var total = 0;
+    total = total + work_0(1);
+    total = total + work_1(2);
+    total = total + work_389(3);
+    print(total);
+}

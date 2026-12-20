@@ -1,0 +1,21 @@
+// RC benchmark: balanced binary tree depth 20, fold sum.
+enum Tree { Leaf, Node(i64, Tree, Tree), }
+
+fn build(depth: i64, seed: i64) -> Tree {
+    if (depth == 0) { return Tree::Leaf; }
+    let l = build(depth - 1, seed + 1);
+    let r = build(depth - 1, seed + 2);
+    return Tree::Node(depth + seed, l, r);
+}
+
+fn fold(t: Tree) -> i64 {
+    match (t) {
+        Tree::Leaf => { return 0; }
+        Tree::Node(v, l, r) => { return v + fold(l) + fold(r); }
+    }
+}
+
+fn main() {
+    let t = build(20, 0);
+    print(fold(t));
+}

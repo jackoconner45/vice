@@ -1,0 +1,116 @@
+{
+  "environment": {
+    "kernel": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+    "cpu": "Intel(R) Core(TM) i5-6500T CPU @ 2.50GHz",
+    "nproc": 4,
+    "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "method": "perf_counter wall median (15 runs); /usr/bin/time peak RSS median (5 runs); warm binaries",
+    "gate": 2.0
+  },
+  "workloads": {
+    "list_sum": {
+      "checksum_ok": true,
+      "vice_wall_s": {
+        "median": 0.04265523096546531,
+        "min": 0.04224862507544458,
+        "max": 0.04345323098823428
+      },
+      "c_wall_s": {
+        "median": 0.06363801285624504,
+        "min": 0.061864111106842756,
+        "max": 0.06563211791217327
+      },
+      "wall_ratio": 0.6702791154372034,
+      "vice_rss_kb": {
+        "median": 33152,
+        "min": 33148,
+        "max": 33152
+      },
+      "c_rss_kb": {
+        "median": 33016,
+        "min": 33016,
+        "max": 33016
+      },
+      "rss_ratio": 1.0041192149260965,
+      "pass": true
+    },
+    "string_build": {
+      "checksum_ok": true,
+      "vice_wall_s": {
+        "median": 0.027058128966018558,
+        "min": 0.025488988030701876,
+        "max": 0.02818181086331606
+      },
+      "c_wall_s": {
+        "median": 0.028753518126904964,
+        "min": 0.027766958810389042,
+        "max": 0.03142182598821819
+      },
+      "wall_ratio": 0.9410371574913466,
+      "vice_rss_kb": {
+        "median": 10752,
+        "min": 10748,
+        "max": 10752
+      },
+      "c_rss_kb": {
+        "median": 10744,
+        "min": 10744,
+        "max": 10744
+      },
+      "rss_ratio": 1.0007446016381236,
+      "pass": true
+    },
+    "tree_fold": {
+      "checksum_ok": true,
+      "vice_wall_s": {
+        "median": 0.08731234609149396,
+        "min": 0.0857654211577028,
+        "max": 0.08807209902442992
+      },
+      "c_wall_s": {
+        "median": 0.07294577988795936,
+        "min": 0.07077063410542905,
+        "max": 0.07671725004911423
+      },
+      "wall_ratio": 1.1969485585814676,
+      "vice_rss_kb": {
+        "median": 42752,
+        "min": 42752,
+        "max": 42752
+      },
+      "c_rss_kb": {
+        "median": 34552,
+        "min": 34552,
+        "max": 34552
+      },
+      "rss_ratio": 1.2373234545033573,
+      "pass": true
+    },
+    "mut_loop": {
+      "checksum_ok": true,
+      "vice_wall_s": {
+        "median": 0.10348845086991787,
+        "min": 0.10170886409468949,
+        "max": 0.11287808511406183
+      },
+      "c_wall_s": {
+        "median": 0.0725373460445553,
+        "min": 0.07029747916385531,
+        "max": 0.09289664798416197
+      },
+      "wall_ratio": 1.4266919940295468,
+      "vice_rss_kb": {
+        "median": 9348,
+        "min": 9344,
+        "max": 9348
+      },
+      "c_rss_kb": {
+        "median": 9464,
+        "min": 9464,
+        "max": 9464
+      },
+      "rss_ratio": 0.9877430262045647,
+      "pass": true
+    }
+  }
+}

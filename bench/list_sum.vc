@@ -1,0 +1,28 @@
+// RC benchmark: immutable ADT list build + sum (1,000,000 elements).
+enum List { Nil, Cons(i64, List), }
+
+fn sum_list(list: List) -> i64 {
+    var total = 0;
+    var cur = list;
+    var done = false;
+    while (!done) {
+        match (cur) {
+            List::Cons(v, rest) => {
+                total = total + v;
+                cur = rest;
+            }
+            List::Nil => { done = true; }
+        }
+    }
+    return total;
+}
+
+fn main() {
+    var list = List::Nil;
+    var i = 0;
+    while (i < 1000000) {
+        list = List::Cons(i, list);
+        i = i + 1;
+    }
+    print(sum_list(list));
+}
