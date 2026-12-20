@@ -1,224 +1,121 @@
 // Byte-oriented lexer for the Vice stage1 compiler.
 use diag::{Span, span_new, Diag, diag_new};
-enum Tok {
-    Int(i64),
-    Float(f64),
-    Str(String),
-    Ident(String),
-    Fn,
-    Let,
-    Var,
-    If,
-    Else,
-    While,
-    Return,
-    True,
-    False,
-    Struct,
-    Enum,
-    Match,
-    Use,
-    Trait,
-    Impl,
-    For,
-    Pub,
-    LParen,
-    RParen,
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-    Comma,
-    Colon,
-    ColonColon,
-    Semi,
-    Arrow,
-    FatArrow,
-    Dot,
-    Question,
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Percent,
-    Assign,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    AndAnd,
-    OrOr,
-    Bang,
-    Eof,
-}
 struct Token {
-    tok: Tok,
     start: i64,
     end: i64,
+    ival: i64,
+    sval: String,
 }
 struct LexResult {
     tokens: Vec<Token>,
     tags: Vec<i64>,
     diags: Vec<Diag>,
 }
-fn tok_describe(t: Tok) -> String {
-    match (t) {
-        Tok::Int(_) => {
-            return "integer";
-        }
-        Tok::Float(_) => {
-            return "float";
-        }
-        Tok::Str(_) => {
-            return "string";
-        }
-        Tok::Ident(name) => {
-            return "identifier `" + name + "`";
-        }
-        Tok::Fn => {
-            return "`fn`";
-        }
-        Tok::Let => {
-            return "`let`";
-        }
-        Tok::Var => {
-            return "`var`";
-        }
-        Tok::If => {
-            return "`if`";
-        }
-        Tok::Else => {
-            return "`else`";
-        }
-        Tok::While => {
-            return "`while`";
-        }
-        Tok::Return => {
-            return "`return`";
-        }
-        Tok::True => {
-            return "`true`";
-        }
-        Tok::False => {
-            return "`false`";
-        }
-        Tok::Struct => {
-            return "`struct`";
-        }
-        Tok::Enum => {
-            return "`enum`";
-        }
-        Tok::Match => {
-            return "`match`";
-        }
-        Tok::Use => {
-            return "`use`";
-        }
-        Tok::Trait => {
-            return "`trait`";
-        }
-        Tok::Impl => {
-            return "`impl`";
-        }
-        Tok::For => {
-            return "`for`";
-        }
-        Tok::Pub => {
-            return "`pub`";
-        }
-        Tok::LParen => {
-            return "`(`";
-        }
-        Tok::RParen => {
-            return "`)`";
-        }
-        Tok::LBrace => {
-            return "`{`";
-        }
-        Tok::RBrace => {
-            return "`}`";
-        }
-        Tok::LBracket => {
-            return "`[`";
-        }
-        Tok::RBracket => {
-            return "`]`";
-        }
-        Tok::Comma => {
-            return "`,`";
-        }
-        Tok::Colon => {
-            return "`:`";
-        }
-        Tok::ColonColon => {
-            return "`::`";
-        }
-        Tok::Semi => {
-            return "`;`";
-        }
-        Tok::Arrow => {
-            return "`->`";
-        }
-        Tok::FatArrow => {
-            return "`=>`";
-        }
-        Tok::Dot => {
-            return "`.`";
-        }
-        Tok::Question => {
-            return "`?`";
-        }
-        Tok::Plus => {
-            return "`+`";
-        }
-        Tok::Minus => {
-            return "`-`";
-        }
-        Tok::Star => {
-            return "`*`";
-        }
-        Tok::Slash => {
-            return "`/`";
-        }
-        Tok::Percent => {
-            return "`%`";
-        }
-        Tok::Assign => {
-            return "`=`";
-        }
-        Tok::Eq => {
-            return "`==`";
-        }
-        Tok::Ne => {
-            return "`!=`";
-        }
-        Tok::Lt => {
-            return "`<`";
-        }
-        Tok::Le => {
-            return "`<=`";
-        }
-        Tok::Gt => {
-            return "`>`";
-        }
-        Tok::Ge => {
-            return "`>=`";
-        }
-        Tok::AndAnd => {
-            return "`&&`";
-        }
-        Tok::OrOr => {
-            return "`||`";
-        }
-        Tok::Bang => {
-            return "`!`";
-        }
-        Tok::Eof => {
-            return "end of file";
-        }
+fn tok_describe(tag: i64, name: String) -> String {
+    if (tag == 1) {
+        return "integer";
+    } else if (tag == 2) {
+        return "float";
+    } else if (tag == 3) {
+        return "string";
+    } else if (tag == 4) {
+        return "identifier `" + name + "`";
+    } else if (tag == 5) {
+        return "`fn`";
+    } else if (tag == 6) {
+        return "`let`";
+    } else if (tag == 7) {
+        return "`var`";
+    } else if (tag == 8) {
+        return "`if`";
+    } else if (tag == 9) {
+        return "`else`";
+    } else if (tag == 10) {
+        return "`while`";
+    } else if (tag == 11) {
+        return "`return`";
+    } else if (tag == 12) {
+        return "`true`";
+    } else if (tag == 13) {
+        return "`false`";
+    } else if (tag == 14) {
+        return "`struct`";
+    } else if (tag == 15) {
+        return "`enum`";
+    } else if (tag == 16) {
+        return "`match`";
+    } else if (tag == 17) {
+        return "`use`";
+    } else if (tag == 18) {
+        return "`trait`";
+    } else if (tag == 19) {
+        return "`impl`";
+    } else if (tag == 20) {
+        return "`for`";
+    } else if (tag == 21) {
+        return "`pub`";
+    } else if (tag == 22) {
+        return "`(`";
+    } else if (tag == 23) {
+        return "`)`";
+    } else if (tag == 24) {
+        return "`{`";
+    } else if (tag == 25) {
+        return "`}`";
+    } else if (tag == 26) {
+        return "`[`";
+    } else if (tag == 27) {
+        return "`]`";
+    } else if (tag == 28) {
+        return "`,`";
+    } else if (tag == 29) {
+        return "`:`";
+    } else if (tag == 30) {
+        return "`::`";
+    } else if (tag == 31) {
+        return "`;`";
+    } else if (tag == 32) {
+        return "`->`";
+    } else if (tag == 33) {
+        return "`=>`";
+    } else if (tag == 34) {
+        return "`.`";
+    } else if (tag == 35) {
+        return "`?`";
+    } else if (tag == 36) {
+        return "`+`";
+    } else if (tag == 37) {
+        return "`-`";
+    } else if (tag == 38) {
+        return "`*`";
+    } else if (tag == 39) {
+        return "`/`";
+    } else if (tag == 40) {
+        return "`%`";
+    } else if (tag == 41) {
+        return "`=`";
+    } else if (tag == 42) {
+        return "`==`";
+    } else if (tag == 43) {
+        return "`!=`";
+    } else if (tag == 44) {
+        return "`<`";
+    } else if (tag == 45) {
+        return "`<=`";
+    } else if (tag == 46) {
+        return "`>`";
+    } else if (tag == 47) {
+        return "`>=`";
+    } else if (tag == 48) {
+        return "`&&`";
+    } else if (tag == 49) {
+        return "`||`";
+    } else if (tag == 50) {
+        return "`!`";
+    } else if (tag == 51) {
+        return "end of file";
     }
+    return "";
 }
 fn utf8_len(b: i64) -> i64 {
     if (b >= 240) {
@@ -330,44 +227,6 @@ fn keyword_id(src: String, start: i64, end: i64, b0: i64) -> i64 {
     }
     return 0;
 }
-fn keyword_from_id(id: i64) -> Tok {
-    if (id == 5) {
-        return Tok::Fn;
-    } else if (id == 6) {
-        return Tok::Let;
-    } else if (id == 7) {
-        return Tok::Var;
-    } else if (id == 8) {
-        return Tok::If;
-    } else if (id == 9) {
-        return Tok::Else;
-    } else if (id == 10) {
-        return Tok::While;
-    } else if (id == 11) {
-        return Tok::Return;
-    } else if (id == 12) {
-        return Tok::True;
-    } else if (id == 13) {
-        return Tok::False;
-    } else if (id == 14) {
-        return Tok::Struct;
-    } else if (id == 15) {
-        return Tok::Enum;
-    } else if (id == 16) {
-        return Tok::Match;
-    } else if (id == 17) {
-        return Tok::Use;
-    } else if (id == 18) {
-        return Tok::Trait;
-    } else if (id == 19) {
-        return Tok::Impl;
-    } else if (id == 20) {
-        return Tok::For;
-    } else if (id == 21) {
-        return Tok::Pub;
-    }
-    return Tok::Eof;
-}
 fn parse_int_range(src: String, start: i64, end: i64) -> Option<i64> {
     var v = 0;
     var i = start;
@@ -446,12 +305,12 @@ fn lex(src: String) -> LexResult {
             if (kwi == 0) {
                 let text = slice(src, start, i);
                 push(out, Token {
-                    tok: Tok::Ident(text), start: start, end: i
+                    start: start, end: i, ival: 0, sval: text
                 });
                 push(tagv, 4);
             } else {
                 push(out, Token {
-                    tok: keyword_from_id(kwi), start: start, end: i
+                    start: start, end: i, ival: 0, sval: ""
                 });
                 push(tagv, kwi);
             }
@@ -489,7 +348,7 @@ fn lex(src: String) -> LexResult {
                 match (to_f64(text)) {
                     Option::Some(v) => {
                         push(out, Token {
-                            tok: Tok::Float(v), start: start, end: i
+                            start: start, end: i, ival: 0, sval: text
                         });
                         push(tagv, 2);
                     }
@@ -502,7 +361,7 @@ fn lex(src: String) -> LexResult {
                 match (parse_int_range(src, start, i)) {
                     Option::Some(v) => {
                         push(out, Token {
-                            tok: Tok::Int(v), start: start, end: i
+                            start: start, end: i, ival: v, sval: ""
                         });
                         push(tagv, 1);
                     }
@@ -617,7 +476,7 @@ fn lex(src: String) -> LexResult {
                         text_s = join(parts, "");
                     }
                     push(out, Token {
-                        tok: Tok::Str(text_s), start: start, end: i
+                        start: start, end: i, ival: 0, sval: text_s
                     });
                     push(tagv, 3);
                 }
@@ -626,52 +485,42 @@ fn lex(src: String) -> LexResult {
             let start = i;
             var matched = false;
             var ptag = 0;
-            var tok = Tok::Eof;
             ptag = 51;
             if (i + 1<n &&(b == 45 || b == 61 || b == 33 || b == 60 || b == 62 || b == 38 || b == 124 || b == 58)) {
                 let b2 = byte_at(src, i + 1);
                 if (b == 45 && b2 == 62) {
-                    tok = Tok::Arrow;
                     ptag = 32;
                     i = i + 2;
                     matched = true;
                 } else if (b == 61 && b2 == 61) {
-                    tok = Tok::Eq;
                     ptag = 42;
                     i = i + 2;
                     matched = true;
                 } else if (b == 33 && b2 == 61) {
-                    tok = Tok::Ne;
                     ptag = 43;
                     i = i + 2;
                     matched = true;
                 } else if (b == 60 && b2 == 61) {
-                    tok = Tok::Le;
                     ptag = 45;
                     i = i + 2;
                     matched = true;
                 } else if (b == 62 && b2 == 61) {
-                    tok = Tok::Ge;
                     ptag = 47;
                     i = i + 2;
                     matched = true;
                 } else if (b == 38 && b2 == 38) {
-                    tok = Tok::AndAnd;
                     ptag = 48;
                     i = i + 2;
                     matched = true;
                 } else if (b == 124 && b2 == 124) {
-                    tok = Tok::OrOr;
                     ptag = 49;
                     i = i + 2;
                     matched = true;
                 } else if (b == 58 && b2 == 58) {
-                    tok = Tok::ColonColon;
                     ptag = 30;
                     i = i + 2;
                     matched = true;
                 } else if (b == 61 && b2 == 62) {
-                    tok = Tok::FatArrow;
                     ptag = 33;
                     i = i + 2;
                     matched = true;
@@ -679,102 +528,82 @@ fn lex(src: String) -> LexResult {
             }
             if (!matched) {
                 if (b == 40) {
-                    tok = Tok::LParen;
                     ptag = 22;
                     i = i + 1;
                     matched = true;
                 } else if (b == 41) {
-                    tok = Tok::RParen;
                     ptag = 23;
                     i = i + 1;
                     matched = true;
                 } else if (b == 123) {
-                    tok = Tok::LBrace;
                     ptag = 24;
                     i = i + 1;
                     matched = true;
                 } else if (b == 125) {
-                    tok = Tok::RBrace;
                     ptag = 25;
                     i = i + 1;
                     matched = true;
                 } else if (b == 91) {
-                    tok = Tok::LBracket;
                     ptag = 26;
                     i = i + 1;
                     matched = true;
                 } else if (b == 93) {
-                    tok = Tok::RBracket;
                     ptag = 27;
                     i = i + 1;
                     matched = true;
                 } else if (b == 44) {
-                    tok = Tok::Comma;
                     ptag = 28;
                     i = i + 1;
                     matched = true;
                 } else if (b == 58) {
-                    tok = Tok::Colon;
                     ptag = 29;
                     i = i + 1;
                     matched = true;
                 } else if (b == 59) {
-                    tok = Tok::Semi;
                     ptag = 31;
                     i = i + 1;
                     matched = true;
                 } else if (b == 46) {
-                    tok = Tok::Dot;
                     ptag = 34;
                     i = i + 1;
                     matched = true;
                 } else if (b == 63) {
-                    tok = Tok::Question;
                     ptag = 35;
                     i = i + 1;
                     matched = true;
                 } else if (b == 43) {
-                    tok = Tok::Plus;
                     ptag = 36;
                     i = i + 1;
                     matched = true;
                 } else if (b == 45) {
-                    tok = Tok::Minus;
                     ptag = 37;
                     i = i + 1;
                     matched = true;
                 } else if (b == 42) {
-                    tok = Tok::Star;
                     ptag = 38;
                     i = i + 1;
                     matched = true;
                 } else if (b == 47) {
-                    tok = Tok::Slash;
                     ptag = 39;
                     i = i + 1;
                     matched = true;
                 } else if (b == 37) {
-                    tok = Tok::Percent;
                     ptag = 40;
                     i = i + 1;
                     matched = true;
                 } else if (b == 61) {
-                    tok = Tok::Assign;
                     ptag = 41;
                     i = i + 1;
                     matched = true;
                 } else if (b == 60) {
-                    tok = Tok::Lt;
                     ptag = 44;
                     i = i + 1;
                     matched = true;
                 } else if (b == 62) {
-                    tok = Tok::Gt;
                     ptag = 46;
                     i = i + 1;
                     matched = true;
                 } else if (b == 33) {
-                    tok = Tok::Bang;
                     ptag = 50;
                     i = i + 1;
                     matched = true;
@@ -782,7 +611,7 @@ fn lex(src: String) -> LexResult {
             }
             if (matched) {
                 push(out, Token {
-                    tok: tok, start: start, end: i
+                    start: start, end: i, ival: 0, sval: ""
                 });
                 push(tagv, ptag);
             } else {
@@ -795,7 +624,7 @@ fn lex(src: String) -> LexResult {
         }
     }
     push(out, Token {
-        tok: Tok::Eof, start: len(src), end: len(src)
+        start: len(src), end: len(src), ival: 0, sval: ""
     });
     push(tagv, 51);
     return LexResult {

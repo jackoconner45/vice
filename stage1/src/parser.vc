@@ -1,6 +1,6 @@
 // Recursive-descent parser for the Vice stage1 compiler.
 use diag::{Span, span_new, Diag, diag_new, FixIt, fixit_new, diag_with_fixit};
-use lexer::{Tok, Token, tok_describe};
+use lexer::{Token, tok_describe};
 use ast::{Ty, UnOp, BinOp, UseDecl, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, expr_new, Func, StructDef, EnumDef, TraitDef, ImplDef, Item, Program, empty_block, dummy_expr, pattern_span};
 struct Parser {
     toks: Vec<Token>,
@@ -160,9 +160,10 @@ fn dummy_item() -> Item {
 }
 fn dummy_token() -> Token {
     return Token {
-        tok: Tok::Eof,
         start: 0,
-        end: 0
+        end: 0,
+        ival: 0,
+        sval: ""
     };
 }
 fn dummy_pattern() -> Pattern {
@@ -210,7 +211,7 @@ fn p_skip(p_in: Parser) -> Parser {
     return p;
 }
 fn p_cur_desc(p: Parser) -> String {
-    return tok_describe(p.toks[p.pos].tok);
+    return tok_describe(p.tags[p.pos], p.toks[p.pos].sval);
 }
 fn p_err_now(p: Parser, msg: String) -> Diag {
     let tk = p.toks[p.pos];
@@ -264,33 +265,11 @@ fn p_restore_tps(p_in: Parser, saved: Vec<String>) -> Parser {
     p.type_params = saved;
     return p;
 }
-fn tok_is_item_start(t: Tok) -> bool {
-    match (t) {
-        Tok::Fn => {
-            return true;
-        }
-        Tok::Struct => {
-            return true;
-        }
-        Tok::Enum => {
-            return true;
-        }
-        Tok::Use => {
-            return true;
-        }
-        Tok::Trait => {
-            return true;
-        }
-        Tok::Impl => {
-            return true;
-        }
-        _ => {
-            return false;
-        }
-    }
+fn tok_is_item_start(tag: i64) -> bool {
+    return tag == 5 || tag == 14 || tag == 15 || tag == 17 || tag == 18 || tag == 19;
 }
 fn is_item_start(p: Parser) -> bool {
-    return tok_is_item_start(p.toks[p.pos].tok);
+    return tok_is_item_start(p.tags[p.pos]);
 }
 fn sync_top(p_in: Parser) -> Parser {
     var p = p_in;
@@ -347,7 +326,8 @@ fn p_expect(p_in: Parser, tag: i64, what: String) -> PToken {
         return p_bump(p_in);
     }
     let tok = p_peek(p_in);
-    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(tok.tok), span_new(tok.start, tok.end));
+    let cur_tag = p_in.tags[p_in.pos];
+    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(cur_tag, tok.sval), span_new(tok.start, tok.end));
     if (tag == 31) {
         let pos = tok.start;
         d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
@@ -361,7 +341,8 @@ fn p_require(p_in: Parser, tag: i64, what: String) -> Parser {
         return p_skip(p_in);
     }
     let tok = p_peek(p_in);
-    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(tok.tok), span_new(tok.start, tok.end));
+    let cur_tag = p_in.tags[p_in.pos];
+    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(cur_tag, tok.sval), span_new(tok.start, tok.end));
     if (tag == 31) {
         let pos = tok.start;
         d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
@@ -375,21 +356,12 @@ fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
             p: p_set_fail(p_in, d), val: "", span: span_new(0, 0)
         };
     }
-    let r = p_bump(p_in);
-    let sp = span_new(r.val.start, r.val.end);
-    let pp = r.p;
-    match (r.val.tok) {
-        Tok::Ident(name) => {
-            return PIdentSpan {
-                p: pp, val: name, span: sp
-            };
-        }
-        _ => {
-            return PIdentSpan {
-                p: pp, val: "", span: sp
-            };
-        }
-    }
+    let toks = p_in.toks;
+    let pos = p_in.pos;
+    let tk = toks[pos];
+    return PIdentSpan {
+        p: p_skip(p_in), val: tk.sval, span: span_new(tk.start, tk.end)
+    };
 }
 fn parse_use(p_in: Parser) -> PUse {
     var p = p_in;
@@ -929,27 +901,23 @@ fn parse_type(p_in: Parser) -> PTy {
                 p: p, val: Ty::Unit
             };
         }
-        let nr = p_bump(p);
-        let __k20019_val = nr.val;
-        p = nr.p;
+        let tk = p.toks[p.pos];
+        let tk_tag = tags[p.pos];
+        p = p_skip(p);
         var lenv = 0;
         var got_int = false;
-        match (__k20019_val.tok) {
-            Tok::Int(v) => {
-                lenv = v;
-                got_int = true;
-            }
-            _ => {
-            }
+        if (tk_tag == 1) {
+            lenv = tk.ival;
+            got_int = true;
         }
         if (!got_int) {
-            let d = diag_new("E0111", "array length must be a non-negative integer literal", span_new(__k20019_val.start, __k20019_val.end));
+            let d = diag_new("E0111", "array length must be a non-negative integer literal", span_new(tk.start, tk.end));
             return PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
         }
         if (lenv<0) {
-            let d = diag_new("E0111", "array length must be non-negative", span_new(__k20019_val.start, __k20019_val.end));
+            let d = diag_new("E0111", "array length must be non-negative", span_new(tk.start, tk.end));
             return PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
@@ -1674,114 +1642,120 @@ fn parse_stmt(p_in: Parser) -> PStmt {
 fn parse_pattern(p_in: Parser) -> PPat {
     var p = p_in;
     let tags = p.tags;
-    let t = p_peek(p);
+    let t = p.toks[p.pos];
+    let tag = tags[p.pos];
     let sp = span_new(t.start, t.end);
-    match (t.tok) {
-        Tok::Int(v) => {
-            p = p_skip(p);
-            return PPat {
-                p: p, val: Pattern::Int(v, sp)
-            };
-        }
-        Tok::Float(v) => {
-            p = p_skip(p);
-            return PPat {
-                p: p, val: Pattern::Float(v, sp)
-            };
-        }
-        Tok::Str(s) => {
-            p = p_skip(p);
-            return PPat {
-                p: p, val: Pattern::Str(s, sp)
-            };
-        }
-        Tok::True => {
-            p = p_skip(p);
-            return PPat {
-                p: p, val: Pattern::Bool(true, sp)
-            };
-        }
-        Tok::False => {
-            p = p_skip(p);
-            return PPat {
-                p: p, val: Pattern::Bool(false, sp)
-            };
-        }
-        Tok::Ident(name) => {
-            p = p_skip(p);
-            if (name == "_") {
+    if (tag == 1) {
+        let v = t.ival;
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Int(v, sp)
+        };
+    } else if (tag == 2) {
+        match (to_f64(t.sval)) {
+            Option::Some(v) => {
+                p = p_skip(p);
                 return PPat {
-                    p: p, val: Pattern::Wild(sp)
+                    p: p, val: Pattern::Float(v, sp)
                 };
             }
-            if ((tags[p.pos] == 30)) {
-                var path: Vec<String> = Vec::new();
-                push(path, name);
-                var looping = true;
-                while (looping &&(tags[p.pos] == 30)) {
-                    p = p_skip(p);
-                    let seg = p_expect_ident(p, "variant path segment");
-                    let __h22_val = seg.val;
-                    p = seg.p;
+            Option::None => {
+                let d = p_err_now(p, "invalid float literal");
+                return PPat {
+                    p: p_set_fail(p, d), val: dummy_pattern()
+                };
+            }
+        }
+    } else if (tag == 3) {
+        let s = t.sval;
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Str(s, sp)
+        };
+    } else if (tag == 12) {
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Bool(true, sp)
+        };
+    } else if (tag == 13) {
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Bool(false, sp)
+        };
+    } else if (tag == 4) {
+        let name = t.sval;
+        p = p_skip(p);
+        if (name == "_") {
+            return PPat {
+                p: p, val: Pattern::Wild(sp)
+            };
+        }
+        if ((tags[p.pos] == 30)) {
+            var path: Vec<String> = Vec::new();
+            push(path, name);
+            var looping = true;
+            while (looping &&(tags[p.pos] == 30)) {
+                p = p_skip(p);
+                let seg = p_expect_ident(p, "variant path segment");
+                let __h22_val = seg.val;
+                p = seg.p;
+                if (p.failed) {
+                    return PPat {
+                        p: p, val: dummy_pattern()
+                    };
+                }
+                push(path, __h22_val);
+            }
+            let variant = pop(path);
+            var variant_name = "";
+            match (variant) {
+                Option::Some(v) => {
+                    variant_name = v;
+                }
+                Option::None => {
+                }
+            }
+            var subs: Vec<Pattern> = Vec::new();
+            if ((tags[p.pos] == 22)) {
+                p = p_skip(p);
+                var s_looping = true;
+                while (s_looping && !(tags[p.pos] == 23) && !(tags[p.pos] == 51)) {
+                    let sr = parse_pattern(p);
+                    let __h23_val = sr.val;
+                    p = sr.p;
                     if (p.failed) {
                         return PPat {
                             p: p, val: dummy_pattern()
                         };
                     }
-                    push(path, __h22_val);
-                }
-                let variant = pop(path);
-                var variant_name = "";
-                match (variant) {
-                    Option::Some(v) => {
-                        variant_name = v;
-                    }
-                    Option::None => {
+                    push(subs, __h23_val);
+                    if ((tags[p.pos] == 28)) {
+                        p = p_skip(p);
+                    } else {
+                        s_looping = false;
                     }
                 }
-                var subs: Vec<Pattern> = Vec::new();
-                if ((tags[p.pos] == 22)) {
-                    p = p_skip(p);
-                    var s_looping = true;
-                    while (s_looping && !(tags[p.pos] == 23) && !(tags[p.pos] == 51)) {
-                        let sr = parse_pattern(p);
-                        let __h23_val = sr.val;
-                        p = sr.p;
-                        if (p.failed) {
-                            return PPat {
-                                p: p, val: dummy_pattern()
-                            };
-                        }
-                        push(subs, __h23_val);
-                        if ((tags[p.pos] == 28)) {
-                            p = p_skip(p);
-                        } else {
-                            s_looping = false;
-                        }
-                    }
-                    p = p_require(p, 23, "`)` after pattern fields");
-                    if (p.failed) {
-                        return PPat {
-                            p: p, val: dummy_pattern()
-                        };
-                    }
+                p = p_require(p, 23, "`)` after pattern fields");
+                if (p.failed) {
+                    return PPat {
+                        p: p, val: dummy_pattern()
+                    };
                 }
-                return PPat {
-                    p: p, val: Pattern::Enum(EnumPattern {
-                        enum_path: path, variant: variant_name, subs: subs, span: sp
-                    }),
-                };
             }
             return PPat {
-                p: p, val: Pattern::Binding(name, sp)
+                p: p, val: Pattern::Enum(EnumPattern {
+                    enum_path: path, variant: variant_name, subs: subs, span: sp
+                }),
             };
         }
-        _ => {
-            let d = p_err_now(p, "expected pattern, found " + p_cur_desc(p));
-            return PPat {
-                p: p_set_fail(p, d), val: dummy_pattern()
-            };
-        }
+        return PPat {
+            p: p, val: Pattern::Binding(name, sp)
+        };
+    } else {
+        let d = p_err_now(p, "expected pattern, found " + p_cur_desc(p));
+        return PPat {
+            p: p_set_fail(p, d), val: dummy_pattern()
+        };
     }
 }
 fn parse_expr(p: Parser) -> PExpr {
@@ -1988,290 +1962,260 @@ fn parse_postfix(p_in: Parser) -> PExpr {
 fn parse_primary(p_in: Parser) -> PExpr {
     var p = p_in;
     let tags = p.tags;
-    let t = p_peek(p);
-    match (t.tok) {
-        Tok::Int(v) => {
-            let span = span_new(t.start, t.end);
-            p = p_skip(p);
+    let t = p.toks[p.pos];
+    let tag = tags[p.pos];
+    if (tag == 1) {
+        let v = t.ival;
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Int(v), span)
+        };
+    } else if (tag == 2) {
+        let span = span_new(t.start, t.end);
+        match (to_f64(t.sval)) {
+            Option::Some(v) => {
+                p = p_skip(p);
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::Float(v), span)
+                };
+            }
+            Option::None => {
+                let d = p_err_now(p, "invalid float literal");
+                return PExpr {
+                    p: p_set_fail(p, d), val: dummy_expr()
+                };
+            }
+        }
+    } else if (tag == 12) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Bool(true), span)
+        };
+    } else if (tag == 13) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Bool(false), span)
+        };
+    } else if (tag == 3) {
+        let s = t.sval;
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Str(s), span)
+        };
+    } else if (tag == 5) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        let pr = parse_params(p);
+        let __h28_val = pr.val;
+        p = pr.p;
+        if (p.failed) {
             return PExpr {
-                p: p, val: expr_new(ExprKind::Int(v), span)
+                p: p, val: dummy_expr()
             };
         }
-        Tok::Float(v) => {
-            let span = span_new(t.start, t.end);
+        var ret = Ty::Unit;
+        if ((tags[p.pos] == 32)) {
             p = p_skip(p);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Float(v), span)
-            };
-        }
-        Tok::True => {
-            let span = span_new(t.start, t.end);
-            p = p_skip(p);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Bool(true), span)
-            };
-        }
-        Tok::False => {
-            let span = span_new(t.start, t.end);
-            p = p_skip(p);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Bool(false), span)
-            };
-        }
-        Tok::Str(s) => {
-            let span = span_new(t.start, t.end);
-            p = p_skip(p);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Str(s), span)
-            };
-        }
-        Tok::Fn => {
-            let span = span_new(t.start, t.end);
-            p = p_skip(p);
-            let pr = parse_params(p);
-            let __h28_val = pr.val;
-            p = pr.p;
+            let rt = parse_type(p);
+            let __k20057_val = rt.val;
+            p = rt.p;
             if (p.failed) {
                 return PExpr {
                     p: p, val: dummy_expr()
                 };
             }
-            var ret = Ty::Unit;
-            if ((tags[p.pos] == 32)) {
-                p = p_skip(p);
-                let rt = parse_type(p);
-                let __k20057_val = rt.val;
-                p = rt.p;
+            ret = __k20057_val;
+        }
+        let br = parse_block(p);
+        let __k20058_val = br.val;
+        p = br.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        var caps: Vec<Capture> = Vec::new();
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Closure(ClosureExpr {
+                params: __h28_val, ret: ret, body: __k20058_val, captures: caps
+            }), span),
+        };
+    } else if (tag == 4) {
+        let _ = t.sval;
+        let par = parse_path(p, "identifier");
+        let __h29_val = par.val;
+        let __h29_span = par.span;
+        p = par.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        let path = __h29_val;
+        let pspan = __h29_span;
+        if (len(path) == 1 &&(tags[p.pos] == 24)) {
+            p = p_skip(p);
+            var fields: Vec<FieldInit> = Vec::new();
+            var looping = true;
+            while (looping && !(tags[p.pos] == 25) && !(tags[p.pos] == 51)) {
+                let fr = p_expect_ident(p, "field name");
+                let __k20059_val = fr.val;
+                let __k20060_span = fr.span;
+                p = fr.p;
                 if (p.failed) {
                     return PExpr {
                         p: p, val: dummy_expr()
                     };
                 }
-                ret = __k20057_val;
-            }
-            let br = parse_block(p);
-            let __k20058_val = br.val;
-            p = br.p;
-            if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
-            }
-            var caps: Vec<Capture> = Vec::new();
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Closure(ClosureExpr {
-                    params: __h28_val, ret: ret, body: __k20058_val, captures: caps
-                }), span),
-            };
-        }
-        Tok::Ident(_) => {
-            let par = parse_path(p, "identifier");
-            let __h29_val = par.val;
-            let __h29_span = par.span;
-            p = par.p;
-            if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
-            }
-            let path = __h29_val;
-            let pspan = __h29_span;
-            if (len(path) == 1 &&(tags[p.pos] == 24)) {
-                p = p_skip(p);
-                var fields: Vec<FieldInit> = Vec::new();
-                var looping = true;
-                while (looping && !(tags[p.pos] == 25) && !(tags[p.pos] == 51)) {
-                    let fr = p_expect_ident(p, "field name");
-                    let __k20059_val = fr.val;
-                    let __k20060_span = fr.span;
-                    p = fr.p;
-                    if (p.failed) {
-                        return PExpr {
-                            p: p, val: dummy_expr()
-                        };
-                    }
-                    p = p_require(p, 29, "`:` after field name");
-                    if (p.failed) {
-                        return PExpr {
-                            p: p, val: dummy_expr()
-                        };
-                    }
-                    let vr = parse_expr(p);
-                    let __k20061_val = vr.val;
-                    p = vr.p;
-                    if (p.failed) {
-                        return PExpr {
-                            p: p, val: dummy_expr()
-                        };
-                    }
-                    push(fields, FieldInit {
-                        name: __k20059_val, value: __k20061_val, span: __k20060_span
-                    });
-                    if ((tags[p.pos] == 28)) {
-                        p = p_skip(p);
-                    } else {
-                        looping = false;
-                    }
-                }
-                let close = p_expect(p, 25, "`}` after struct literal");
-                let __k20062_val = close.val;
-                p = close.p;
+                p = p_require(p, 29, "`:` after field name");
                 if (p.failed) {
                     return PExpr {
                         p: p, val: dummy_expr()
                     };
                 }
-                let end = span_new(pspan.start, __k20062_val.end);
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::StructLit(StructLit {
-                        name: path[0], fields: fields
-                    }), end),
-                };
-            }
-            if ((tags[p.pos] == 22)) {
-                p = p_skip(p);
-                var args: Vec<Expr> = Vec::new();
-                var a_looping = true;
-                while (a_looping && !(tags[p.pos] == 23) && !(tags[p.pos] == 51)) {
-                    let ar = parse_expr(p);
-                    let __k20063_val = ar.val;
-                    p = ar.p;
-                    if (p.failed) {
-                        return PExpr {
-                            p: p, val: dummy_expr()
-                        };
-                    }
-                    push(args, __k20063_val);
-                    if ((tags[p.pos] == 28)) {
-                        p = p_skip(p);
-                    } else {
-                        a_looping = false;
-                    }
-                }
-                let close = p_expect(p, 23, "`)` after arguments");
-                let __k20064_val = close.val;
-                p = close.p;
+                let vr = parse_expr(p);
+                let __k20061_val = vr.val;
+                p = vr.p;
                 if (p.failed) {
                     return PExpr {
                         p: p, val: dummy_expr()
                     };
                 }
-                let call_span = span_new(pspan.start, __k20064_val.end);
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::Call(CallExpr {
-                        path: path, args: args
-                    }), call_span),
-                };
-            }
-            if (len(path) == 1) {
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::Var(path[0]), pspan)
-                };
-            }
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Path(path), pspan)
-            };
-        }
-        Tok::LParen => {
-            p = p_skip(p);
-            let inner = parse_expr(p);
-            let __h30_val = inner.val;
-            p = inner.p;
-            if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
-            }
-            p = p_require(p, 23, "`)`");
-            if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
-            }
-            return PExpr {
-                p: p, val: __h30_val
-            };
-        }
-        Tok::LBracket => {
-            let span = span_new(t.start, t.end);
-            p = p_skip(p);
-            if ((tags[p.pos] == 27)) {
-                let close = p_bump(p);
-                let __h31_val = close.val;
-                p = close.p;
-                var empty: Vec<Expr> = Vec::new();
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.end)),
-                };
-            }
-            let first = parse_expr(p);
-            let __h32_val = first.val;
-            p = first.p;
-            if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
-            }
-            if ((tags[p.pos] == 31)) {
-                p = p_skip(p);
-                let nr = p_bump(p);
-                let __k20065_val = nr.val;
-                p = nr.p;
-                var count = 0;
-                var got_int = false;
-                match (__k20065_val.tok) {
-                    Tok::Int(v) => {
-                        count = v;
-                        got_int = true;
-                    }
-                    _ => {
-                    }
-                }
-                if (!got_int) {
-                    let d = diag_new("E0010", "array repeat count must be an integer literal", span_new(__k20065_val.start, __k20065_val.end));
-                    return PExpr {
-                        p: p_set_fail(p, d), val: dummy_expr()
-                    };
-                }
-                if (count<0) {
-                    let d = diag_new("E0010", "array repeat count must be non-negative", span_new(__k20065_val.start, __k20065_val.end));
-                    return PExpr {
-                        p: p_set_fail(p, d), val: dummy_expr()
-                    };
-                }
-                let close = p_expect(p, 27, "`]` after array repeat");
-                let __k20066_val = close.val;
-                p = close.p;
-                if (p.failed) {
-                    return PExpr {
-                        p: p, val: dummy_expr()
-                    };
-                }
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.end)),
-                };
-            }
-            var elems: Vec<Expr> = Vec::new();
-            push(elems, __h32_val);
-            var looping2 = true;
-            while (looping2 &&(tags[p.pos] == 28)) {
-                p = p_skip(p);
-                if ((tags[p.pos] == 27)) {
-                    looping2 = false;
+                push(fields, FieldInit {
+                    name: __k20059_val, value: __k20061_val, span: __k20060_span
+                });
+                if ((tags[p.pos] == 28)) {
+                    p = p_skip(p);
                 } else {
-                    let er = parse_expr(p);
-                    let __k20067_val = er.val;
-                    p = er.p;
-                    if (p.failed) {
-                        return PExpr {
-                            p: p, val: dummy_expr()
-                        };
-                    }
-                    push(elems, __k20067_val);
+                    looping = false;
                 }
             }
-            let close = p_expect(p, 27, "`]` after array literal");
-            let __k20068_val = close.val;
+            let close = p_expect(p, 25, "`}` after struct literal");
+            let __k20062_val = close.val;
+            p = close.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let end = span_new(pspan.start, __k20062_val.end);
+            return PExpr {
+                p: p, val: expr_new(ExprKind::StructLit(StructLit {
+                    name: path[0], fields: fields
+                }), end),
+            };
+        }
+        if ((tags[p.pos] == 22)) {
+            p = p_skip(p);
+            var args: Vec<Expr> = Vec::new();
+            var a_looping = true;
+            while (a_looping && !(tags[p.pos] == 23) && !(tags[p.pos] == 51)) {
+                let ar = parse_expr(p);
+                let __k20063_val = ar.val;
+                p = ar.p;
+                if (p.failed) {
+                    return PExpr {
+                        p: p, val: dummy_expr()
+                    };
+                }
+                push(args, __k20063_val);
+                if ((tags[p.pos] == 28)) {
+                    p = p_skip(p);
+                } else {
+                    a_looping = false;
+                }
+            }
+            let close = p_expect(p, 23, "`)` after arguments");
+            let __k20064_val = close.val;
+            p = close.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let call_span = span_new(pspan.start, __k20064_val.end);
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Call(CallExpr {
+                    path: path, args: args
+                }), call_span),
+            };
+        }
+        if (len(path) == 1) {
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Var(path[0]), pspan)
+            };
+        }
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Path(path), pspan)
+        };
+    } else if (tag == 22) {
+        p = p_skip(p);
+        let inner = parse_expr(p);
+        let __h30_val = inner.val;
+        p = inner.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        p = p_require(p, 23, "`)`");
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        return PExpr {
+            p: p, val: __h30_val
+        };
+    } else if (tag == 26) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        if ((tags[p.pos] == 27)) {
+            let close = p_bump(p);
+            let __h31_val = close.val;
+            p = close.p;
+            var empty: Vec<Expr> = Vec::new();
+            return PExpr {
+                p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.end)),
+            };
+        }
+        let first = parse_expr(p);
+        let __h32_val = first.val;
+        p = first.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        if ((tags[p.pos] == 31)) {
+            p = p_skip(p);
+            let tk = p.toks[p.pos];
+            let tk_tag = tags[p.pos];
+            p = p_skip(p);
+            var count = 0;
+            var got_int = false;
+            if (tk_tag == 1) {
+                count = tk.ival;
+                got_int = true;
+            }
+            if (!got_int) {
+                let d = diag_new("E0010", "array repeat count must be an integer literal", span_new(tk.start, tk.end));
+                return PExpr {
+                    p: p_set_fail(p, d), val: dummy_expr()
+                };
+            }
+            if (count<0) {
+                let d = diag_new("E0010", "array repeat count must be non-negative", span_new(tk.start, tk.end));
+                return PExpr {
+                    p: p_set_fail(p, d), val: dummy_expr()
+                };
+            }
+            let close = p_expect(p, 27, "`]` after array repeat");
+            let __k20066_val = close.val;
             p = close.p;
             if (p.failed) {
                 return PExpr {
@@ -2279,15 +2223,44 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 };
             }
             return PExpr {
-                p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end)),
+                p: p, val: expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.end)),
             };
         }
-        _ => {
-            let d = p_err_now(p, "expected expression, found " + p_cur_desc(p));
+        var elems: Vec<Expr> = Vec::new();
+        push(elems, __h32_val);
+        var looping2 = true;
+        while (looping2 &&(tags[p.pos] == 28)) {
+            p = p_skip(p);
+            if ((tags[p.pos] == 27)) {
+                looping2 = false;
+            } else {
+                let er = parse_expr(p);
+                let __k20067_val = er.val;
+                p = er.p;
+                if (p.failed) {
+                    return PExpr {
+                        p: p, val: dummy_expr()
+                    };
+                }
+                push(elems, __k20067_val);
+            }
+        }
+        let close = p_expect(p, 27, "`]` after array literal");
+        let __k20068_val = close.val;
+        p = close.p;
+        if (p.failed) {
             return PExpr {
-                p: p_set_fail(p, d), val: dummy_expr()
+                p: p, val: dummy_expr()
             };
         }
+        return PExpr {
+            p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end)),
+        };
+    } else {
+        let d = p_err_now(p, "expected expression, found " + p_cur_desc(p));
+        return PExpr {
+            p: p_set_fail(p, d), val: dummy_expr()
+        };
     }
 }
 fn parse(toks: Vec<Token>, tags: Vec<i64>) -> ParseResult {

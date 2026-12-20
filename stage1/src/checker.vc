@@ -1,6 +1,5 @@
 // Stage1 type checker, generics monomorphizer, and AST annotator.
 use diag::{Span, span_new, Diag, diag_new, diag_warning, diag_with_label, Label, label_new, diag_is_warning};
-use lexer::{Tok, Token};
 use ast::{Ty, UnOp, BinOp, UseDecl, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, expr_new, Func, StructDef, EnumDef, TraitDef, ImplDef, Item, Program, empty_block, dummy_expr, pattern_span, ty_name, ty_is_error, option_ty, result_ty, binop_sym};
 use util::{str_last_index_of, str_starts_with};
 use tyutil::{is_reserved, is_builtin_fn, is_mutating_builtin, fnv1a_string, hex16, ty_key, type_list_key, subst_ty_vars, subst_expr_types, subst_block_types, subst_stmt_types, subst_func_types, stmt_span, block_diverges, stmt_diverges, expr_diverges, pattern_bindings_add, free_expr, free_block, FreeVar, FreeBlockRes};
