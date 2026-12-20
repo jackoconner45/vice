@@ -109,6 +109,7 @@ fn lex(src: String) -> LexResult {
     var i = 0;
     var out: Vec<Token> = Vec::new();
     var tagv: Vec<i64> = Vec::new();
+    var empty_s = "";
     var diags: Vec<Diag> = Vec::new();
     var ndiags = 0;
     var stop = false;
@@ -204,7 +205,7 @@ fn lex(src: String) -> LexResult {
                 push(tagv, 4);
             } else {
                 push(out, Token {
-                    start: start, end: i, ival: 0, sval: ""
+                    start: start, end: i, ival: 0, sval: empty_s
                 });
                 push(tagv, kwi);
             }
@@ -266,7 +267,7 @@ fn lex(src: String) -> LexResult {
             } else {
                 if (!overflow) {
                     push(out, Token {
-                        start: start, end: i, ival: num, sval: ""
+                        start: start, end: i, ival: num, sval: empty_s
                     });
                     push(tagv, 1);
                 } else {
@@ -307,7 +308,7 @@ fn lex(src: String) -> LexResult {
             }
             if (!is_comment) {
                 push(out, Token {
-                    start: i, end: i + 1, ival: 0, sval: ""
+                    start: i, end: i + 1, ival: 0, sval: empty_s
                 });
                 push(tagv, 39);
                 i = i + 1;
@@ -497,7 +498,7 @@ fn lex(src: String) -> LexResult {
             }
             if (ptag> 0) {
                 push(out, Token {
-                    start: start, end: i, ival: 0, sval: ""
+                    start: start, end: i, ival: 0, sval: empty_s
                 });
                 push(tagv, ptag);
             } else {
@@ -510,7 +511,7 @@ fn lex(src: String) -> LexResult {
         }
     }
     push(out, Token {
-        start: len(src), end: len(src), ival: 0, sval: ""
+        start: len(src), end: len(src), ival: 0, sval: empty_s
     });
     push(tagv, 51);
     return LexResult {
