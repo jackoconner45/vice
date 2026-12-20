@@ -2065,17 +2065,23 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 p: p, val: expr_new(ExprKind::Var(nm), pspan)
             };
         }
-        let par = parse_path(p, "identifier");
-        let __h29_val = par.val;
-        let __h29_span = par.span;
-        p = par.p;
-        if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+        var pspan = span_new(t.start, t.end);
+        var path: Vec<String> = Vec::new();
+        if (next_tag == 30) {
+            let par = parse_path(p, "identifier");
+            let pv = par.val;
+            path = pv;
+            pspan = par.span;
+            p = par.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+        } else {
+            push(path, t.sval);
+            p = p_skip(p);
         }
-        let path = __h29_val;
-        let pspan = __h29_span;
         if (len(path) == 1 &&(tags[p.pos] == 24)) {
             p = p_skip(p);
             var fields: Vec<FieldInit> = Vec::new();
