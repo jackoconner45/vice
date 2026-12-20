@@ -1,0 +1,960 @@
+// Project/module loader: parses entry + imports, builds bindings, mangles names,
+// and shifts spans into combined source offsets.
+use diag::{Span, span_new, LineIndex, line_index_new, line_col, resolve_diag, Label, FixIt, Diag, diag_new};
+use lexer::{lex, LexResult};
+use parser::{parse, ParseResult};
+use ast::{Ty, UseDecl, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, Func, StructDef, EnumDef, TraitDef, ImplDef, Item, Program, item_name};
+use util::{path_dirname, path_stem, path_basename, path_join};
+struct FileSrc {
+    path: String,
+    src: String,
+    base: i64,
+    end: i64,
+    index: LineIndex,
+}
+struct SourceMap {
+    files: Vec<FileSrc>,
+}
+struct Project {
+    program: Program,
+    sources: SourceMap,
+}
+struct LoadResult {
+    ok: bool,
+    project: Project,
+    diags: Vec<Diag>,
+}
+fn empty_program() -> Program {
+    var items: Vec<Item> = Vec::new();
+    var uses: Vec<UseDecl> = Vec::new();
+    return Program {
+        items: items,
+        uses: uses
+    };
+}
+fn empty_source_map() -> SourceMap {
+    var files: Vec<FileSrc> = Vec::new();
+    return SourceMap {
+        files: files
+    };
+}
+fn empty_project() -> Project {
+    return Project {
+        program: empty_program(),
+        sources: empty_source_map()
+    };
+}
+fn parse_src(src: String) -> ParseResult {
+    let lr = lex(src);
+    if (len(lr.diags) > 0) {
+        var prog = empty_program();
+        return ParseResult {
+            program: prog,
+            diags: lr.diags
+        };
+    }
+    return parse(lr.tokens);
+}
+fn diag_add_note(d: Diag, note: String) -> Diag {
+    var out = d;
+    var ns = out.notes;
+    out.notes = Vec::new();
+    push(ns, note);
+    out.notes = ns;
+    return out;
+}
+fn resolve_local_diag(d: Diag, mi: i64, src: String, path: String) -> Diag {
+    let idx = line_index_new(src);
+    var out = resolve_diag(d, idx, src);
+    if (mi > 0) {
+        out = diag_add_note(out, "in module `" + path_basename(path) + "`");
+    }
+    return out;
+}
+fn vec_find_str(v: Vec<String>, s: String) -> i64 {
+    var i = 0;
+    while (i<len(v)) {
+        if (v[i] == s) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
+    var out: Vec<Diag> = Vec::new();
+    let multi = len(sm.files)> 1;
+    var di = 0;
+    while (di<len(diags)) {
+        var d = diags[di];
+        var fi = 0;
+        var found = false;
+        var j = 0;
+        while (j<len(sm.files) && !found) {
+            let f = sm.files[j];
+            if (d.span.start >= f.base && d.span.start<f.end) {
+                fi = j;
+                found = true;
+            } else if (d.span.start >= f.base && d.span.start <= f.end && j + 1 == len(sm.files)) {
+                fi = j;
+            }
+            j = j + 1;
+        }
+        let f = sm.files[fi];
+        let slen = len(f.src);
+        var s = d.span.start - f.base;
+        if (s<0) {
+            s = 0;
+        }
+        if (s> slen) {
+            s = slen;
+        }
+        var e = d.span.end - f.base;
+        if (e<0) {
+            e = 0;
+        }
+        if (e> slen) {
+            e = slen;
+        }
+        let lc = line_col(f.index, f.src, s);
+        let ec = line_col(f.index, f.src, e);
+        var labels: Vec<Label> = Vec::new();
+        var li = 0;
+        while (li<len(d.labels)) {
+            var l = d.labels[li];
+            var ls = l.span.start - f.base;
+            if (ls<0) {
+                ls = 0;
+            }
+            if (ls> slen) {
+                ls = slen;
+            }
+            var le = l.span.end - f.base;
+            if (le<0) {
+                le = 0;
+            }
+            if (le> slen) {
+                le = slen;
+            }
+            let ll = line_col(f.index, f.src, ls);
+            let l2 = line_col(f.index, f.src, le);
+            l.line = ll.line;
+            l.col = ll.col;
+            l.end_line = l2.line;
+            l.end_col = l2.col;
+            push(labels, l);
+            li = li + 1;
+        }
+        var fixits: Vec<FixIt> = Vec::new();
+        var xi = 0;
+        while (xi<len(d.fixits)) {
+            var fx = d.fixits[xi];
+            var fs = fx.span.start - f.base;
+            if (fs<0) {
+                fs = 0;
+            }
+            if (fs> slen) {
+                fs = slen;
+            }
+            var fe = fx.span.end - f.base;
+            if (fe<0) {
+                fe = 0;
+            }
+            if (fe> slen) {
+                fe = slen;
+            }
+            let fl = line_col(f.index, f.src, fs);
+            let f2 = line_col(f.index, f.src, fe);
+            fx.line = fl.line;
+            fx.col = fl.col;
+            fx.end_line = f2.line;
+            fx.end_col = f2.col;
+            push(fixits, fx);
+            xi = xi + 1;
+        }
+        var nd = Diag {
+            severity: d.severity, code: d.code, message: d.message, span: d.span, line: lc.line, col: lc.col, end_line: ec.line, end_col: ec.col, notes: d.notes, labels: labels, fixits: fixits,
+        };
+        if (multi && fi> 0) {
+            nd = diag_add_note(nd, "in module `" + path_basename(f.path) + "`");
+        }
+        push(out, nd);
+        di = di + 1;
+    }
+    return out;
+} // --- Binding map and name mangling ------------------------------------------
+fn bind_lookup(bindings: Map<String, String>, name: String) -> String {
+    match (get(bindings, name)) {
+        Option::Some(c) => {
+            return c;
+        }
+        Option::None => {
+            return name;
+        }
+    }
+}
+fn rewrite_path(path: Vec<String>, bindings: Map<String, String>, kind: String) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    if (len(path) == 0) {
+        return out;
+    }
+    var i = 0;
+    while (i<len(path)) {
+        push(out, path[i]);
+        i = i + 1;
+    }
+    let first = out[0];
+    if (kind == "call" &&(first == "Vec" || first == "Map")) {
+        return out;
+    }
+    if (kind == "path" &&(first == "Option" || first == "Result")) {
+        return out;
+    }
+    out[0] = bind_lookup(bindings, first);
+    return out;
+}
+fn rewrite_ty(ty: Ty, bindings: Map<String, String>) -> Ty {
+    match (ty) {
+        Ty::I64 => {
+            return Ty::I64;
+        }
+        Ty::F64 => {
+            return Ty::F64;
+        }
+        Ty::Bool => {
+            return Ty::Bool;
+        }
+        Ty::String => {
+            return Ty::String;
+        }
+        Ty::Unit => {
+            return Ty::Unit;
+        }
+        Ty::Error => {
+            return Ty::Error;
+        }
+        Ty::Var(n) => {
+            return Ty::Var(n);
+        }
+        Ty::Named(name, args) => {
+            let nm = bind_lookup(bindings, name);
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            return Ty::Named(nm, na);
+        }
+        Ty::Struct(n, args) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            return Ty::Struct(n, na);
+        }
+        Ty::Enum(n, args) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            return Ty::Enum(n, na);
+        }
+        Ty::Array(t, n) => {
+            return Ty::Array(rewrite_ty(t, bindings), n);
+        }
+        Ty::Vec(t) => {
+            return Ty::Vec(rewrite_ty(t, bindings));
+        }
+        Ty::Map(k, v) => {
+            let nk = rewrite_ty(k, bindings);
+            let nv = rewrite_ty(v, bindings);
+            return Ty::Map(nk, nv);
+        }
+        Ty::Fn(args, ret) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            let nr = rewrite_ty(ret, bindings);
+            return Ty::Fn(na, nr);
+        }
+    }
+}
+fn shift_span(sp: Span, base: i64) -> Span {
+    return span_new(sp.start + base, sp.end + base);
+}
+fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i64) -> Expr {
+    let k = e.kind;
+    let ety = e.ty;
+    let sp = shift_span(e.span, base);
+    match (k) {
+        ExprKind::Int(v) => {
+            return Expr {
+                kind: ExprKind::Int(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Float(v) => {
+            return Expr {
+                kind: ExprKind::Float(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Bool(v) => {
+            return Expr {
+                kind: ExprKind::Bool(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Str(v) => {
+            return Expr {
+                kind: ExprKind::Str(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Var(v) => {
+            return Expr {
+                kind: ExprKind::Var(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Path(path) => {
+            let np = rewrite_path(path, bindings, "path");
+            return Expr {
+                kind: ExprKind::Path(np), span: sp, ty: ety
+            };
+        }
+        ExprKind::Unary(op, a) => {
+            let na = rewrite_expr(a, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::Unary(op, na), span: sp, ty: ety
+            };
+        }
+        ExprKind::Binary(op, a, b) => {
+            let na = rewrite_expr(a, bindings, prefix, base);
+            let nb = rewrite_expr(b, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::Binary(op, na, nb), span: sp, ty: ety
+            };
+        }
+        ExprKind::Call(c) => {
+            var path = c.path;
+            if (len(path) == 1) {
+                path[0] = bind_lookup(bindings, path[0]);
+            } else if (len(path) >= 2) {
+                path = rewrite_path(path, bindings, "call");
+            }
+            var args: Vec<Expr> = Vec::new();
+            var i = 0;
+            while (i<len(c.args)) {
+                push(args, rewrite_expr(c.args[i], bindings, prefix, base));
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::Call(CallExpr {
+                    path: path, args: args
+                }), span: sp, ty: ety,
+            };
+        }
+        ExprKind::Field(f) => {
+            let nb = rewrite_expr(f.base, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::Field(FieldExpr {
+                    base: nb, field: f.field
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::Index(ix) => {
+            let nb = rewrite_expr(ix.base, bindings, prefix, base);
+            let ni = rewrite_expr(ix.index, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::Index(IndexExpr {
+                    base: nb, index: ni
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::Try(a) => {
+            let na = rewrite_expr(a, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::Try(na), span: sp, ty: ety
+            };
+        }
+        ExprKind::StructLit(sl) => {
+            var nm = sl.name;
+            match (get(bindings, sl.name)) {
+                Option::Some(c) => {
+                    nm = c;
+                }
+                Option::None => {
+                    if (len(prefix)> 0) {
+                        nm = prefix + sl.name;
+                    }
+                }
+            }
+            var fields: Vec<FieldInit> = Vec::new();
+            var i = 0;
+            while (i<len(sl.fields)) {
+                let f = sl.fields[i];
+                let nv = rewrite_expr(f.value, bindings, prefix, base);
+                push(fields, FieldInit {
+                    name: f.name, value: nv, span: shift_span(f.span, base)
+                });
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::StructLit(StructLit {
+                    name: nm, fields: fields
+                }), span: sp, ty: ety,
+            };
+        }
+        ExprKind::ArrayLit(elems) => {
+            var ne: Vec<Expr> = Vec::new();
+            var i = 0;
+            while (i<len(elems)) {
+                push(ne, rewrite_expr(elems[i], bindings, prefix, base));
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::ArrayLit(ne), span: sp, ty: ety
+            };
+        }
+        ExprKind::ArrayRepeat(a, n) => {
+            let na = rewrite_expr(a, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::ArrayRepeat(na, n), span: sp, ty: ety
+            };
+        }
+        ExprKind::Closure(cl) => {
+            var params: Vec<Param> = Vec::new();
+            var i = 0;
+            while (i<len(cl.params)) {
+                let p = cl.params[i];
+                push(params, Param {
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                });
+                i = i + 1;
+            }
+            let nret = rewrite_ty(cl.ret, bindings);
+            var caps: Vec<Capture> = Vec::new();
+            i = 0;
+            while (i<len(cl.captures)) {
+                let c = cl.captures[i];
+                push(caps, Capture {
+                    name: c.name, ty: rewrite_ty(c.ty, bindings)
+                });
+                i = i + 1;
+            }
+            let nbody = rewrite_block(cl.body, bindings, prefix, base);
+            return Expr {
+                kind: ExprKind::Closure(ClosureExpr {
+                    params: params, ret: nret, body: nbody, captures: caps
+                }), span: sp, ty: ety,
+            };
+        }
+    }
+}
+fn rewrite_pattern(p: Pattern, bindings: Map<String, String>, base: i64) -> Pattern {
+    match (p) {
+        Pattern::Wild(s) => {
+            return Pattern::Wild(shift_span(s, base));
+        }
+        Pattern::Binding(n, s) => {
+            return Pattern::Binding(n, shift_span(s, base));
+        }
+        Pattern::Int(v, s) => {
+            return Pattern::Int(v, shift_span(s, base));
+        }
+        Pattern::Float(v, s) => {
+            return Pattern::Float(v, shift_span(s, base));
+        }
+        Pattern::Bool(v, s) => {
+            return Pattern::Bool(v, shift_span(s, base));
+        }
+        Pattern::Str(v, s) => {
+            return Pattern::Str(v, shift_span(s, base));
+        }
+        Pattern::Enum(ep) => {
+            var path = ep.enum_path;
+            if (len(path)> 0) {
+                path[0] = bind_lookup(bindings, path[0]);
+            }
+            var subs: Vec<Pattern> = Vec::new();
+            var i = 0;
+            while (i<len(ep.subs)) {
+                push(subs, rewrite_pattern(ep.subs[i], bindings, base));
+                i = i + 1;
+            }
+            return Pattern::Enum(EnumPattern {
+                enum_path: path, variant: ep.variant, subs: subs, span: shift_span(ep.span, base),
+            });
+        }
+    }
+}
+fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, prefix: String, base: i64) -> Stmt {
+    match (s) {
+        Stmt::Let(st) => {
+            var ty_ann: Option<Ty> = Option::None;
+            match (st.ty_ann) {
+                Option::Some(t) => {
+                    ty_ann = Option::Some(rewrite_ty(t, bindings));
+                }
+                Option::None => {
+                }
+            }
+            let init = rewrite_expr(st.init, bindings, prefix, base);
+            return Stmt::Let(LetStmt {
+                name: st.name, mutable: st.mutable, ty_ann: ty_ann, init: init, span: shift_span(st.span, base),
+            });
+        }
+        Stmt::Assign(st) => {
+            let target = rewrite_expr(st.target, bindings, prefix, base);
+            let value = rewrite_expr(st.value, bindings, prefix, base);
+            return Stmt::Assign(AssignStmt {
+                target: target, value: value, span: shift_span(st.span, base)
+            });
+        }
+        Stmt::If(st) => {
+            let cond = rewrite_expr(st.cond, bindings, prefix, base);
+            let thenb = rewrite_block(st.then, bindings, prefix, base);
+            var els: Option<Block> = Option::None;
+            match (st.els) {
+                Option::Some(b) => {
+                    els = Option::Some(rewrite_block(b, bindings, prefix, base));
+                }
+                Option::None => {
+                }
+            }
+            return Stmt::If(IfStmt {
+                cond: cond, then: thenb, els: els, span: shift_span(st.span, base)
+            });
+        }
+        Stmt::While(st) => {
+            let cond = rewrite_expr(st.cond, bindings, prefix, base);
+            let body = rewrite_block(st.body, bindings, prefix, base);
+            return Stmt::While(WhileStmt {
+                cond: cond, body: body, span: shift_span(st.span, base)
+            });
+        }
+        Stmt::Match(st) => {
+            let scrutinee = rewrite_expr(st.scrutinee, bindings, prefix, base);
+            var arms: Vec<MatchArm> = Vec::new();
+            var i = 0;
+            while (i<len(st.arms)) {
+                let a = st.arms[i];
+                let pat = rewrite_pattern(a.pattern, bindings, base);
+                let body = rewrite_block(a.body, bindings, prefix, base);
+                push(arms, MatchArm {
+                    pattern: pat, body: body, span: shift_span(a.span, base)
+                });
+                i = i + 1;
+            }
+            return Stmt::Match(MatchStmt {
+                scrutinee: scrutinee, arms: arms, span: shift_span(st.span, base)
+            });
+        }
+        Stmt::Return(st) => {
+            var value: Option<Expr> = Option::None;
+            match (st.value) {
+                Option::Some(v) => {
+                    value = Option::Some(rewrite_expr(v, bindings, prefix, base));
+                }
+                Option::None => {
+                }
+            }
+            return Stmt::Return(ReturnStmt {
+                value: value, span: shift_span(st.span, base)
+            });
+        }
+        Stmt::Expr(e) => {
+            return Stmt::Expr(rewrite_expr(e, bindings, prefix, base));
+        }
+    }
+}
+fn rewrite_block(b: Block, bindings: Map<String, String>, prefix: String, base: i64) -> Block {
+    var stmts: Vec<Stmt> = Vec::new();
+    var i = 0;
+    while (i<len(b.stmts)) {
+        push(stmts, rewrite_stmt(b.stmts[i], bindings, prefix, base));
+        i = i + 1;
+    }
+    return Block {
+        stmts: stmts
+    };
+}
+fn rewrite_tps(tps: Vec<TypeParam>, bindings: Map<String, String>, base: i64) -> Vec<TypeParam> {
+    var out: Vec<TypeParam> = Vec::new();
+    var i = 0;
+    while (i<len(tps)) {
+        let tp = tps[i];
+        var nb: Vec<String> = Vec::new();
+        var bi = 0;
+        while (bi<len(tp.bounds)) {
+            push(nb, bind_lookup(bindings, tp.bounds[bi]));
+            bi = bi + 1;
+        }
+        push(out, TypeParam {
+            name: tp.name, bounds: nb, span: shift_span(tp.span, base)
+        });
+        i = i + 1;
+    }
+    return out;
+}
+fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i64) -> Item {
+    match (it) {
+        Item::Func(f) => {
+            let ntps = rewrite_tps(f.type_params, bindings, base);
+            var params: Vec<Param> = Vec::new();
+            var i = 0;
+            while (i<len(f.params)) {
+                let p = f.params[i];
+                push(params, Param {
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                });
+                i = i + 1;
+            }
+            let nret = rewrite_ty(f.ret, bindings);
+            let nbody = rewrite_block(f.body, bindings, prefix, base);
+            return Item::Func(Func {
+                name: prefix + f.name, type_params: ntps, params: params, ret: nret, body: nbody, span: shift_span(f.span, base),
+            });
+        }
+        Item::Struct(s) => {
+            let ntps = rewrite_tps(s.type_params, bindings, base);
+            var fields: Vec<Field> = Vec::new();
+            var i = 0;
+            while (i<len(s.fields)) {
+                let f = s.fields[i];
+                push(fields, Field {
+                    name: f.name, ty: rewrite_ty(f.ty, bindings), span: shift_span(f.span, base)
+                });
+                i = i + 1;
+            }
+            return Item::Struct(StructDef {
+                name: prefix + s.name, type_params: ntps, fields: fields, span: shift_span(s.span, base),
+            });
+        }
+        Item::Enum(e) => {
+            let ntps = rewrite_tps(e.type_params, bindings, base);
+            var variants: Vec<VariantDef> = Vec::new();
+            var i = 0;
+            while (i<len(e.variants)) {
+                let v = e.variants[i];
+                var nf: Vec<Ty> = Vec::new();
+                var fi = 0;
+                while (fi<len(v.fields)) {
+                    push(nf, rewrite_ty(v.fields[fi], bindings));
+                    fi = fi + 1;
+                }
+                push(variants, VariantDef {
+                    name: v.name, fields: nf, span: shift_span(v.span, base)
+                });
+                i = i + 1;
+            }
+            return Item::Enum(EnumDef {
+                name: prefix + e.name, type_params: ntps, variants: variants, span: shift_span(e.span, base),
+            });
+        }
+        Item::Trait(t) => {
+            var methods: Vec<TraitMethod> = Vec::new();
+            var i = 0;
+            while (i<len(t.methods)) {
+                let m = t.methods[i];
+                var params: Vec<Param> = Vec::new();
+                var pi = 0;
+                while (pi<len(m.params)) {
+                    let p = m.params[pi];
+                    push(params, Param {
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                    });
+                    pi = pi + 1;
+                }
+                let nret = rewrite_ty(m.ret, bindings);
+                push(methods, TraitMethod {
+                    name: m.name, params: params, ret: nret, span: shift_span(m.span, base)
+                });
+                i = i + 1;
+            }
+            return Item::Trait(TraitDef {
+                name: prefix + t.name, methods: methods, span: shift_span(t.span, base)
+            });
+        }
+        Item::Impl(im) => {
+            let ntrait = bind_lookup(bindings, im.trait_name);
+            let ntarget = rewrite_ty(im.target_ty, bindings);
+            var methods: Vec<Func> = Vec::new();
+            var i = 0;
+            while (i<len(im.methods)) {
+                let f = im.methods[i];
+                var params: Vec<Param> = Vec::new();
+                var pi = 0;
+                while (pi<len(f.params)) {
+                    let p = f.params[pi];
+                    push(params, Param {
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                    });
+                    pi = pi + 1;
+                }
+                let nret = rewrite_ty(f.ret, bindings);
+                let nbody = rewrite_block(f.body, bindings, prefix, base);
+                push(methods, Func {
+                    name: f.name, type_params: f.type_params, params: params, ret: nret, body: nbody, span: shift_span(f.span, base),
+                });
+                i = i + 1;
+            }
+            return Item::Impl(ImplDef {
+                trait_name: ntrait, target_ty: ntarget, methods: methods, span: shift_span(im.span, base)
+            });
+        }
+    }
+}
+fn rewrite_program(prog: Program, bindings: Map<String, String>, prefix: String, base: i64) -> Program {
+    var uses: Vec<UseDecl> = Vec::new();
+    var ui = 0;
+    while (ui<len(prog.uses)) {
+        let u = prog.uses[ui];
+        push(uses, UseDecl {
+            module: u.module, names: u.names, span: shift_span(u.span, base)
+        });
+        ui = ui + 1;
+    }
+    var items: Vec<Item> = Vec::new();
+    var i = 0;
+    while (i<len(prog.items)) {
+        push(items, rewrite_item(prog.items[i], bindings, prefix, base));
+        i = i + 1;
+    }
+    return Program {
+        items: items, uses: uses
+    };
+}
+fn load_project(entry: String, entry_src: String) -> LoadResult {
+    let dir = path_dirname(entry);
+    let entry_name = path_stem(entry);
+    let er = parse_src(entry_src);
+    if (len(er.diags)> 0) {
+        var diags: Vec<Diag> = Vec::new();
+        let idx = line_index_new(entry_src);
+        var di = 0;
+        while (di<len(er.diags)) {
+            push(diags, resolve_diag(er.diags[di], idx, entry_src));
+            di = di + 1;
+        }
+        return LoadResult {
+            ok: false, project: empty_project(), diags: diags
+        };
+    }
+    var names: Vec<String> = Vec::new();
+    var paths: Vec<String> = Vec::new();
+    var srcs: Vec<String> = Vec::new();
+    var progs: Vec<Program> = Vec::new();
+    var prefixes: Vec<String> = Vec::new();
+    var states: Vec<i64> = Vec::new();
+    var next_ui: Vec<i64> = Vec::new();
+    var bases: Vec<i64> = Vec::new();
+    var ends: Vec<i64> = Vec::new();
+    push(names, entry_name);
+    push(paths, entry);
+    push(srcs, entry_src);
+    push(progs, er.program);
+    push(prefixes, "");
+    push(states, 0);
+    push(next_ui, 0);
+    push(bases, 0);
+    push(ends, 0);
+    var stack: Vec<i64> = Vec::new();
+    push(stack, 0);
+    var diags: Vec<Diag> = Vec::new();
+    var failed = false;
+    while (len(stack)> 0) {
+        let mi = stack[len(stack) - 1];
+        let uses = progs[mi].uses;
+        let ui = next_ui[mi];
+        if (ui >= len(uses)) {
+            states[mi] = 1;
+            let ignored = pop(stack);
+        } else {
+            next_ui[mi] = ui + 1;
+            let u = uses[ui];
+            if (u.module == names[mi]) {
+                let d = diag_new("E0121", "import cycle: module `" + u.module + "` imports itself", u.span);
+                let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                if (len(diags)<20) {
+                    push(diags, rd);
+                }
+                failed = true;
+            } else {
+                let ti = vec_find_str(names, u.module);
+                if (ti >= 0) {
+                    if (states[ti] == 0) {
+                        let d = diag_new("E0121", "import cycle involving module `" + u.module + "`", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        failed = true;
+                    }
+                } else {
+                    let mpath = path_join(dir, u.module + ".vc");
+                    match (read_file(mpath)) {
+                        Result::Ok(msrc) => {
+                            let mr = parse_src(msrc);
+                            if (len(mr.diags)> 0) {
+                                let idx = line_index_new(msrc);
+                                var mdi = 0;
+                                while (mdi<len(mr.diags)) {
+                                    var d = resolve_diag(mr.diags[mdi], idx, msrc);
+                                    d = diag_add_note(d, "in module `" + u.module + "`");
+                                    if (len(diags)<20) {
+                                        push(diags, d);
+                                    }
+                                    mdi = mdi + 1;
+                                }
+                                failed = true;
+                            } else {
+                                let idx = len(names);
+                                push(names, u.module);
+                                push(paths, mpath);
+                                push(srcs, msrc);
+                                push(progs, mr.program);
+                                push(prefixes, u.module + "$");
+                                push(states, 0);
+                                push(next_ui, 0);
+                                push(bases, 0);
+                                push(ends, 0);
+                                push(stack, idx);
+                            }
+                        }
+                        Result::Err(_) => {
+                            let d = diag_new("E0120", "cannot find module `" + u.module + "` (looked for " + mpath + ")", u.span);
+                            let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                            if (len(diags)<20) {
+                                push(diags, rd);
+                            }
+                            failed = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (failed || len(diags)> 0) {
+        return LoadResult {
+            ok: false, project: empty_project(), diags: diags
+        };
+    } // Assign combined-source base offsets in module load order.
+    var base = 0;
+    var bi = 0;
+    while (bi<len(names)) {
+        bases[bi] = base;
+        base = base + len(srcs[bi]) + 1;
+        ends[bi] = base;
+        bi = bi + 1;
+    } // Build per-module bindings.
+    var all_bindings: Vec<Map<String, String>> = Vec::new();
+    var bfail = false;
+    var mi = 0;
+    while (mi<len(names)) {
+        var b: Map<String, String> = Map::new();
+        let prefix = prefixes[mi];
+        let items = progs[mi].items;
+        var ii = 0;
+        while (ii<len(items)) {
+            let it = items[ii];
+            match (it) {
+                Item::Impl(_) => {
+                }
+                _ => {
+                    let nm = item_name(it);
+                    insert(b, nm, prefix + nm);
+                }
+            }
+            ii = ii + 1;
+        }
+        let uses = progs[mi].uses;
+        var ui2 = 0;
+        while (ui2<len(uses)) {
+            let u = uses[ui2];
+            let ti = vec_find_str(names, u.module);
+            if (ti >= 0 && ti != mi) {
+                let target_prefix = prefixes[ti];
+                let titems = progs[ti].items;
+                var ni = 0;
+                while (ni<len(u.names)) {
+                    let name = u.names[ni];
+                    var found_export = false;
+                    var ti_i = 0;
+                    while (ti_i<len(titems)) {
+                        let tit = titems[ti_i];
+                        match (tit) {
+                            Item::Impl(_) => {
+                            }
+                            _ => {
+                                if (item_name(tit) == name) {
+                                    found_export = true;
+                                }
+                            }
+                        }
+                        ti_i = ti_i + 1;
+                    }
+                    if (!found_export) {
+                        let d = diag_new("E0123", "module `" + u.module + "` has no item `" + name + "`", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        bfail = true;
+                    } else if (contains_key(b, name)) {
+                        let d = diag_new("E0122", "import `" + name + "` collides with an existing name", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        bfail = true;
+                    } else {
+                        insert(b, name, target_prefix + name);
+                    }
+                    ni = ni + 1;
+                }
+            }
+            ui2 = ui2 + 1;
+        }
+        push(all_bindings, b);
+        mi = mi + 1;
+    }
+    if (bfail || len(diags)> 0) {
+        return LoadResult {
+            ok: false, project: empty_project(), diags: diags
+        };
+    } // Rewrite all modules in load order and concatenate items.
+    var new_items: Vec<Item> = Vec::new();
+    var ri = 0;
+    while (ri<len(names)) {
+        let rp = rewrite_program(progs[ri], all_bindings[ri], prefixes[ri], bases[ri]);
+        var x = 0;
+        while (x<len(rp.items)) {
+            push(new_items, rp.items[x]);
+            x = x + 1;
+        }
+        ri = ri + 1;
+    }
+    var files: Vec<FileSrc> = Vec::new();
+    var fi = 0;
+    while (fi<len(names)) {
+        push(files, FileSrc {
+            path: paths[fi], src: srcs[fi], base: bases[fi], end: ends[fi], index: line_index_new(srcs[fi]),
+        });
+        fi = fi + 1;
+    }
+    let project = Project {
+        program: Program {
+            items: new_items, uses: Vec::new()
+        }, sources: SourceMap {
+            files: files
+        },
+    };
+    return LoadResult {
+        ok: true, project: project, diags: Vec::new()
+    };
+}

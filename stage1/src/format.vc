@@ -1,0 +1,599 @@
+// Canonical token-based formatter matching stage0's `vice fmt`.
+// FmtTok kinds: 0 word, 1 number, 2 string, 3 punct, 4 line comment, 5 block comment.
+struct FmtTok {
+    text: String,
+    kind: i64,
+}
+fn fmt_utf8_len(b: i64) -> i64 {
+    if (b >= 240) {
+        return 4;
+    }
+    if (b >= 224) {
+        return 3;
+    }
+    if (b >= 192) {
+        return 2;
+    }
+    return 1;
+}
+fn fmt_is_ws_byte(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 11 || b == 12;
+}
+fn fmt_scan(src: String) -> Vec<FmtTok> {
+    let n = len(src);
+    var i = 0;
+    var out: Vec<FmtTok> = Vec::new();
+    while (i<n) {
+        let b = byte_at(src, i);
+        if (fmt_is_ws_byte(b)) {
+            i = i + 1;
+        } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 47) {
+            let start = i;
+            while (i<n && byte_at(src, i) != 10) {
+                i = i + 1;
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 4
+            });
+        } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 42) {
+            let start = i;
+            i = i + 2;
+            while (i + 1<n && !(byte_at(src, i) == 42 && byte_at(src, i + 1) == 47)) {
+                i = i + 1;
+            }
+            if (i + 1<n) {
+                i = i + 2;
+            } else {
+                i = n;
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 5
+            });
+        } else if (b == 34) {
+            let start = i;
+            i = i + 1;
+            var scanning = true;
+            while (i<n && scanning) {
+                let c = byte_at(src, i);
+                if (c == 92 && i + 1<n) {
+                    i = i + 1 + fmt_utf8_len(byte_at(src, i + 1));
+                } else if (c == 34) {
+                    i = i + 1;
+                    scanning = false;
+                } else {
+                    i = i + fmt_utf8_len(c);
+                }
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 2
+            });
+        } else if ((b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95) {
+            let start = i;
+            var in_word = true;
+            while (i<n && in_word) {
+                let c = byte_at(src, i);
+                if ((c >= 65 && c <= 90) ||(c >= 97 && c <= 122) ||(c >= 48 && c <= 57) || c == 95) {
+                    i = i + 1;
+                } else {
+                    in_word = false;
+                }
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 0
+            });
+        } else if (b >= 48 && b <= 57) {
+            let start = i;
+            while (i<n && byte_at(src, i) >= 48 && byte_at(src, i) <= 57) {
+                i = i + 1;
+            }
+            if (i + 1<n && byte_at(src, i) == 46 && byte_at(src, i + 1) >= 48 && byte_at(src, i + 1) <= 57) {
+                i = i + 1;
+                while (i<n && byte_at(src, i) >= 48 && byte_at(src, i) <= 57) {
+                    i = i + 1;
+                }
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 1
+            });
+        } else {
+            var two = false;
+            if (i + 1<n) {
+                let b2 = byte_at(src, i + 1);
+                if ((b == 58 && b2 == 58) ||(b == 61 && b2 == 62) ||(b == 45 && b2 == 62) ||(b == 61 && b2 == 61) ||(b == 33 && b2 == 61) ||(b == 60 && b2 == 61) ||(b == 62 && b2 == 61) ||(b == 38 && b2 == 38) ||(b == 124 && b2 == 124)) {
+                    two = true;
+                }
+            }
+            if (two) {
+                push(out, FmtTok {
+                    text: slice(src, i, i + 2), kind: 3
+                });
+                i = i + 2;
+            } else {
+                let clen = fmt_utf8_len(b);
+                push(out, FmtTok {
+                    text: slice(src, i, i + clen), kind: 3
+                });
+                i = i + clen;
+            }
+        }
+    }
+    return out;
+}
+fn fmt_is_wordish(k: i64) -> bool {
+    return k == 0 || k == 1 || k == 2;
+}
+fn fmt_is_binary_op(s: String) -> bool {
+    return s == "=" || s == "==" || s == "!=" || s == "<" || s == "<=" || s == ">" || s == ">=" || s == "+" || s == "-" || s == "*" || s == "/" || s == "%" || s == "&&" || s == "||" || s == "=>" || s == "->";
+}
+fn fmt_opens_expr(s: String) -> bool {
+    return s == "(" || s == "[" || s == "{" || s == "," || s == ":" || s == ";" || s == "=" || s == "=>" || s == "->" || s == "+" || s == "-" || s == "*" || s == "/" || s == "%" || s == "==" || s == "!=" || s == "<" || s == "<=" || s == ">" || s == ">=" || s == "&&" || s == "||" || s == "return" || s == "let" || s == "var" || s == "if" || s == "while" || s == "match" || s == "in";
+}
+fn fmt_out_end(out: Vec<String>, suffix: String) -> bool {
+    if (len(out) == 0) {
+        return false;
+    }
+    let last = out[len(out) - 1];
+    if (len(last)<len(suffix)) {
+        return false;
+    }
+    return slice(last, len(last) - len(suffix), len(last)) == suffix;
+}
+fn fmt_out_ends_line_space(out: Vec<String>) -> bool {
+    return fmt_out_end(out, " ") || fmt_out_end(out, "\t");
+}
+fn fmt_inline_brace(braces: Vec<i64>) -> bool {
+    var i = 0;
+    while (i<len(braces)) {
+        if (braces[i] == 1) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn format_source(src: String) -> String {
+    let toks = fmt_scan(src);
+    var out: Vec<String> = Vec::new();
+    var indent = 0;
+    var at_line_start = true;
+    var pending_newline = false;
+    var paren = 0;
+    var bracket = 0;
+    var braces: Vec<i64> = Vec::new();
+    var has_prev = false;
+    var prev_text = "";
+    var has_prev2 = false;
+    var prev2_text = "";
+    var prev_kind =- 1;
+    var prev_block_close = false;
+    var angle_depth = 0;
+    var prev_angle_open = false;
+    var idx = 0;
+    while (idx<len(toks)) {
+        let tok = toks[idx];
+        let text = tok.text;
+        let kind = tok.kind;
+        if (pending_newline) {
+            // newline()
+            while (fmt_out_ends_line_space(out)) {
+                var l = len(out);
+                if (l == 0) {
+                    // unreachable
+                } else {
+                    let last = out[l - 1];
+                    let shorter = slice(last, 0, len(last) - 1);
+                    let ignored = pop(out);
+                    if (len(shorter)> 0) {
+                        push(out, shorter);
+                    }
+                }
+            }
+            if (len(out)> 0 && !fmt_out_end(out, "\n")) {
+                push(out, "\n");
+            }
+            at_line_start = true;
+            pending_newline = false;
+        }
+        if (kind == 4) {
+            // line comment
+            if (!at_line_start) {
+                if (!fmt_out_end(out, " ")) {
+                    push(out, " ");
+                }
+            } else {
+                if (indent> 0) {
+                    var sp = "";
+                    var k = 0;
+                    while (k<indent * 4) {
+                        sp = sp + " ";
+                        k = k + 1;
+                    }
+                    push(out, sp);
+                }
+                at_line_start = false;
+            }
+            push(out, text);
+            // newline()
+            while (fmt_out_ends_line_space(out)) {
+                let last = out[len(out) - 1];
+                let shorter = slice(last, 0, len(last) - 1);
+                let ignored = pop(out);
+                if (len(shorter)> 0) {
+                    push(out, shorter);
+                }
+            }
+            if (len(out)> 0 && !fmt_out_end(out, "\n")) {
+                push(out, "\n");
+            }
+            at_line_start = true;
+            prev2_text = prev_text;
+            has_prev2 = has_prev;
+            prev_text = text;
+            has_prev = true;
+            prev_kind = kind;
+            prev_block_close = false;
+            prev_angle_open = false;
+        } else if (kind == 5) {
+            // block comment
+            let space = has_prev;
+            if (!at_line_start && space && !fmt_out_end(out, " ") && !fmt_out_end(out, "\n")) {
+                push(out, " ");
+            }
+            if (at_line_start) {
+                var sp2 = "";
+                var k2 = 0;
+                while (k2<indent * 4) {
+                    sp2 = sp2 + " ";
+                    k2 = k2 + 1;
+                }
+                if (len(sp2)> 0) {
+                    push(out, sp2);
+                }
+                at_line_start = false;
+            }
+            push(out, text);
+            prev2_text = prev_text;
+            has_prev2 = has_prev;
+            prev_text = text;
+            has_prev = true;
+            prev_kind = kind;
+            prev_block_close = false;
+            prev_angle_open = false;
+        } else if (text == "}") {
+            var inline = false;
+            if (len(braces)> 0) {
+                inline = braces[len(braces) - 1] == 1;
+                let ignored = pop(braces);
+            }
+            if (inline) {
+                if (at_line_start) {
+                    var sp3 = "";
+                    var k3 = 0;
+                    while (k3<indent * 4) {
+                        sp3 = sp3 + " ";
+                        k3 = k3 + 1;
+                    }
+                    if (len(sp3)> 0) {
+                        push(out, sp3);
+                    }
+                    at_line_start = false;
+                }
+                push(out, "}");
+                prev2_text = prev_text;
+                has_prev2 = has_prev;
+                prev_text = "}";
+                has_prev = true;
+                prev_kind = 3;
+                prev_block_close = false;
+                prev_angle_open = false;
+            } else {
+                if (!at_line_start) {
+                    // newline()
+                    while (fmt_out_ends_line_space(out)) {
+                        let last = out[len(out) - 1];
+                        let shorter = slice(last, 0, len(last) - 1);
+                        let ignored = pop(out);
+                        if (len(shorter)> 0) {
+                            push(out, shorter);
+                        }
+                    }
+                    if (len(out)> 0 && !fmt_out_end(out, "\n")) {
+                        push(out, "\n");
+                    }
+                    at_line_start = true;
+                }
+                if (indent> 0) {
+                    indent = indent - 1;
+                }
+                if (at_line_start) {
+                    var sp4 = "";
+                    var k4 = 0;
+                    while (k4<indent * 4) {
+                        sp4 = sp4 + " ";
+                        k4 = k4 + 1;
+                    }
+                    if (len(sp4)> 0) {
+                        push(out, sp4);
+                    }
+                    at_line_start = false;
+                }
+                push(out, "}");
+                prev2_text = prev_text;
+                has_prev2 = has_prev;
+                prev_text = "}";
+                has_prev = true;
+                prev_kind = 3;
+                prev_block_close = true;
+                prev_angle_open = false;
+            }
+        } else {
+            // newline decisions
+            var need_nl = false;
+            if (has_prev) {
+                if (prev_text == ";" && paren == 0 && bracket == 0 && !fmt_inline_brace(braces) && !at_line_start) {
+                    need_nl = true;
+                } else if (prev_text == "}" && prev_block_close && !at_line_start) {
+                    let no_nl = text == "else" || text == ";" || text == "," || text == ")" || text == "]" || text == "." || text == "?" || text == "(" || text == "{";
+                    if (!no_nl) {
+                        need_nl = true;
+                    }
+                }
+            }
+            if (need_nl) {
+                while (fmt_out_ends_line_space(out)) {
+                    let last = out[len(out) - 1];
+                    let shorter = slice(last, 0, len(last) - 1);
+                    let ignored = pop(out);
+                    if (len(shorter)> 0) {
+                        push(out, shorter);
+                    }
+                }
+                if (len(out)> 0 && !fmt_out_end(out, "\n")) {
+                    push(out, "\n");
+                }
+                at_line_start = true;
+            }
+            if (text == "{") {
+                let inline = has_prev && prev_text == "::";
+                if (inline) {
+                    if (at_line_start) {
+                        var sp5 = "";
+                        var k5 = 0;
+                        while (k5<indent * 4) {
+                            sp5 = sp5 + " ";
+                            k5 = k5 + 1;
+                        }
+                        if (len(sp5)> 0) {
+                            push(out, sp5);
+                        }
+                        at_line_start = false;
+                    }
+                    push(out, "{");
+                    push(braces, 1);
+                    prev2_text = prev_text;
+                    has_prev2 = has_prev;
+                    prev_text = "{";
+                    has_prev = true;
+                    prev_kind = 3;
+                    prev_block_close = false;
+                    prev_angle_open = false;
+                } else {
+                    if (!at_line_start) {
+                        if (!fmt_out_end(out, " ") && !fmt_out_end(out, "\n")) {
+                            push(out, " ");
+                        }
+                    } else {
+                        var sp6 = "";
+                        var k6 = 0;
+                        while (k6<indent * 4) {
+                            sp6 = sp6 + " ";
+                            k6 = k6 + 1;
+                        }
+                        if (len(sp6)> 0) {
+                            push(out, sp6);
+                        }
+                        at_line_start = false;
+                    }
+                    push(out, "{");
+                    push(braces, 0);
+                    indent = indent + 1;
+                    at_line_start = false;
+                    pending_newline = true;
+                    prev2_text = prev_text;
+                    has_prev2 = has_prev;
+                    prev_text = "{";
+                    has_prev = true;
+                    prev_kind = 3;
+                    prev_block_close = false;
+                    prev_angle_open = false;
+                }
+            } else if (text == ";") {
+                if (at_line_start) {
+                    var sp7 = "";
+                    var k7 = 0;
+                    while (k7<indent * 4) {
+                        sp7 = sp7 + " ";
+                        k7 = k7 + 1;
+                    }
+                    if (len(sp7)> 0) {
+                        push(out, sp7);
+                    }
+                    at_line_start = false;
+                }
+                push(out, ";");
+                if (paren == 0 && bracket == 0) {
+                    // newline()
+                    while (fmt_out_ends_line_space(out)) {
+                        let last = out[len(out) - 1];
+                        let shorter = slice(last, 0, len(last) - 1);
+                        let ignored = pop(out);
+                        if (len(shorter)> 0) {
+                            push(out, shorter);
+                        }
+                    }
+                    if (len(out)> 0 && !fmt_out_end(out, "\n")) {
+                        push(out, "\n");
+                    }
+                    at_line_start = true;
+                } else {
+                    push(out, " ");
+                }
+                prev2_text = prev_text;
+                has_prev2 = has_prev;
+                prev_text = ";";
+                has_prev = true;
+                prev_kind = 3;
+                prev_block_close = false;
+                prev_angle_open = false;
+            } else {
+                let unary =(text == "-" || text == "!") &&(!has_prev || fmt_opens_expr(prev_text));
+                let in_type_ctx = angle_depth> 0 ||(has_prev2 &&(prev2_text == ":" || prev2_text == "->" || prev2_text == "[" || prev2_text == "(" || prev2_text == "," || prev2_text == "<" || prev2_text == "fn" || prev2_text == "struct" || prev2_text == "enum" || prev2_text == "for"));
+                let angle_open = text == "<" && in_type_ctx;
+                let angle_close = text == ">" && angle_depth> 0;
+                var space_before = false;
+                if (!at_line_start && has_prev) {
+                    let pk = prev_kind;
+                    let p = prev_text;
+                    if (angle_open || angle_close) {
+                        space_before = false;
+                    } else if (text == "," || text == ";" || text == ")" || text == "]" || text == "." || text == "?" || text == "::" || text == ":") {
+                        space_before = false;
+                    } else if (p == "(" || p == "[" || p == "." || p == "::" || p == "?" || p == "!" || prev_angle_open) {
+                        space_before = false;
+                    } else if (p == "{" && fmt_inline_brace(braces)) {
+                        space_before = false;
+                    } else if (p == ",") {
+                        space_before = false;
+                    } else if (p == ":") {
+                        space_before = true;
+                    } else if (text == "(") {
+                        space_before = p == "if" || p == "while" || p == "match" || p == "fn";
+                    } else if (text == "[") {
+                        space_before = p == "=" || p == ":" || p == "->" || p == "=>" || p == "return" || p == "," || fmt_is_binary_op(p);
+                    } else if (fmt_is_binary_op(text) || text == "=" || text == "=>" || text == "->") {
+                        space_before = !unary;
+                    } else if (fmt_is_binary_op(p) || p == "=" || p == "=>" || p == "->") {
+                        space_before = true;
+                    } else if (text == "{") {
+                        space_before = true;
+                    } else if (fmt_is_wordish(kind) && fmt_is_wordish(pk)) {
+                        space_before = true;
+                    } else if ((p == ")" || p == "]") && fmt_is_wordish(kind)) {
+                        space_before = true;
+                    } else if (p == "}" && prev_block_close && text == "else") {
+                        space_before = true;
+                    } else if (fmt_is_wordish(kind) && pk == 3 && p == "->") {
+                        space_before = true;
+                    }
+                }
+                if (at_line_start) {
+                    var sp8 = "";
+                    var k8 = 0;
+                    while (k8<indent * 4) {
+                        sp8 = sp8 + " ";
+                        k8 = k8 + 1;
+                    }
+                    if (len(sp8)> 0) {
+                        push(out, sp8);
+                    }
+                    at_line_start = false;
+                }
+                if (space_before && !fmt_out_end(out, " ") && !fmt_out_end(out, "\n")) {
+                    push(out, " ");
+                }
+                push(out, text);
+                if (text == "(") {
+                    paren = paren + 1;
+                } else if (text == ")") {
+                    if (paren> 0) {
+                        paren = paren - 1;
+                    }
+                } else if (text == "[") {
+                    bracket = bracket + 1;
+                } else if (text == "]") {
+                    if (bracket> 0) {
+                        bracket = bracket - 1;
+                    }
+                }
+                if (text == ",") {
+                    var block_depth = 0;
+                    var bi = 0;
+                    while (bi<len(braces)) {
+                        if (braces[bi] == 0) {
+                            block_depth = block_depth + 1;
+                        }
+                        bi = bi + 1;
+                    }
+                    if (paren> 0 || bracket > 0 || fmt_inline_brace(braces) || angle_depth > 0 || block_depth == 0) {
+                        push(out, " ");
+                    } else {
+                        // newline()
+                        while (fmt_out_ends_line_space(out)) {
+                            let last = out[len(out) - 1];
+                            let shorter = slice(last, 0, len(last) - 1);
+                            let ignored = pop(out);
+                            if (len(shorter) > 0) {
+                                push(out, shorter);
+                            }
+                        }
+                        if (len(out) > 0 && !fmt_out_end(out, "\n")) {
+                            push(out, "\n");
+                        }
+                        at_line_start = true;
+                    }
+                }
+                if (angle_open) {
+                    angle_depth = angle_depth + 1;
+                } else if (angle_close) {
+                    angle_depth = angle_depth - 1;
+                }
+                prev2_text = prev_text;
+                has_prev2 = has_prev;
+                prev_text = text;
+                has_prev = true;
+                prev_kind = kind;
+                prev_block_close = false;
+                prev_angle_open = angle_open;
+            }
+        }
+        idx = idx + 1;
+    }
+    if (!at_line_start) {
+        while (fmt_out_ends_line_space(out)) {
+            let last = out[len(out) - 1];
+            let shorter = slice(last, 0, len(last) - 1);
+            let ignored = pop(out);
+            if (len(shorter) > 0) {
+                push(out, shorter);
+            }
+        }
+        if (len(out) > 0 && !fmt_out_end(out, "\n")) {
+            push(out, "\n");
+        }
+    }
+    var res = join(out, "");
+    var trimming = true;
+    while (trimming) {
+        let l = len(res);
+        if (l >= 2 && slice(res, l - 2, l - 1) == "\n" && slice(res, l - 1, l) == "\n") {
+            res = slice(res, 0, l - 1);
+        } else {
+            trimming = false;
+        }
+    }
+    trimming = true;
+    while (trimming) {
+        let l2 = len(res);
+        if (l2 > 0) {
+            let c = byte_at(res, l2 - 1);
+            if (c == 32 || c == 9) {
+                res = slice(res, 0, l2 - 1);
+            } else {
+                trimming = false;
+            }
+        } else {
+            trimming = false;
+        }
+    }
+    return res;
+}

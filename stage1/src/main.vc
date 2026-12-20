@@ -1,0 +1,212 @@
+// Vice stage1 compiler CLI (frontend milestone: check + fmt).
+use diag::{Diag, diag_to_json, diag_to_human};
+use loader::{load_project, LoadResult};
+use format::{format_source};
+use manifest::{Manifest, manifest_details};
+use util::{split_lines, sort_strings, path_join};
+fn usage() {
+    eprint("usage: vice [--json] run [<file.vc>] [args...]");
+    eprint("       vice [--json] check [<file.vc>]");
+    eprint("       vice [--json] build [<file.vc>] [-o <output>]");
+    eprint("       vice [--json] test [<file.vc>]");
+    eprint("       vice fmt [--check] [<file.vc>]");
+    eprint("       vice --version");
+    eprint("with no <file.vc>, commands use the vice.toml entry; fmt formats the project src/*.vc");
+}
+fn print_diags(diags: Vec<Diag>, json: bool) {
+    var i = 0;
+    while (i<len(diags)) {
+        if (json) {
+            eprint(diag_to_json(diags[i]));
+        } else {
+            eprint(diag_to_human(diags[i]));
+        }
+        i = i + 1;
+    }
+}
+fn get_manifest() -> Option<Manifest> {
+    match (manifest_details(".")) {
+        Result::Ok(m) => {
+            return Option::Some(m);
+        }
+        Result::Err(e) => {
+            eprint("error: " + e);
+            return Option::None;
+        }
+    }
+}
+fn listing_files(src_dir: String) -> Vec<String> {
+    var args: Vec<String> = Vec::new();
+    push(args, src_dir);
+    push(args, "-maxdepth");
+    push(args, "1");
+    push(args, "-type");
+    push(args, "f");
+    push(args, "-name");
+    push(args, "*.vc");
+    var files: Vec<String> = Vec::new();
+    match (run_process("find", args)) {
+        Result::Ok(r) => {
+            let lines = split_lines(r.stdout);
+            var i = 0;
+            while (i<len(lines)) {
+                if (len(lines[i])> 0) {
+                    push(files, lines[i]);
+                }
+                i = i + 1;
+            }
+        }
+        Result::Err(_) => {
+        }
+    }
+    return files;
+}
+fn main() {
+    let av = args();
+    var argv: Vec<String> = Vec::new();
+    var ai = 1;
+    while (ai<len(av)) {
+        push(argv, av[ai]);
+        ai = ai + 1;
+    }
+    if (len(argv) == 1 && argv[0] == "--version") {
+        print("vice 0.6.0");
+        return;
+    }
+    var json = false;
+    var pos = 0;
+    while (pos<len(argv) && argv[pos] == "--json") {
+        json = true;
+        pos = pos + 1;
+    }
+    var rest: Vec<String> = Vec::new();
+    var ri = pos;
+    while (ri<len(argv)) {
+        push(rest, argv[ri]);
+        ri = ri + 1;
+    }
+    if (len(rest) == 0) {
+        usage();
+        exit(2);
+    }
+    let cmd = rest[0];
+    if (cmd == "fmt") {
+        var check = false;
+        var path = "";
+        var fmt_manifest = false;
+        var valid = true;
+        if (len(rest) == 2 && rest[1] == "--check") {
+            match (get_manifest()) {
+                Option::Some(m) => {
+                    path = m.root;
+                    check = true;
+                    fmt_manifest = true;
+                }
+                Option::None => {
+                    usage();
+                    exit(2);
+                }
+            }
+        } else if (len(rest) == 2) {
+            path = rest[1];
+        } else if (len(rest) == 3 && rest[1] == "--check") {
+            check = true;
+            path = rest[2];
+        } else if (len(rest) == 1) {
+            match (get_manifest()) {
+                Option::Some(m) => {
+                    path = m.root;
+                    fmt_manifest = true;
+                }
+                Option::None => {
+                    usage();
+                    exit(2);
+                }
+            }
+        } else {
+            valid = false;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        var files: Vec<String> = Vec::new();
+        if (fmt_manifest) {
+            files = listing_files(path_join(path, "src"));
+            if (len(files) == 0) {
+                push(files, path_join(path, "src/main.vc"));
+            }
+            files = sort_strings(files);
+        } else {
+            push(files, path);
+        }
+        var changed = false;
+        var fi = 0;
+        while (fi<len(files)) {
+            let f = files[fi];
+            match (read_file(f)) {
+                Result::Ok(src) => {
+                    let formatted = format_source(src);
+                    if (formatted != src) {
+                        changed = true;
+                        if (!check) {
+                            match (write_file(f, formatted)) {
+                                Result::Ok(_) => {
+                                }
+                                Result::Err(e) => {
+                                    eprint("error: cannot write `" + f + "`: " + e);
+                                    exit(2);
+                                }
+                            }
+                        }
+                    }
+                }
+                Result::Err(e) => {
+                    eprint("error: cannot read `" + f + "`: " + e);
+                    exit(2);
+                }
+            }
+            fi = fi + 1;
+        }
+        if (check && changed) {
+            eprint("error: formatting differences found");
+            exit(1);
+        }
+        return;
+    }
+    if (cmd == "check") {
+        var path = "";
+        if (len(rest) == 2) {
+            path = rest[1];
+        } else if (len(rest) == 1) {
+            match (get_manifest()) {
+                Option::Some(m) => {
+                    path = m.entry;
+                }
+                Option::None => {
+                    usage();
+                    exit(2);
+                }
+            }
+        } else {
+            usage();
+            exit(2);
+        }
+        match (read_file(path)) {
+            Result::Ok(src) => {
+                let lr = load_project(path, src);
+                if (!lr.ok) {
+                    print_diags(lr.diags, json);
+                    exit(1);
+                }
+                return;
+            }
+            Result::Err(e) => {
+                eprint("error: cannot read `" + path + "`: " + e);
+                exit(2);
+            }
+        }
+    }
+    usage();
+    exit(2);
+}

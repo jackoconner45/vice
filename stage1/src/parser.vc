@@ -1,0 +1,2347 @@
+// Recursive-descent parser for the Vice stage1 compiler.
+use diag::{Span, span_new, Diag, diag_new, FixIt, fixit_new, diag_with_fixit};
+use lexer::{Tok, Token, tok_describe};
+use ast::{Ty, UnOp, BinOp, UseDecl, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, expr_new, Func, StructDef, EnumDef, TraitDef, ImplDef, Item, Program, empty_block, dummy_expr, pattern_span};
+struct Parser {
+    toks: Vec<Token>,
+    pos: i64,
+    diags: Vec<Diag>,
+    failed: bool,
+    err: Diag,
+    type_params: Vec<String>,
+}
+struct ParseResult {
+    program: Program,
+    diags: Vec<Diag>,
+}
+struct PToken {
+    p: Parser,
+    val: Token,
+}
+struct PIdentSpan {
+    p: Parser,
+    val: String,
+    span: Span,
+}
+struct PExpr {
+    p: Parser,
+    val: Expr,
+}
+struct PTy {
+    p: Parser,
+    val: Ty,
+}
+struct PBlock {
+    p: Parser,
+    val: Block,
+}
+struct PStmt {
+    p: Parser,
+    val: Stmt,
+}
+struct PPat {
+    p: Parser,
+    val: Pattern,
+}
+struct PElse {
+    p: Parser,
+    val: Option<Block>,
+}
+struct PParams {
+    p: Parser,
+    val: Vec<Param>,
+}
+struct PTypeParams {
+    p: Parser,
+    val: Vec<TypeParam>,
+}
+struct PPath {
+    p: Parser,
+    val: Vec<String>,
+    span: Span,
+}
+struct PUse {
+    p: Parser,
+    val: UseDecl,
+}
+struct PFunc {
+    p: Parser,
+    val: Func,
+}
+struct PTrait {
+    p: Parser,
+    val: TraitDef,
+}
+struct PImpl {
+    p: Parser,
+    val: ImplDef,
+}
+struct PStruct {
+    p: Parser,
+    val: StructDef,
+}
+struct PEnum {
+    p: Parser,
+    val: EnumDef,
+}
+struct SyncRes {
+    p: Parser,
+    stop: bool,
+}
+struct BinInfo {
+    found: bool,
+    op: BinOp,
+    prec: i64,
+}
+enum TopItem {
+    Item(Item),
+    Use(UseDecl),
+}
+fn dummy_use() -> UseDecl {
+    var names: Vec<String> = Vec::new();
+    return UseDecl {
+        module: "",
+        names: names,
+        span: span_new(0, 0)
+    };
+}
+fn dummy_func() -> Func {
+    var tps: Vec<TypeParam> = Vec::new();
+    var params: Vec<Param> = Vec::new();
+    return Func {
+        name: "",
+        type_params: tps,
+        params: params,
+        ret: Ty::Unit,
+        body: empty_block(),
+        span: span_new(0, 0)
+    };
+}
+fn dummy_struct() -> StructDef {
+    var tps: Vec<TypeParam> = Vec::new();
+    var fields: Vec<Field> = Vec::new();
+    return StructDef {
+        name: "",
+        type_params: tps,
+        fields: fields,
+        span: span_new(0, 0)
+    };
+}
+fn dummy_enum() -> EnumDef {
+    var tps: Vec<TypeParam> = Vec::new();
+    var variants: Vec<VariantDef> = Vec::new();
+    return EnumDef {
+        name: "",
+        type_params: tps,
+        variants: variants,
+        span: span_new(0, 0)
+    };
+}
+fn dummy_trait() -> TraitDef {
+    var methods: Vec<TraitMethod> = Vec::new();
+    return TraitDef {
+        name: "",
+        methods: methods,
+        span: span_new(0, 0)
+    };
+}
+fn dummy_impl() -> ImplDef {
+    var methods: Vec<Func> = Vec::new();
+    return ImplDef {
+        trait_name: "",
+        target_ty: Ty::Unit,
+        methods: methods,
+        span: span_new(0, 0)
+    };
+}
+fn dummy_item() -> Item {
+    return Item::Func(dummy_func());
+}
+fn dummy_token() -> Token {
+    return Token {
+        tok: Tok::Eof,
+        span: span_new(0, 0)
+    };
+}
+fn dummy_pattern() -> Pattern {
+    return Pattern::Wild(span_new(0, 0));
+}
+fn dummy_stmt() -> Stmt {
+    return Stmt::Expr(dummy_expr());
+}
+fn parser_new(toks: Vec<Token>) -> Parser {
+    var tps: Vec<String> = Vec::new();
+    var ds: Vec<Diag> = Vec::new();
+    return Parser {
+        toks: toks,
+        pos: 0,
+        diags: ds,
+        failed: false,
+        err: diag_new("E0010", "", span_new(0, 0)),
+        type_params: tps,
+    };
+}
+fn p_peek(p: Parser) -> Token {
+    return p.toks[p.pos];
+}
+fn p_at(p: Parser, t: Tok) -> bool {
+    return p.toks[p.pos].tok == t;
+}
+fn p_bump(p_in: Parser) -> PToken {
+    var p = p_in;
+    let t = p.toks[p.pos];
+    if (p.pos + 1 < len(p.toks)) {
+        p.pos = p.pos + 1;
+    }
+    return PToken {
+        p: p,
+        val: t
+    };
+}
+fn p_cur_desc(p: Parser) -> String {
+    return tok_describe(p.toks[p.pos].tok);
+}
+fn p_err_now(p: Parser, msg: String) -> Diag {
+    return diag_new("E0010", msg, p.toks[p.pos].span);
+}
+fn p_set_fail(p_in: Parser, d: Diag) -> Parser {
+    var p = p_in;
+    p.failed = true;
+    p.err = d;
+    return p;
+}
+fn p_push_diag(p_in: Parser, d: Diag) -> Parser {
+    var p = p_in;
+    if (len(p.diags) < 20) {
+        var ds = p.diags;
+        p.diags = Vec::new();
+        push(ds, d);
+        p.diags = ds;
+    }
+    return p;
+}
+fn p_clear_fail(p_in: Parser) -> Parser {
+    var p = p_in;
+    p.failed = false;
+    return p;
+}
+fn vec_has_str(v: Vec<String>, s: String) -> bool {
+    var i = 0;
+    while (i<len(v)) {
+        if (v[i] == s) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn p_add_tps(p_in: Parser, params: Vec<TypeParam>) -> Parser {
+    var p = p_in;
+    var tp = p.type_params;
+    p.type_params = Vec::new();
+    var i = 0;
+    while (i<len(params)) {
+        push(tp, params[i].name);
+        i = i + 1;
+    }
+    p.type_params = tp;
+    return p;
+}
+fn p_restore_tps(p_in: Parser, saved: Vec<String>) -> Parser {
+    var p = p_in;
+    p.type_params = saved;
+    return p;
+}
+fn tok_is_item_start(t: Tok) -> bool {
+    match (t) {
+        Tok::Fn => {
+            return true;
+        }
+        Tok::Struct => {
+            return true;
+        }
+        Tok::Enum => {
+            return true;
+        }
+        Tok::Use => {
+            return true;
+        }
+        Tok::Trait => {
+            return true;
+        }
+        Tok::Impl => {
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn is_item_start(p: Parser) -> bool {
+    return tok_is_item_start(p.toks[p.pos].tok);
+}
+fn sync_top(p_in: Parser) -> Parser {
+    var p = p_in;
+    var looping = true;
+    while (looping && !p_at(p, Tok::Eof)) {
+        if (is_item_start(p) || p_at(p, Tok::Pub)) {
+            looping = false;
+        } else {
+            let r = p_bump(p);
+            p = r.p;
+        }
+    }
+    return p;
+}
+fn sync_stmt(p_in: Parser, start: i64) -> SyncRes {
+    var p = p_in;
+    if (p.pos == start) {
+        let r = p_bump(p);
+        p = r.p;
+    }
+    var looping = true;
+    while (looping) {
+        if (p_at(p, Tok::Semi)) {
+            let r = p_bump(p);
+            p = r.p;
+            looping = false;
+            return SyncRes {
+                p: p, stop: false
+            };
+        } else if (p_at(p, Tok::RBrace)) {
+            looping = false;
+            return SyncRes {
+                p: p, stop: false
+            };
+        } else if (p_at(p, Tok::Fn) || p_at(p, Tok::Struct) || p_at(p, Tok::Enum) || p_at(p, Tok::Use) || p_at(p, Tok::Trait) || p_at(p, Tok::Impl)) {
+            looping = false;
+            return SyncRes {
+                p: p, stop: true
+            };
+        } else if (p_at(p, Tok::Eof)) {
+            looping = false;
+            return SyncRes {
+                p: p, stop: true
+            };
+        } else {
+            let r = p_bump(p);
+            p = r.p;
+        }
+    }
+    return SyncRes {
+        p: p, stop: true
+    };
+}
+fn p_expect(p_in: Parser, t: Tok, what: String) -> PToken {
+    if (p_at(p_in, t)) {
+        return p_bump(p_in);
+    }
+    let tok = p_peek(p_in);
+    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(tok.tok), tok.span);
+    if (t == Tok::Semi) {
+        let pos = tok.span.start;
+        d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
+    }
+    return PToken {
+        p: p_set_fail(p_in, d), val: dummy_token()
+    };
+}
+fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
+    var ok = false;
+    match (p_in.toks[p_in.pos].tok) {
+        Tok::Ident(_) => {
+            ok = true;
+        }
+        _ => {
+        }
+    }
+    if (!ok) {
+        let d = p_err_now(p_in, "expected " + what + ", found " + p_cur_desc(p_in));
+        return PIdentSpan {
+            p: p_set_fail(p_in, d), val: "", span: span_new(0, 0)
+        };
+    }
+    let r = p_bump(p_in);
+    let sp = r.val.span;
+    let pp = r.p;
+    match (r.val.tok) {
+        Tok::Ident(name) => {
+            return PIdentSpan {
+                p: pp, val: name, span: sp
+            };
+        }
+        _ => {
+            return PIdentSpan {
+                p: pp, val: "", span: sp
+            };
+        }
+    }
+}
+fn parse_use(p_in: Parser) -> PUse {
+    var p = p_in;
+    let kw = p_expect(p, Tok::Use, "`use`");
+    p = kw.p;
+    if (p.failed) {
+        return PUse {
+            p: p, val: dummy_use()
+        };
+    }
+    let mr = p_expect_ident(p, "module name");
+    p = mr.p;
+    if (p.failed) {
+        return PUse {
+            p: p, val: dummy_use()
+        };
+    }
+    let ccr = p_expect(p, Tok::ColonColon, "`::` after module name");
+    p = ccr.p;
+    if (p.failed) {
+        return PUse {
+            p: p, val: dummy_use()
+        };
+    }
+    var names: Vec<String> = Vec::new();
+    if (p_at(p, Tok::LBrace)) {
+        let br = p_bump(p);
+        p = br.p;
+        var looping = true;
+        while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+            let nr = p_expect_ident(p, "imported name");
+            p = nr.p;
+            if (p.failed) {
+                return PUse {
+                    p: p, val: dummy_use()
+                };
+            }
+            push(names, nr.val);
+            if (p_at(p, Tok::Comma)) {
+                let cr = p_bump(p);
+                p = cr.p;
+            } else {
+                looping = false;
+            }
+        }
+        let rb = p_expect(p, Tok::RBrace, "`}` after import list");
+        p = rb.p;
+        if (p.failed) {
+            return PUse {
+                p: p, val: dummy_use()
+            };
+        }
+    } else {
+        let nr = p_expect_ident(p, "imported name");
+        p = nr.p;
+        if (p.failed) {
+            return PUse {
+                p: p, val: dummy_use()
+            };
+        }
+        push(names, nr.val);
+    }
+    let sr = p_expect(p, Tok::Semi, "`;` after `use`");
+    p = sr.p;
+    if (p.failed) {
+        return PUse {
+            p: p, val: dummy_use()
+        };
+    }
+    return PUse {
+        p: p, val: UseDecl {
+            module: mr.val, names: names, span: kw.val.span
+        }
+    };
+}
+fn parse_type_params(p_in: Parser) -> PTypeParams {
+    var p = p_in;
+    var out: Vec<TypeParam> = Vec::new();
+    if (!p_at(p, Tok::Lt)) {
+        return PTypeParams {
+            p: p, val: out
+        };
+    }
+    let lt = p_bump(p);
+    p = lt.p;
+    var looping = true;
+    while (looping && !p_at(p, Tok::Gt) && !p_at(p, Tok::Eof)) {
+        let nr = p_expect_ident(p, "type parameter name");
+        p = nr.p;
+        if (p.failed) {
+            return PTypeParams {
+                p: p, val: out
+            };
+        }
+        var bounds: Vec<String> = Vec::new();
+        if (p_at(p, Tok::Colon)) {
+            let cr = p_bump(p);
+            p = cr.p;
+            var more = true;
+            while (more) {
+                let pr = parse_path(p, "trait bound");
+                p = pr.p;
+                if (p.failed) {
+                    return PTypeParams {
+                        p: p, val: out
+                    };
+                }
+                push(bounds, join(pr.val, "::"));
+                if (p_at(p, Tok::Plus)) {
+                    let plr = p_bump(p);
+                    p = plr.p;
+                } else {
+                    more = false;
+                }
+            }
+        }
+        var dup = false;
+        var di = 0;
+        while (di<len(out)) {
+            if (out[di].name == nr.val) {
+                dup = true;
+            }
+            di = di + 1;
+        }
+        if (dup) {
+            let d = diag_new("E0110", "duplicate type parameter `" + nr.val + "`", nr.span);
+            return PTypeParams {
+                p: p_set_fail(p, d), val: out
+            };
+        }
+        push(out, TypeParam {
+            name: nr.val, bounds: bounds, span: nr.span
+        });
+        if (p_at(p, Tok::Comma)) {
+            let cr2 = p_bump(p);
+            p = cr2.p;
+        } else {
+            looping = false;
+        }
+    }
+    let gt = p_expect(p, Tok::Gt, "`>` after type parameters");
+    p = gt.p;
+    return PTypeParams {
+        p: p, val: out
+    };
+}
+fn parse_params(p_in: Parser) -> PParams {
+    var p = p_in;
+    var params: Vec<Param> = Vec::new();
+    let lp = p_expect(p, Tok::LParen, "`(` after function name");
+    p = lp.p;
+    if (p.failed) {
+        return PParams {
+            p: p, val: params
+        };
+    }
+    var looping = true;
+    while (looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+        let nr = p_expect_ident(p, "parameter name");
+        p = nr.p;
+        if (p.failed) {
+            return PParams {
+                p: p, val: params
+            };
+        }
+        let cr = p_expect(p, Tok::Colon, "`:` after parameter name");
+        p = cr.p;
+        if (p.failed) {
+            return PParams {
+                p: p, val: params
+            };
+        }
+        let tr = parse_type(p);
+        p = tr.p;
+        if (p.failed) {
+            return PParams {
+                p: p, val: params
+            };
+        }
+        var dup = false;
+        var di = 0;
+        while (di<len(params)) {
+            if (params[di].name == nr.val) {
+                dup = true;
+            }
+            di = di + 1;
+        }
+        if (dup) {
+            let d = diag_new("E0110", "duplicate parameter `" + nr.val + "`", nr.span);
+            return PParams {
+                p: p_set_fail(p, d), val: params
+            };
+        }
+        push(params, Param {
+            name: nr.val, ty: tr.val, span: nr.span
+        });
+        if (p_at(p, Tok::Comma)) {
+            let cr2 = p_bump(p);
+            p = cr2.p;
+        } else {
+            looping = false;
+        }
+    }
+    let rp = p_expect(p, Tok::RParen, "`)` after parameters");
+    p = rp.p;
+    return PParams {
+        p: p, val: params
+    };
+}
+fn parse_fn_decl(p_in: Parser) -> PFunc {
+    var p = p_in;
+    let kw = p_expect(p, Tok::Fn, "`fn`");
+    p = kw.p;
+    if (p.failed) {
+        return PFunc {
+            p: p, val: dummy_func()
+        };
+    }
+    let nr = p_expect_ident(p, "function name");
+    p = nr.p;
+    if (p.failed) {
+        return PFunc {
+            p: p, val: dummy_func()
+        };
+    }
+    let tpr = parse_type_params(p);
+    p = tpr.p;
+    if (p.failed) {
+        return PFunc {
+            p: p, val: dummy_func()
+        };
+    }
+    let saved = p.type_params;
+    p = p_add_tps(p, tpr.val);
+    let paramsr = parse_params(p);
+    p = paramsr.p;
+    if (p.failed) {
+        p = p_restore_tps(p, saved);
+        return PFunc {
+            p: p, val: dummy_func()
+        };
+    }
+    var ret = Ty::Unit;
+    if (p_at(p, Tok::Arrow)) {
+        let ar = p_bump(p);
+        p = ar.p;
+        let rt = parse_type(p);
+        p = rt.p;
+        if (p.failed) {
+            p = p_restore_tps(p, saved);
+            return PFunc {
+                p: p, val: dummy_func()
+            };
+        }
+        ret = rt.val;
+    }
+    let br = parse_block(p);
+    p = br.p;
+    p = p_restore_tps(p, saved);
+    if (p.failed) {
+        return PFunc {
+            p: p, val: dummy_func()
+        };
+    }
+    return PFunc {
+        p: p, val: Func {
+            name: nr.val, type_params: tpr.val, params: paramsr.val, ret: ret, body: br.val, span: kw.val.span
+        },
+    };
+}
+fn parse_trait_decl(p_in: Parser) -> PTrait {
+    var p = p_in;
+    let kw = p_expect(p, Tok::Trait, "`trait`");
+    p = kw.p;
+    if (p.failed) {
+        return PTrait {
+            p: p, val: dummy_trait()
+        };
+    }
+    let nr = p_expect_ident(p, "trait name");
+    p = nr.p;
+    if (p.failed) {
+        return PTrait {
+            p: p, val: dummy_trait()
+        };
+    }
+    let lb = p_expect(p, Tok::LBrace, "`{` after trait name");
+    p = lb.p;
+    if (p.failed) {
+        return PTrait {
+            p: p, val: dummy_trait()
+        };
+    }
+    var methods: Vec<TraitMethod> = Vec::new();
+    var looping = true;
+    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+        let fkw = p_expect(p, Tok::Fn, "`fn` in trait");
+        p = fkw.p;
+        if (p.failed) {
+            return PTrait {
+                p: p, val: dummy_trait()
+            };
+        }
+        let mr = p_expect_ident(p, "method name");
+        p = mr.p;
+        if (p.failed) {
+            return PTrait {
+                p: p, val: dummy_trait()
+            };
+        }
+        let pr = parse_params(p);
+        p = pr.p;
+        if (p.failed) {
+            return PTrait {
+                p: p, val: dummy_trait()
+            };
+        }
+        var ret = Ty::Unit;
+        if (p_at(p, Tok::Arrow)) {
+            let ar = p_bump(p);
+            p = ar.p;
+            let rt = parse_type(p);
+            p = rt.p;
+            if (p.failed) {
+                return PTrait {
+                    p: p, val: dummy_trait()
+                };
+            }
+            ret = rt.val;
+        }
+        let sr = p_expect(p, Tok::Semi, "`;` after trait method signature");
+        p = sr.p;
+        if (p.failed) {
+            return PTrait {
+                p: p, val: dummy_trait()
+            };
+        }
+        push(methods, TraitMethod {
+            name: mr.val, params: pr.val, ret: ret, span: fkw.val.span
+        });
+    }
+    let rb = p_expect(p, Tok::RBrace, "`}` after trait methods");
+    p = rb.p;
+    if (p.failed) {
+        return PTrait {
+            p: p, val: dummy_trait()
+        };
+    }
+    return PTrait {
+        p: p, val: TraitDef {
+            name: nr.val, methods: methods, span: kw.val.span
+        }
+    };
+}
+fn parse_impl_decl(p_in: Parser) -> PImpl {
+    var p = p_in;
+    let kw = p_expect(p, Tok::Impl, "`impl`");
+    p = kw.p;
+    if (p.failed) {
+        return PImpl {
+            p: p, val: dummy_impl()
+        };
+    }
+    let tr = parse_path(p, "trait name");
+    p = tr.p;
+    if (p.failed) {
+        return PImpl {
+            p: p, val: dummy_impl()
+        };
+    }
+    let fr = p_expect(p, Tok::For, "`for` in impl");
+    p = fr.p;
+    if (p.failed) {
+        return PImpl {
+            p: p, val: dummy_impl()
+        };
+    }
+    let tt = parse_type(p);
+    p = tt.p;
+    if (p.failed) {
+        return PImpl {
+            p: p, val: dummy_impl()
+        };
+    }
+    let lb = p_expect(p, Tok::LBrace, "`{` after impl target");
+    p = lb.p;
+    if (p.failed) {
+        return PImpl {
+            p: p, val: dummy_impl()
+        };
+    }
+    var methods: Vec<Func> = Vec::new();
+    var looping = true;
+    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+        let mr = parse_fn_decl(p);
+        p = mr.p;
+        if (p.failed) {
+            return PImpl {
+                p: p, val: dummy_impl()
+            };
+        }
+        push(methods, mr.val);
+    }
+    let rb = p_expect(p, Tok::RBrace, "`}` after impl methods");
+    p = rb.p;
+    if (p.failed) {
+        return PImpl {
+            p: p, val: dummy_impl()
+        };
+    }
+    return PImpl {
+        p: p, val: ImplDef {
+            trait_name: join(tr.val, "::"), target_ty: tt.val, methods: methods, span: kw.val.span
+        },
+    };
+}
+fn parse_path(p_in: Parser, what: String) -> PPath {
+    var p = p_in;
+    let first = p_expect_ident(p, what);
+    p = first.p;
+    if (p.failed) {
+        var empty: Vec<String> = Vec::new();
+        return PPath {
+            p: p, val: empty, span: span_new(0, 0)
+        };
+    }
+    var path: Vec<String> = Vec::new();
+    push(path, first.val);
+    var looping = true;
+    while (looping && p_at(p, Tok::ColonColon)) {
+        let ccr = p_bump(p);
+        p = ccr.p;
+        let seg = p_expect_ident(p, "path segment");
+        p = seg.p;
+        if (p.failed) {
+            return PPath {
+                p: p, val: path, span: first.span
+            };
+        }
+        push(path, seg.val);
+    }
+    return PPath {
+        p: p, val: path, span: first.span
+    };
+}
+fn parse_type(p_in: Parser) -> PTy {
+    var p = p_in;
+    if (p_at(p, Tok::Fn)) {
+        let kw = p_bump(p);
+        p = kw.p;
+        let lp = p_expect(p, Tok::LParen, "`(` in function type");
+        p = lp.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+        var args: Vec<Ty> = Vec::new();
+        var looping = true;
+        while (looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+            let tr = parse_type(p);
+            p = tr.p;
+            if (p.failed) {
+                return PTy {
+                    p: p, val: Ty::Unit
+                };
+            }
+            push(args, tr.val);
+            if (p_at(p, Tok::Comma)) {
+                let cr = p_bump(p);
+                p = cr.p;
+            } else {
+                looping = false;
+            }
+        }
+        let rp = p_expect(p, Tok::RParen, "`)` in function type");
+        p = rp.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+        var ret = Ty::Unit;
+        if (p_at(p, Tok::Arrow)) {
+            let ar = p_bump(p);
+            p = ar.p;
+            let rt = parse_type(p);
+            p = rt.p;
+            if (p.failed) {
+                return PTy {
+                    p: p, val: Ty::Unit
+                };
+            }
+            ret = rt.val;
+        }
+        return PTy {
+            p: p, val: Ty::Fn(args, ret)
+        };
+    }
+    if (p_at(p, Tok::LParen)) {
+        let lp = p_bump(p);
+        p = lp.p;
+        let rp = p_expect(p, Tok::RParen, "`)`");
+        p = rp.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+        return PTy {
+            p: p, val: Ty::Unit
+        };
+    }
+    if (p_at(p, Tok::LBracket)) {
+        let lb = p_bump(p);
+        p = lb.p;
+        let er = parse_type(p);
+        p = er.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+        let sr = p_expect(p, Tok::Semi, "`;` in array type");
+        p = sr.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+        let nr = p_bump(p);
+        p = nr.p;
+        var lenv = 0;
+        var got_int = false;
+        match (nr.val.tok) {
+            Tok::Int(v) => {
+                lenv = v;
+                got_int = true;
+            }
+            _ => {
+            }
+        }
+        if (!got_int) {
+            let d = diag_new("E0111", "array length must be a non-negative integer literal", nr.val.span);
+            return PTy {
+                p: p_set_fail(p, d), val: Ty::Unit
+            };
+        }
+        if (lenv<0) {
+            let d = diag_new("E0111", "array length must be non-negative", nr.val.span);
+            return PTy {
+                p: p_set_fail(p, d), val: Ty::Unit
+            };
+        }
+        let rb = p_expect(p, Tok::RBracket, "`]` after array type");
+        p = rb.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+        return PTy {
+            p: p, val: Ty::Array(er.val, lenv)
+        };
+    }
+    let pr = parse_path(p, "a type");
+    p = pr.p;
+    if (p.failed) {
+        return PTy {
+            p: p, val: Ty::Unit
+        };
+    }
+    var args: Vec<Ty> = Vec::new();
+    if (p_at(p, Tok::Lt)) {
+        let lt = p_bump(p);
+        p = lt.p;
+        var looping2 = true;
+        while (looping2 && !p_at(p, Tok::Gt) && !p_at(p, Tok::Eof)) {
+            let tr = parse_type(p);
+            p = tr.p;
+            if (p.failed) {
+                return PTy {
+                    p: p, val: Ty::Unit
+                };
+            }
+            push(args, tr.val);
+            if (p_at(p, Tok::Comma)) {
+                let cr = p_bump(p);
+                p = cr.p;
+            } else {
+                looping2 = false;
+            }
+        }
+        let gt = p_expect(p, Tok::Gt, "`>` after type arguments");
+        p = gt.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
+    }
+    let name = join(pr.val, "::");
+    if (name == "Self" && len(args) == 0) {
+        return PTy {
+            p: p, val: Ty::Var("Self")
+        };
+    }
+    if (len(pr.val) == 1 && vec_has_str(p.type_params, name) && len(args) == 0) {
+        return PTy {
+            p: p, val: Ty::Var(name)
+        };
+    }
+    if (name == "i64" && len(args) == 0) {
+        return PTy {
+            p: p, val: Ty::I64
+        };
+    }
+    if (name == "f64" && len(args) == 0) {
+        return PTy {
+            p: p, val: Ty::F64
+        };
+    }
+    if (name == "bool" && len(args) == 0) {
+        return PTy {
+            p: p, val: Ty::Bool
+        };
+    }
+    if (name == "String" && len(args) == 0) {
+        return PTy {
+            p: p, val: Ty::String
+        };
+    }
+    if (name == "Vec" && len(args) == 1) {
+        return PTy {
+            p: p, val: Ty::Vec(args[0])
+        };
+    }
+    if (name == "Map" && len(args) == 2) {
+        return PTy {
+            p: p, val: Ty::Map(args[0], args[1])
+        };
+    }
+    if (name == "Option" && len(args) == 1) {
+        return PTy {
+            p: p, val: Ty::Enum("Option", args)
+        };
+    }
+    if (name == "Result" && len(args) == 2) {
+        return PTy {
+            p: p, val: Ty::Enum("Result", args)
+        };
+    }
+    if (name == "Vec" || name == "Map" || name == "Option" || name == "Result") {
+        let d = diag_new("E0111", "wrong number of type arguments for `" + name + "`", pr.span);
+        return PTy {
+            p: p_set_fail(p, d), val: Ty::Unit
+        };
+    }
+    return PTy {
+        p: p, val: Ty::Named(name, args)
+    };
+}
+fn parse_struct_decl(p_in: Parser) -> PStruct {
+    var p = p_in;
+    let kw = p_expect(p, Tok::Struct, "`struct`");
+    p = kw.p;
+    if (p.failed) {
+        return PStruct {
+            p: p, val: dummy_struct()
+        };
+    }
+    let nr = p_expect_ident(p, "struct name");
+    p = nr.p;
+    if (p.failed) {
+        return PStruct {
+            p: p, val: dummy_struct()
+        };
+    }
+    let tpr = parse_type_params(p);
+    p = tpr.p;
+    if (p.failed) {
+        return PStruct {
+            p: p, val: dummy_struct()
+        };
+    }
+    let saved = p.type_params;
+    p = p_add_tps(p, tpr.val);
+    let lb = p_expect(p, Tok::LBrace, "`{` after struct name");
+    p = lb.p;
+    if (p.failed) {
+        p = p_restore_tps(p, saved);
+        return PStruct {
+            p: p, val: dummy_struct()
+        };
+    }
+    var fields: Vec<Field> = Vec::new();
+    var looping = true;
+    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+        let fr = p_expect_ident(p, "field name");
+        p = fr.p;
+        if (p.failed) {
+            p = p_restore_tps(p, saved);
+            return PStruct {
+                p: p, val: dummy_struct()
+            };
+        }
+        let cr = p_expect(p, Tok::Colon, "`:` after field name");
+        p = cr.p;
+        if (p.failed) {
+            p = p_restore_tps(p, saved);
+            return PStruct {
+                p: p, val: dummy_struct()
+            };
+        }
+        let tr = parse_type(p);
+        p = tr.p;
+        if (p.failed) {
+            p = p_restore_tps(p, saved);
+            return PStruct {
+                p: p, val: dummy_struct()
+            };
+        }
+        var dup = false;
+        var di = 0;
+        while (di<len(fields)) {
+            if (fields[di].name == fr.val) {
+                dup = true;
+            }
+            di = di + 1;
+        }
+        if (dup) {
+            let d = diag_new("E0112", "duplicate field `" + fr.val + "`", fr.span);
+            p = p_set_fail(p, d);
+            p = p_restore_tps(p, saved);
+            return PStruct {
+                p: p, val: dummy_struct()
+            };
+        }
+        push(fields, Field {
+            name: fr.val, ty: tr.val, span: fr.span
+        });
+        if (p_at(p, Tok::Comma)) {
+            let cr2 = p_bump(p);
+            p = cr2.p;
+        } else {
+            looping = false;
+        }
+    }
+    let rb = p_expect(p, Tok::RBrace, "`}` after struct fields");
+    p = rb.p;
+    p = p_restore_tps(p, saved);
+    if (p.failed) {
+        return PStruct {
+            p: p, val: dummy_struct()
+        };
+    }
+    return PStruct {
+        p: p, val: StructDef {
+            name: nr.val, type_params: tpr.val, fields: fields, span: kw.val.span
+        },
+    };
+}
+fn parse_enum_decl(p_in: Parser) -> PEnum {
+    var p = p_in;
+    let kw = p_expect(p, Tok::Enum, "`enum`");
+    p = kw.p;
+    if (p.failed) {
+        return PEnum {
+            p: p, val: dummy_enum()
+        };
+    }
+    let nr = p_expect_ident(p, "enum name");
+    p = nr.p;
+    if (p.failed) {
+        return PEnum {
+            p: p, val: dummy_enum()
+        };
+    }
+    let tpr = parse_type_params(p);
+    p = tpr.p;
+    if (p.failed) {
+        return PEnum {
+            p: p, val: dummy_enum()
+        };
+    }
+    let saved = p.type_params;
+    p = p_add_tps(p, tpr.val);
+    let lb = p_expect(p, Tok::LBrace, "`{` after enum name");
+    p = lb.p;
+    if (p.failed) {
+        p = p_restore_tps(p, saved);
+        return PEnum {
+            p: p, val: dummy_enum()
+        };
+    }
+    var variants: Vec<VariantDef> = Vec::new();
+    var looping = true;
+    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+        let vr = p_expect_ident(p, "variant name");
+        p = vr.p;
+        if (p.failed) {
+            p = p_restore_tps(p, saved);
+            return PEnum {
+                p: p, val: dummy_enum()
+            };
+        }
+        var fields: Vec<Ty> = Vec::new();
+        if (p_at(p, Tok::LParen)) {
+            let lp = p_bump(p);
+            p = lp.p;
+            var f_looping = true;
+            while (f_looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+                let tr = parse_type(p);
+                p = tr.p;
+                if (p.failed) {
+                    p = p_restore_tps(p, saved);
+                    return PEnum {
+                        p: p, val: dummy_enum()
+                    };
+                }
+                push(fields, tr.val);
+                if (p_at(p, Tok::Comma)) {
+                    let cr = p_bump(p);
+                    p = cr.p;
+                } else {
+                    f_looping = false;
+                }
+            }
+            let rp = p_expect(p, Tok::RParen, "`)` after variant fields");
+            p = rp.p;
+            if (p.failed) {
+                p = p_restore_tps(p, saved);
+                return PEnum {
+                    p: p, val: dummy_enum()
+                };
+            }
+        }
+        var dup = false;
+        var di = 0;
+        while (di<len(variants)) {
+            if (variants[di].name == vr.val) {
+                dup = true;
+            }
+            di = di + 1;
+        }
+        if (dup) {
+            let d = diag_new("E0113", "duplicate variant `" + vr.val + "`", vr.span);
+            p = p_set_fail(p, d);
+            p = p_restore_tps(p, saved);
+            return PEnum {
+                p: p, val: dummy_enum()
+            };
+        }
+        push(variants, VariantDef {
+            name: vr.val, fields: fields, span: vr.span
+        });
+        if (p_at(p, Tok::Comma)) {
+            let cr2 = p_bump(p);
+            p = cr2.p;
+        } else {
+            looping = false;
+        }
+    }
+    let rb = p_expect(p, Tok::RBrace, "`}` after enum variants");
+    p = rb.p;
+    p = p_restore_tps(p, saved);
+    if (p.failed) {
+        return PEnum {
+            p: p, val: dummy_enum()
+        };
+    }
+    return PEnum {
+        p: p, val: EnumDef {
+            name: nr.val, type_params: tpr.val, variants: variants, span: kw.val.span
+        },
+    };
+}
+fn parse_block(p_in: Parser) -> PBlock {
+    var p = p_in;
+    let lb = p_expect(p, Tok::LBrace, "`{`");
+    p = lb.p;
+    if (p.failed) {
+        return PBlock {
+            p: p, val: empty_block()
+        };
+    }
+    var stmts: Vec<Stmt> = Vec::new();
+    var looping = true;
+    while (looping) {
+        if (p_at(p, Tok::RBrace)) {
+            let rb = p_bump(p);
+            p = rb.p;
+            looping = false;
+        } else if (p_at(p, Tok::Eof)) {
+            let d = p_err_now(p, "unexpected end of file inside block, expected `}`");
+            p = p_push_diag(p, d);
+            looping = false;
+        } else if (is_item_start(p) || p_at(p, Tok::Pub)) {
+            let d = p_err_now(p, "expected `}` before top-level item");
+            p = p_push_diag(p, d);
+            looping = false;
+        } else if (len(p.diags) >= 20) {
+            looping = false;
+        } else {
+            let start = p.pos;
+            let sr = parse_stmt(p);
+            p = sr.p;
+            if (p.failed) {
+                p = p_push_diag(p, p.err);
+                p = p_clear_fail(p);
+                let sy = sync_stmt(p, start);
+                p = sy.p;
+                if (sy.stop) {
+                    looping = false;
+                }
+            } else {
+                push(stmts, sr.val);
+            }
+        }
+    }
+    return PBlock {
+        p: p, val: Block {
+            stmts: stmts
+        }
+    };
+}
+fn parse_else_branch(p_in: Parser) -> PElse {
+    var p = p_in;
+    if (!p_at(p, Tok::Else)) {
+        return PElse {
+            p: p, val: Option::None
+        };
+    }
+    let er = p_bump(p);
+    p = er.p;
+    if (p_at(p, Tok::If)) {
+        let nested = parse_stmt(p);
+        p = nested.p;
+        if (p.failed) {
+            return PElse {
+                p: p, val: Option::None
+            };
+        }
+        var stmts: Vec<Stmt> = Vec::new();
+        push(stmts, nested.val);
+        return PElse {
+            p: p, val: Option::Some(Block {
+                stmts: stmts
+            })
+        };
+    }
+    let br = parse_block(p);
+    p = br.p;
+    if (p.failed) {
+        return PElse {
+            p: p, val: Option::None
+        };
+    }
+    return PElse {
+        p: p, val: Option::Some(br.val)
+    };
+}
+fn parse_stmt(p_in: Parser) -> PStmt {
+    var p = p_in;
+    if (p_at(p, Tok::Let) || p_at(p, Tok::Var)) {
+        let mutable = p_at(p, Tok::Var);
+        let kw = p_bump(p);
+        p = kw.p;
+        let nr = p_expect_ident(p, "variable name");
+        p = nr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        var ty_ann: Option<Ty> = Option::None;
+        if (p_at(p, Tok::Colon)) {
+            let cr = p_bump(p);
+            p = cr.p;
+            let tr = parse_type(p);
+            p = tr.p;
+            if (p.failed) {
+                return PStmt {
+                    p: p, val: dummy_stmt()
+                };
+            }
+            ty_ann = Option::Some(tr.val);
+        }
+        let ar = p_expect(p, Tok::Assign, "`=` after variable name");
+        p = ar.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let ir = parse_expr(p);
+        p = ir.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let sr = p_expect(p, Tok::Semi, "`;` after statement");
+        p = sr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        return PStmt {
+            p: p, val: Stmt::Let(LetStmt {
+                name: nr.val, mutable: mutable, ty_ann: ty_ann, init: ir.val, span: nr.span
+            }),
+        };
+    }
+    if (p_at(p, Tok::If)) {
+        let kw = p_bump(p);
+        p = kw.p;
+        let lp = p_expect(p, Tok::LParen, "`(` after `if`");
+        p = lp.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let cr = parse_expr(p);
+        p = cr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let rp = p_expect(p, Tok::RParen, "`)` after condition");
+        p = rp.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let tr = parse_block(p);
+        p = tr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let er = parse_else_branch(p);
+        p = er.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        return PStmt {
+            p: p, val: Stmt::If(IfStmt {
+                cond: cr.val, then: tr.val, els: er.val, span: kw.val.span
+            }),
+        };
+    }
+    if (p_at(p, Tok::While)) {
+        let kw = p_bump(p);
+        p = kw.p;
+        let lp = p_expect(p, Tok::LParen, "`(` after `while`");
+        p = lp.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let cr = parse_expr(p);
+        p = cr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let rp = p_expect(p, Tok::RParen, "`)` after condition");
+        p = rp.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let br = parse_block(p);
+        p = br.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        return PStmt {
+            p: p, val: Stmt::While(WhileStmt {
+                cond: cr.val, body: br.val, span: kw.val.span
+            }),
+        };
+    }
+    if (p_at(p, Tok::Match)) {
+        let kw = p_bump(p);
+        p = kw.p;
+        let lp = p_expect(p, Tok::LParen, "`(` after `match`");
+        p = lp.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let scr = parse_expr(p);
+        p = scr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let rp = p_expect(p, Tok::RParen, "`)` after match scrutinee");
+        p = rp.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let lb = p_expect(p, Tok::LBrace, "`{` after match scrutinee");
+        p = lb.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        var arms: Vec<MatchArm> = Vec::new();
+        var looping = true;
+        while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+            if (len(p.diags) >= 20) {
+                looping = false;
+            } else {
+                let start = p.pos;
+                let pr = parse_pattern(p);
+                p = pr.p;
+                if (p.failed) {
+                    p = p_push_diag(p, p.err);
+                    p = p_clear_fail(p);
+                    let sy = sync_stmt(p, start);
+                    p = sy.p;
+                    if (sy.stop) {
+                        looping = false;
+                    }
+                } else {
+                    let arm_span = pattern_span(pr.val);
+                    let fa = p_expect(p, Tok::FatArrow, "`=>` after pattern");
+                    p = fa.p;
+                    if (p.failed) {
+                        p = p_push_diag(p, p.err);
+                        p = p_clear_fail(p);
+                        let sy = sync_stmt(p, start);
+                        p = sy.p;
+                        if (sy.stop) {
+                            looping = false;
+                        }
+                    } else {
+                        let br = parse_block(p);
+                        p = br.p;
+                        if (p.failed) {
+                            p = p_push_diag(p, p.err);
+                            p = p_clear_fail(p);
+                            let sy = sync_stmt(p, start);
+                            p = sy.p;
+                            if (sy.stop) {
+                                looping = false;
+                            }
+                        } else {
+                            push(arms, MatchArm {
+                                pattern: pr.val, body: br.val, span: arm_span
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        let rb = p_expect(p, Tok::RBrace, "`}` after match arms");
+        p = rb.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        return PStmt {
+            p: p, val: Stmt::Match(MatchStmt {
+                scrutinee: scr.val, arms: arms, span: kw.val.span
+            }),
+        };
+    }
+    if (p_at(p, Tok::Return)) {
+        let kw = p_bump(p);
+        p = kw.p;
+        var value: Option<Expr> = Option::None;
+        if (!p_at(p, Tok::Semi)) {
+            let er2 = parse_expr(p);
+            p = er2.p;
+            if (p.failed) {
+                return PStmt {
+                    p: p, val: dummy_stmt()
+                };
+            }
+            value = Option::Some(er2.val);
+        }
+        let sr = p_expect(p, Tok::Semi, "`;` after `return`");
+        p = sr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        return PStmt {
+            p: p, val: Stmt::Return(ReturnStmt {
+                value: value, span: kw.val.span
+            })
+        };
+    }
+    let tr = parse_expr(p);
+    p = tr.p;
+    if (p.failed) {
+        return PStmt {
+            p: p, val: dummy_stmt()
+        };
+    }
+    if (p_at(p, Tok::Assign)) {
+        let eq = p_bump(p);
+        p = eq.p;
+        let vr = parse_expr(p);
+        p = vr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        let sr = p_expect(p, Tok::Semi, "`;` after assignment");
+        p = sr.p;
+        if (p.failed) {
+            return PStmt {
+                p: p, val: dummy_stmt()
+            };
+        }
+        return PStmt {
+            p: p, val: Stmt::Assign(AssignStmt {
+                target: tr.val, value: vr.val, span: eq.val.span
+            }),
+        };
+    }
+    let sr2 = p_expect(p, Tok::Semi, "`;` after expression");
+    p = sr2.p;
+    if (p.failed) {
+        return PStmt {
+            p: p, val: dummy_stmt()
+        };
+    }
+    return PStmt {
+        p: p, val: Stmt::Expr(tr.val)
+    };
+}
+fn parse_pattern(p_in: Parser) -> PPat {
+    var p = p_in;
+    let t = p_peek(p);
+    let sp = t.span;
+    match (t.tok) {
+        Tok::Int(v) => {
+            let r = p_bump(p);
+            p = r.p;
+            return PPat {
+                p: p, val: Pattern::Int(v, sp)
+            };
+        }
+        Tok::Float(v) => {
+            let r = p_bump(p);
+            p = r.p;
+            return PPat {
+                p: p, val: Pattern::Float(v, sp)
+            };
+        }
+        Tok::Str(s) => {
+            let r = p_bump(p);
+            p = r.p;
+            return PPat {
+                p: p, val: Pattern::Str(s, sp)
+            };
+        }
+        Tok::True => {
+            let r = p_bump(p);
+            p = r.p;
+            return PPat {
+                p: p, val: Pattern::Bool(true, sp)
+            };
+        }
+        Tok::False => {
+            let r = p_bump(p);
+            p = r.p;
+            return PPat {
+                p: p, val: Pattern::Bool(false, sp)
+            };
+        }
+        Tok::Ident(name) => {
+            let r = p_bump(p);
+            p = r.p;
+            if (name == "_") {
+                return PPat {
+                    p: p, val: Pattern::Wild(sp)
+                };
+            }
+            if (p_at(p, Tok::ColonColon)) {
+                var path: Vec<String> = Vec::new();
+                push(path, name);
+                var looping = true;
+                while (looping && p_at(p, Tok::ColonColon)) {
+                    let ccr = p_bump(p);
+                    p = ccr.p;
+                    let seg = p_expect_ident(p, "variant path segment");
+                    p = seg.p;
+                    if (p.failed) {
+                        return PPat {
+                            p: p, val: dummy_pattern()
+                        };
+                    }
+                    push(path, seg.val);
+                }
+                let variant = pop(path);
+                var variant_name = "";
+                match (variant) {
+                    Option::Some(v) => {
+                        variant_name = v;
+                    }
+                    Option::None => {
+                    }
+                }
+                var subs: Vec<Pattern> = Vec::new();
+                if (p_at(p, Tok::LParen)) {
+                    let lp = p_bump(p);
+                    p = lp.p;
+                    var s_looping = true;
+                    while (s_looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+                        let sr = parse_pattern(p);
+                        p = sr.p;
+                        if (p.failed) {
+                            return PPat {
+                                p: p, val: dummy_pattern()
+                            };
+                        }
+                        push(subs, sr.val);
+                        if (p_at(p, Tok::Comma)) {
+                            let cr = p_bump(p);
+                            p = cr.p;
+                        } else {
+                            s_looping = false;
+                        }
+                    }
+                    let rp = p_expect(p, Tok::RParen, "`)` after pattern fields");
+                    p = rp.p;
+                    if (p.failed) {
+                        return PPat {
+                            p: p, val: dummy_pattern()
+                        };
+                    }
+                }
+                return PPat {
+                    p: p, val: Pattern::Enum(EnumPattern {
+                        enum_path: path, variant: variant_name, subs: subs, span: sp
+                    }),
+                };
+            }
+            return PPat {
+                p: p, val: Pattern::Binding(name, sp)
+            };
+        }
+        _ => {
+            let d = p_err_now(p, "expected pattern, found " + p_cur_desc(p));
+            return PPat {
+                p: p_set_fail(p, d), val: dummy_pattern()
+            };
+        }
+    }
+}
+fn parse_expr(p: Parser) -> PExpr {
+    return parse_bin_expr(p, 1);
+}
+fn bin_op_of(t: Tok) -> BinInfo {
+    match (t) {
+        Tok::OrOr => {
+            return BinInfo {
+                found: true, op: BinOp::Or, prec: 1
+            };
+        }
+        Tok::AndAnd => {
+            return BinInfo {
+                found: true, op: BinOp::And, prec: 2
+            };
+        }
+        Tok::Eq => {
+            return BinInfo {
+                found: true, op: BinOp::Eq, prec: 3
+            };
+        }
+        Tok::Ne => {
+            return BinInfo {
+                found: true, op: BinOp::Ne, prec: 3
+            };
+        }
+        Tok::Lt => {
+            return BinInfo {
+                found: true, op: BinOp::Lt, prec: 4
+            };
+        }
+        Tok::Le => {
+            return BinInfo {
+                found: true, op: BinOp::Le, prec: 4
+            };
+        }
+        Tok::Gt => {
+            return BinInfo {
+                found: true, op: BinOp::Gt, prec: 4
+            };
+        }
+        Tok::Ge => {
+            return BinInfo {
+                found: true, op: BinOp::Ge, prec: 4
+            };
+        }
+        Tok::Plus => {
+            return BinInfo {
+                found: true, op: BinOp::Add, prec: 5
+            };
+        }
+        Tok::Minus => {
+            return BinInfo {
+                found: true, op: BinOp::Sub, prec: 5
+            };
+        }
+        Tok::Star => {
+            return BinInfo {
+                found: true, op: BinOp::Mul, prec: 6
+            };
+        }
+        Tok::Slash => {
+            return BinInfo {
+                found: true, op: BinOp::Div, prec: 6
+            };
+        }
+        Tok::Percent => {
+            return BinInfo {
+                found: true, op: BinOp::Rem, prec: 6
+            };
+        }
+        _ => {
+            return BinInfo {
+                found: false, op: BinOp::Add, prec: 0
+            };
+        }
+    }
+}
+fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
+    var p = p_in;
+    let lr = parse_unary(p);
+    p = lr.p;
+    if (p.failed) {
+        return PExpr {
+            p: p, val: dummy_expr()
+        };
+    }
+    var lhs = lr.val;
+    var looping = true;
+    while (looping) {
+        let bi = bin_op_of(p.toks[p.pos].tok);
+        if (!bi.found || bi.prec<min_prec) {
+            looping = false;
+        } else {
+            let tr = p_bump(p);
+            p = tr.p;
+            let rr = parse_bin_expr(p, bi.prec + 1);
+            p = rr.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            lhs = expr_new(ExprKind::Binary(bi.op, lhs, rr.val), tr.val.span);
+        }
+    }
+    return PExpr {
+        p: p, val: lhs
+    };
+}
+fn parse_unary(p_in: Parser) -> PExpr {
+    var p = p_in;
+    if (p_at(p, Tok::Minus)) {
+        let tr = p_bump(p);
+        p = tr.p;
+        let ir = parse_unary(p);
+        p = ir.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        let sp = span_new(tr.val.span.start, ir.val.span.end);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Unary(UnOp::Neg, ir.val), sp)
+        };
+    }
+    if (p_at(p, Tok::Bang)) {
+        let tr = p_bump(p);
+        p = tr.p;
+        let ir = parse_unary(p);
+        p = ir.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        let sp = span_new(tr.val.span.start, ir.val.span.end);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Unary(UnOp::Not, ir.val), sp)
+        };
+    }
+    return parse_postfix(p);
+}
+fn parse_postfix(p_in: Parser) -> PExpr {
+    var p = p_in;
+    let pr = parse_primary(p);
+    p = pr.p;
+    if (p.failed) {
+        return PExpr {
+            p: p, val: dummy_expr()
+        };
+    }
+    var e = pr.val;
+    var looping = true;
+    while (looping) {
+        if (p_at(p, Tok::Question)) {
+            let tr = p_bump(p);
+            p = tr.p;
+            let sp = span_new(e.span.start, tr.val.span.end);
+            e = expr_new(ExprKind::Try(e), sp);
+        } else if (p_at(p, Tok::Dot)) {
+            let dot = p_bump(p);
+            p = dot.p;
+            let fr = p_expect_ident(p, "field name");
+            p = fr.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let sp = span_new(e.span.start, fr.span.end);
+            e = expr_new(ExprKind::Field(FieldExpr {
+                base: e, field: fr.val
+            }), sp);
+        } else if (p_at(p, Tok::LBracket)) {
+            let lb = p_bump(p);
+            p = lb.p;
+            let ir = parse_expr(p);
+            p = ir.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let cr = p_expect(p, Tok::RBracket, "`]` after index");
+            p = cr.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let sp = span_new(e.span.start, cr.val.span.end);
+            e = expr_new(ExprKind::Index(IndexExpr {
+                base: e, index: ir.val
+            }), sp);
+        } else {
+            looping = false;
+        }
+    }
+    return PExpr {
+        p: p, val: e
+    };
+}
+fn parse_primary(p_in: Parser) -> PExpr {
+    var p = p_in;
+    let t = p_peek(p);
+    let span = t.span;
+    match (t.tok) {
+        Tok::Int(v) => {
+            let r = p_bump(p);
+            p = r.p;
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Int(v), span)
+            };
+        }
+        Tok::Float(v) => {
+            let r = p_bump(p);
+            p = r.p;
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Float(v), span)
+            };
+        }
+        Tok::True => {
+            let r = p_bump(p);
+            p = r.p;
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Bool(true), span)
+            };
+        }
+        Tok::False => {
+            let r = p_bump(p);
+            p = r.p;
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Bool(false), span)
+            };
+        }
+        Tok::Str(s) => {
+            let r = p_bump(p);
+            p = r.p;
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Str(s), span)
+            };
+        }
+        Tok::Fn => {
+            let kw = p_bump(p);
+            p = kw.p;
+            let pr = parse_params(p);
+            p = pr.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            var ret = Ty::Unit;
+            if (p_at(p, Tok::Arrow)) {
+                let ar = p_bump(p);
+                p = ar.p;
+                let rt = parse_type(p);
+                p = rt.p;
+                if (p.failed) {
+                    return PExpr {
+                        p: p, val: dummy_expr()
+                    };
+                }
+                ret = rt.val;
+            }
+            let br = parse_block(p);
+            p = br.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            var caps: Vec<Capture> = Vec::new();
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Closure(ClosureExpr {
+                    params: pr.val, ret: ret, body: br.val, captures: caps
+                }), span),
+            };
+        }
+        Tok::Ident(_) => {
+            let par = parse_path(p, "identifier");
+            p = par.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let path = par.val;
+            let pspan = par.span;
+            if (len(path) == 1 && p_at(p, Tok::LBrace)) {
+                let lb = p_bump(p);
+                p = lb.p;
+                var fields: Vec<FieldInit> = Vec::new();
+                var looping = true;
+                while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+                    let fr = p_expect_ident(p, "field name");
+                    p = fr.p;
+                    if (p.failed) {
+                        return PExpr {
+                            p: p, val: dummy_expr()
+                        };
+                    }
+                    let cr = p_expect(p, Tok::Colon, "`:` after field name");
+                    p = cr.p;
+                    if (p.failed) {
+                        return PExpr {
+                            p: p, val: dummy_expr()
+                        };
+                    }
+                    let vr = parse_expr(p);
+                    p = vr.p;
+                    if (p.failed) {
+                        return PExpr {
+                            p: p, val: dummy_expr()
+                        };
+                    }
+                    push(fields, FieldInit {
+                        name: fr.val, value: vr.val, span: fr.span
+                    });
+                    if (p_at(p, Tok::Comma)) {
+                        let cr2 = p_bump(p);
+                        p = cr2.p;
+                    } else {
+                        looping = false;
+                    }
+                }
+                let close = p_expect(p, Tok::RBrace, "`}` after struct literal");
+                p = close.p;
+                if (p.failed) {
+                    return PExpr {
+                        p: p, val: dummy_expr()
+                    };
+                }
+                let end = span_new(pspan.start, close.val.span.end);
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::StructLit(StructLit {
+                        name: path[0], fields: fields
+                    }), end),
+                };
+            }
+            if (p_at(p, Tok::LParen)) {
+                let lp = p_bump(p);
+                p = lp.p;
+                var args: Vec<Expr> = Vec::new();
+                var a_looping = true;
+                while (a_looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+                    let ar = parse_expr(p);
+                    p = ar.p;
+                    if (p.failed) {
+                        return PExpr {
+                            p: p, val: dummy_expr()
+                        };
+                    }
+                    push(args, ar.val);
+                    if (p_at(p, Tok::Comma)) {
+                        let cr = p_bump(p);
+                        p = cr.p;
+                    } else {
+                        a_looping = false;
+                    }
+                }
+                let close = p_expect(p, Tok::RParen, "`)` after arguments");
+                p = close.p;
+                if (p.failed) {
+                    return PExpr {
+                        p: p, val: dummy_expr()
+                    };
+                }
+                let call_span = span_new(pspan.start, close.val.span.end);
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::Call(CallExpr {
+                        path: path, args: args
+                    }), call_span),
+                };
+            }
+            if (len(path) == 1) {
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::Var(path[0]), pspan)
+                };
+            }
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Path(path), pspan)
+            };
+        }
+        Tok::LParen => {
+            let lp = p_bump(p);
+            p = lp.p;
+            let inner = parse_expr(p);
+            p = inner.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            let rp = p_expect(p, Tok::RParen, "`)`");
+            p = rp.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            return PExpr {
+                p: p, val: inner.val
+            };
+        }
+        Tok::LBracket => {
+            let lb = p_bump(p);
+            p = lb.p;
+            if (p_at(p, Tok::RBracket)) {
+                let close = p_bump(p);
+                p = close.p;
+                var empty: Vec<Expr> = Vec::new();
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, close.val.span.end)),
+                };
+            }
+            let first = parse_expr(p);
+            p = first.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            if (p_at(p, Tok::Semi)) {
+                let sr = p_bump(p);
+                p = sr.p;
+                let nr = p_bump(p);
+                p = nr.p;
+                var count = 0;
+                var got_int = false;
+                match (nr.val.tok) {
+                    Tok::Int(v) => {
+                        count = v;
+                        got_int = true;
+                    }
+                    _ => {
+                    }
+                }
+                if (!got_int) {
+                    let d = diag_new("E0010", "array repeat count must be an integer literal", nr.val.span);
+                    return PExpr {
+                        p: p_set_fail(p, d), val: dummy_expr()
+                    };
+                }
+                if (count<0) {
+                    let d = diag_new("E0010", "array repeat count must be non-negative", nr.val.span);
+                    return PExpr {
+                        p: p_set_fail(p, d), val: dummy_expr()
+                    };
+                }
+                let close = p_expect(p, Tok::RBracket, "`]` after array repeat");
+                p = close.p;
+                if (p.failed) {
+                    return PExpr {
+                        p: p, val: dummy_expr()
+                    };
+                }
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::ArrayRepeat(first.val, count), span_new(span.start, close.val.span.end)),
+                };
+            }
+            var elems: Vec<Expr> = Vec::new();
+            push(elems, first.val);
+            var looping2 = true;
+            while (looping2 && p_at(p, Tok::Comma)) {
+                let cr = p_bump(p);
+                p = cr.p;
+                if (p_at(p, Tok::RBracket)) {
+                    looping2 = false;
+                } else {
+                    let er = parse_expr(p);
+                    p = er.p;
+                    if (p.failed) {
+                        return PExpr {
+                            p: p, val: dummy_expr()
+                        };
+                    }
+                    push(elems, er.val);
+                }
+            }
+            let close = p_expect(p, Tok::RBracket, "`]` after array literal");
+            p = close.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            return PExpr {
+                p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, close.val.span.end)),
+            };
+        }
+        _ => {
+            let d = p_err_now(p, "expected expression, found " + p_cur_desc(p));
+            return PExpr {
+                p: p_set_fail(p, d), val: dummy_expr()
+            };
+        }
+    }
+}
+fn parse(toks: Vec<Token>) -> ParseResult {
+    var p = parser_new(toks);
+    var tops: Vec<TopItem> = Vec::new();
+    var looping = true;
+    while (looping && !p_at(p, Tok::Eof) && len(p.diags)<20) {
+        if (p_at(p, Tok::Semi) || p_at(p, Tok::Pub)) {
+            let r = p_bump(p);
+            p = r.p;
+        } else {
+            let start = p.pos;
+            var top_val = TopItem::Item(dummy_item());
+            var success = false;
+            if (p_at(p, Tok::Fn)) {
+                let r = parse_fn_decl(p);
+                p = r.p;
+                if (!p.failed) {
+                    top_val = TopItem::Item(Item::Func(r.val));
+                    success = true;
+                }
+            } else if (p_at(p, Tok::Struct)) {
+                let r = parse_struct_decl(p);
+                p = r.p;
+                if (!p.failed) {
+                    top_val = TopItem::Item(Item::Struct(r.val));
+                    success = true;
+                }
+            } else if (p_at(p, Tok::Enum)) {
+                let r = parse_enum_decl(p);
+                p = r.p;
+                if (!p.failed) {
+                    top_val = TopItem::Item(Item::Enum(r.val));
+                    success = true;
+                }
+            } else if (p_at(p, Tok::Trait)) {
+                let r = parse_trait_decl(p);
+                p = r.p;
+                if (!p.failed) {
+                    top_val = TopItem::Item(Item::Trait(r.val));
+                    success = true;
+                }
+            } else if (p_at(p, Tok::Impl)) {
+                let r = parse_impl_decl(p);
+                p = r.p;
+                if (!p.failed) {
+                    top_val = TopItem::Item(Item::Impl(r.val));
+                    success = true;
+                }
+            } else if (p_at(p, Tok::Use)) {
+                let r = parse_use(p);
+                p = r.p;
+                if (!p.failed) {
+                    top_val = TopItem::Use(r.val);
+                    success = true;
+                }
+            } else {
+                let msg = "expected top-level `fn`, `struct`, `enum`, `trait`, `impl`, or `use`, found " + p_cur_desc(p);
+                let d = p_err_now(p, msg);
+                p = p_set_fail(p, d);
+            }
+            if (p.failed) {
+                p = p_push_diag(p, p.err);
+                p = p_clear_fail(p);
+                p = sync_top(p);
+                if (p.pos == start) {
+                    let rb = p_bump(p);
+                    p = rb.p;
+                }
+            } else if (success) {
+                push(tops, top_val);
+            }
+        }
+    }
+    var items: Vec<Item> = Vec::new();
+    var uses: Vec<UseDecl> = Vec::new();
+    var ti = 0;
+    while (ti<len(tops)) {
+        match (tops[ti]) {
+            TopItem::Item(it) => {
+                push(items, it);
+            }
+            TopItem::Use(u) => {
+                push(uses, u);
+            }
+        }
+        ti = ti + 1;
+    }
+    return ParseResult {
+        program: Program {
+            items: items, uses: uses
+        }, diags: p.diags
+    };
+}

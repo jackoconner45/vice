@@ -1,0 +1,609 @@
+// Byte-oriented lexer for the Vice stage1 compiler.
+use diag::{Span, span_new, Diag, diag_new};
+enum Tok {
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Ident(String),
+    Fn,
+    Let,
+    Var,
+    If,
+    Else,
+    While,
+    Return,
+    True,
+    False,
+    Struct,
+    Enum,
+    Match,
+    Use,
+    Trait,
+    Impl,
+    For,
+    Pub,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Comma,
+    Colon,
+    ColonColon,
+    Semi,
+    Arrow,
+    FatArrow,
+    Dot,
+    Question,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Assign,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    AndAnd,
+    OrOr,
+    Bang,
+    Eof,
+}
+struct Token {
+    tok: Tok,
+    span: Span,
+}
+struct LexResult {
+    tokens: Vec<Token>,
+    diags: Vec<Diag>,
+}
+fn tok_describe(t: Tok) -> String {
+    match (t) {
+        Tok::Int(_) => {
+            return "integer";
+        }
+        Tok::Float(_) => {
+            return "float";
+        }
+        Tok::Str(_) => {
+            return "string";
+        }
+        Tok::Ident(name) => {
+            return "identifier `" + name + "`";
+        }
+        Tok::Fn => {
+            return "`fn`";
+        }
+        Tok::Let => {
+            return "`let`";
+        }
+        Tok::Var => {
+            return "`var`";
+        }
+        Tok::If => {
+            return "`if`";
+        }
+        Tok::Else => {
+            return "`else`";
+        }
+        Tok::While => {
+            return "`while`";
+        }
+        Tok::Return => {
+            return "`return`";
+        }
+        Tok::True => {
+            return "`true`";
+        }
+        Tok::False => {
+            return "`false`";
+        }
+        Tok::Struct => {
+            return "`struct`";
+        }
+        Tok::Enum => {
+            return "`enum`";
+        }
+        Tok::Match => {
+            return "`match`";
+        }
+        Tok::Use => {
+            return "`use`";
+        }
+        Tok::Trait => {
+            return "`trait`";
+        }
+        Tok::Impl => {
+            return "`impl`";
+        }
+        Tok::For => {
+            return "`for`";
+        }
+        Tok::Pub => {
+            return "`pub`";
+        }
+        Tok::LParen => {
+            return "`(`";
+        }
+        Tok::RParen => {
+            return "`)`";
+        }
+        Tok::LBrace => {
+            return "`{`";
+        }
+        Tok::RBrace => {
+            return "`}`";
+        }
+        Tok::LBracket => {
+            return "`[`";
+        }
+        Tok::RBracket => {
+            return "`]`";
+        }
+        Tok::Comma => {
+            return "`,`";
+        }
+        Tok::Colon => {
+            return "`:`";
+        }
+        Tok::ColonColon => {
+            return "`::`";
+        }
+        Tok::Semi => {
+            return "`;`";
+        }
+        Tok::Arrow => {
+            return "`->`";
+        }
+        Tok::FatArrow => {
+            return "`=>`";
+        }
+        Tok::Dot => {
+            return "`.`";
+        }
+        Tok::Question => {
+            return "`?`";
+        }
+        Tok::Plus => {
+            return "`+`";
+        }
+        Tok::Minus => {
+            return "`-`";
+        }
+        Tok::Star => {
+            return "`*`";
+        }
+        Tok::Slash => {
+            return "`/`";
+        }
+        Tok::Percent => {
+            return "`%`";
+        }
+        Tok::Assign => {
+            return "`=`";
+        }
+        Tok::Eq => {
+            return "`==`";
+        }
+        Tok::Ne => {
+            return "`!=`";
+        }
+        Tok::Lt => {
+            return "`<`";
+        }
+        Tok::Le => {
+            return "`<=`";
+        }
+        Tok::Gt => {
+            return "`>`";
+        }
+        Tok::Ge => {
+            return "`>=`";
+        }
+        Tok::AndAnd => {
+            return "`&&`";
+        }
+        Tok::OrOr => {
+            return "`||`";
+        }
+        Tok::Bang => {
+            return "`!`";
+        }
+        Tok::Eof => {
+            return "end of file";
+        }
+    }
+}
+fn is_ident_start(b: i64) -> bool {
+    return(b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95;
+}
+fn is_ident_cont(b: i64) -> bool {
+    return is_ident_start(b) ||(b >= 48 && b <= 57);
+}
+fn is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+fn utf8_len(b: i64) -> i64 {
+    if (b >= 240) {
+        return 4;
+    }
+    if (b >= 224) {
+        return 3;
+    }
+    if (b >= 192) {
+        return 2;
+    }
+    return 1;
+}
+fn keyword_tok(s: String) -> Tok {
+    if (s == "fn") {
+        return Tok::Fn;
+    }
+    if (s == "let") {
+        return Tok::Let;
+    }
+    if (s == "var") {
+        return Tok::Var;
+    }
+    if (s == "if") {
+        return Tok::If;
+    }
+    if (s == "else") {
+        return Tok::Else;
+    }
+    if (s == "while") {
+        return Tok::While;
+    }
+    if (s == "return") {
+        return Tok::Return;
+    }
+    if (s == "true") {
+        return Tok::True;
+    }
+    if (s == "false") {
+        return Tok::False;
+    }
+    if (s == "struct") {
+        return Tok::Struct;
+    }
+    if (s == "enum") {
+        return Tok::Enum;
+    }
+    if (s == "match") {
+        return Tok::Match;
+    }
+    if (s == "use") {
+        return Tok::Use;
+    }
+    if (s == "trait") {
+        return Tok::Trait;
+    }
+    if (s == "impl") {
+        return Tok::Impl;
+    }
+    if (s == "for") {
+        return Tok::For;
+    }
+    if (s == "pub") {
+        return Tok::Pub;
+    }
+    return Tok::Ident(s);
+}
+fn lex(src: String) -> LexResult {
+    let n = len(src);
+    var i = 0;
+    var out: Vec<Token> = Vec::new();
+    var diags: Vec<Diag> = Vec::new();
+    var stop = false;
+    while (i<n && len(diags)<20 && !stop) {
+        let b = byte_at(src, i);
+        if (b == 32 || b == 9 || b == 13 || b == 10) {
+            i = i + 1;
+        } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 47) {
+            while (i<n && byte_at(src, i) != 10) {
+                i = i + 1;
+            }
+        } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 42) {
+            let start = i;
+            i = i + 2;
+            var closed = false;
+            while (i + 1<n && !closed) {
+                if (byte_at(src, i) == 42 && byte_at(src, i + 1) == 47) {
+                    i = i + 2;
+                    closed = true;
+                } else {
+                    i = i + 1;
+                }
+            }
+            if (!closed) {
+                push(diags, diag_new("E0002", "unterminated block comment", span_new(start, len(src))));
+                stop = true;
+            }
+        } else if (is_ident_start(b)) {
+            let start = i;
+            while (i<n && is_ident_cont(byte_at(src, i))) {
+                i = i + 1;
+            }
+            let text = slice(src, start, i);
+            push(out, Token {
+                tok: keyword_tok(text), span: span_new(start, i)
+            });
+        } else if (is_digit(b)) {
+            let start = i;
+            while (i<n && is_digit(byte_at(src, i))) {
+                i = i + 1;
+            }
+            var is_float = false;
+            if (i + 1<n && byte_at(src, i) == 46 && is_digit(byte_at(src, i + 1))) {
+                is_float = true;
+                i = i + 1;
+                while (i<n && is_digit(byte_at(src, i))) {
+                    i = i + 1;
+                }
+            }
+            let text = slice(src, start, i);
+            let span = span_new(start, i);
+            if (is_float) {
+                match (to_f64(text)) {
+                    Option::Some(v) => {
+                        push(out, Token {
+                            tok: Tok::Float(v), span: span
+                        });
+                    }
+                    Option::None => {
+                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span));
+                    }
+                }
+            } else {
+                match (to_i64(text)) {
+                    Option::Some(v) => {
+                        push(out, Token {
+                            tok: Tok::Int(v), span: span
+                        });
+                    }
+                    Option::None => {
+                        push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span));
+                    }
+                }
+            }
+        } else if (b == 34) {
+            let start = i;
+            i = i + 1;
+            var parts: Vec<String> = Vec::new();
+            var chunk_start = i;
+            var closed = false;
+            var errored = false;
+            var scanning = true;
+            while (i<n && scanning) {
+                let c = byte_at(src, i);
+                if (c == 34) {
+                    if (i> chunk_start) {
+                        push(parts, slice(src, chunk_start, i));
+                    }
+                    i = i + 1;
+                    closed = true;
+                    scanning = false;
+                } else if (c == 10) {
+                    push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", span_new(start, i)));
+                    errored = true;
+                    scanning = false;
+                } else if (c == 92) {
+                    if (i + 1 >= n) {
+                        scanning = false;
+                    } else {
+                        let esc = byte_at(src, i + 1);
+                        if (esc == 110) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\n");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 116) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\t");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 114) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\r");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 92) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\\");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 34) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\"");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 48) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, from_byte(0));
+                            i = i + 2;
+                            chunk_start = i;
+                        } else {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            let ch = slice(src, i + 1, i + 1 + utf8_len(byte_at(src, i + 1)));
+                            push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", span_new(i, i + 2)));
+                            i = i + 2;
+                            chunk_start = i;
+                        }
+                    }
+                } else {
+                    i = i + utf8_len(c);
+                }
+            }
+            if (!errored) {
+                if (!closed) {
+                    push(diags, diag_new("E0004", "unterminated string literal", span_new(start, n)));
+                } else {
+                    push(out, Token {
+                        tok: Tok::Str(join(parts, "")), span: span_new(start, i)
+                    });
+                }
+            }
+        } else {
+            let start = i;
+            var matched = false;
+            var tok = Tok::Eof;
+            if (i + 1<n) {
+                let b2 = byte_at(src, i + 1);
+                if (b == 45 && b2 == 62) {
+                    tok = Tok::Arrow;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 61 && b2 == 61) {
+                    tok = Tok::Eq;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 33 && b2 == 61) {
+                    tok = Tok::Ne;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 60 && b2 == 61) {
+                    tok = Tok::Le;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 62 && b2 == 61) {
+                    tok = Tok::Ge;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 38 && b2 == 38) {
+                    tok = Tok::AndAnd;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 124 && b2 == 124) {
+                    tok = Tok::OrOr;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 58 && b2 == 58) {
+                    tok = Tok::ColonColon;
+                    i = i + 2;
+                    matched = true;
+                } else if (b == 61 && b2 == 62) {
+                    tok = Tok::FatArrow;
+                    i = i + 2;
+                    matched = true;
+                }
+            }
+            if (!matched) {
+                if (b == 40) {
+                    tok = Tok::LParen;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 41) {
+                    tok = Tok::RParen;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 123) {
+                    tok = Tok::LBrace;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 125) {
+                    tok = Tok::RBrace;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 91) {
+                    tok = Tok::LBracket;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 93) {
+                    tok = Tok::RBracket;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 44) {
+                    tok = Tok::Comma;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 58) {
+                    tok = Tok::Colon;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 59) {
+                    tok = Tok::Semi;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 46) {
+                    tok = Tok::Dot;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 63) {
+                    tok = Tok::Question;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 43) {
+                    tok = Tok::Plus;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 45) {
+                    tok = Tok::Minus;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 42) {
+                    tok = Tok::Star;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 47) {
+                    tok = Tok::Slash;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 37) {
+                    tok = Tok::Percent;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 61) {
+                    tok = Tok::Assign;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 60) {
+                    tok = Tok::Lt;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 62) {
+                    tok = Tok::Gt;
+                    i = i + 1;
+                    matched = true;
+                } else if (b == 33) {
+                    tok = Tok::Bang;
+                    i = i + 1;
+                    matched = true;
+                }
+            }
+            if (matched) {
+                push(out, Token {
+                    tok: tok, span: span_new(start, i)
+                });
+            } else {
+                let clen = utf8_len(b);
+                let ch = slice(src, i, i + clen);
+                push(diags, diag_new("E0001", "unexpected character `" + ch + "`", span_new(i, i + clen)));
+                i = i + clen;
+            }
+        }
+    }
+    push(out, Token {
+        tok: Tok::Eof, span: span_new(len(src), len(src))
+    });
+    return LexResult {
+        tokens: out, diags: diags
+    };
+}
