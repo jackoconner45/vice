@@ -1,10 +1,14 @@
-// Vice stage1 compiler CLI (frontend milestone: check + fmt).
-use diag::{Diag, diag_to_json, diag_to_human};
-use loader::{load_project, LoadResult, source_resolve};
+// Vice stage1 compiler CLI.
+use diag::{Diag, diag_new, diag_to_json, diag_to_human};
+use loader::{load_project, LoadResult, SourceMap, source_resolve, source_combined};
 use checker::{check_full, CheckOutput};
+use ir::{lower, lower_tests, TestEntry, IrProgram};
+use backend::{backend_build};
 use format::{format_source};
 use manifest::{Manifest, manifest_details};
-use util::{split_lines, sort_strings, path_join};
+use ast::{Ty, Item, Func};
+use util::{split_lines, sort_strings, path_join, path_stem, str_trim, str_last_index_of, str_starts_with};
+
 fn usage() {
     eprint("usage: vice [--json] run [<file.vc>] [args...]");
     eprint("       vice [--json] check [<file.vc>]");
@@ -14,9 +18,10 @@ fn usage() {
     eprint("       vice --version");
     eprint("with no <file.vc>, commands use the vice.toml entry; fmt formats the project src/*.vc");
 }
+
 fn print_diags(diags: Vec<Diag>, json: bool) {
     var i = 0;
-    while (i<len(diags)) {
+    while (i < len(diags)) {
         if (json) {
             eprint(diag_to_json(diags[i]));
         } else {
@@ -25,17 +30,22 @@ fn print_diags(diags: Vec<Diag>, json: bool) {
         i = i + 1;
     }
 }
+
+fn print_resolved(sm: SourceMap, diags: Vec<Diag>, json: bool) {
+    let resolved = source_resolve(sm, diags);
+    print_diags(resolved, json);
+}
+
 fn get_manifest() -> Option<Manifest> {
     match (manifest_details(".")) {
-        Result::Ok(m) => {
-            return Option::Some(m);
-        }
+        Result::Ok(m) => { return Option::Some(m); }
         Result::Err(e) => {
             eprint("error: " + e);
             return Option::None;
         }
     }
 }
+
 fn listing_files(src_dir: String) -> Vec<String> {
     var args: Vec<String> = Vec::new();
     push(args, src_dir);
@@ -50,47 +60,192 @@ fn listing_files(src_dir: String) -> Vec<String> {
         Result::Ok(r) => {
             let lines = split_lines(r.stdout);
             var i = 0;
-            while (i<len(lines)) {
-                if (len(lines[i])> 0) {
+            while (i < len(lines)) {
+                if (len(lines[i]) > 0) {
                     push(files, lines[i]);
                 }
                 i = i + 1;
             }
         }
-        Result::Err(_) => {
-        }
+        Result::Err(_) => {}
     }
     return files;
 }
+
+fn mktemp_path() -> String {
+    var args: Vec<String> = Vec::new();
+    push(args, "/tmp/vice-stage1-XXXXXX");
+    match (run_process("mktemp", args)) {
+        Result::Ok(r) => {
+            if (r.code != 0) { return ""; }
+            return str_trim(r.stdout);
+        }
+        Result::Err(_) => { return ""; }
+    }
+}
+
+fn emit_captured(s: String, to_stderr: bool) {
+    if (len(s) == 0) {
+        return;
+    }
+    let l = len(s);
+    // shortcut: raw streams ending without a newline get one appended by print/eprint.
+    var out = s;
+    if (byte_at(s, l - 1) == 10) {
+        out = slice(s, 0, l - 1);
+    }
+    if (to_stderr) {
+        eprint(out);
+    } else {
+        print(out);
+    }
+}
+
+fn rsplit_dollar(s: String) -> String {
+    let idx = str_last_index_of(s, "$");
+    if (idx < 0) {
+        return s;
+    }
+    return slice(s, idx + 1, len(s));
+}
+
+fn replace_dollar(s: String) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i < len(s)) {
+        if (byte_at(s, i) == 36) {
+            push(parts, "::");
+        } else {
+            push(parts, slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return join(parts, "");
+}
+
+fn build_executable(path: String, src: String, out: String, json: bool) -> i64 {
+    let lr = load_project(path, src);
+    if (!lr.ok) {
+        print_diags(lr.diags, json);
+        return 1;
+    }
+    let cr = check_full(lr.project.program.items, true);
+    print_resolved(lr.project.sources, cr.diags, json);
+    if (!cr.ok) {
+        return 1;
+    }
+    let irp = lower(cr.items);
+    let csrc = source_combined(lr.project.sources);
+    let br = backend_build(irp, csrc, out);
+    if (!br.ok) {
+        eprint("error: " + br.err);
+        return 2;
+    }
+    return 0;
+}
+
+fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
+    let lr = load_project(path, src);
+    if (!lr.ok) {
+        print_diags(lr.diags, json);
+        return 1;
+    }
+    let cr = check_full(lr.project.program.items, false);
+    print_resolved(lr.project.sources, cr.diags, json);
+    if (!cr.ok) {
+        return 1;
+    }
+    var tests: Vec<TestEntry> = Vec::new();
+    var tdiags: Vec<Diag> = Vec::new();
+    var i = 0;
+    while (i < len(cr.items)) {
+        let it = cr.items[i];
+        match (it) {
+            Item::Func(f) => {
+                let local = rsplit_dollar(f.name);
+                if (str_starts_with(local, "test_")) {
+                    if (len(f.params) > 0 || f.ret != Ty::Unit) {
+                        push(tdiags, diag_new("E0106", "test function `" + local + "` must take no parameters and return `()`", f.span));
+                    } else {
+                        push(tests, TestEntry { callee: f.name, display: replace_dollar(f.name) });
+                    }
+                }
+            }
+            _ => {}
+        }
+        i = i + 1;
+    }
+    if (len(tdiags) > 0) {
+        print_resolved(lr.project.sources, tdiags, json);
+        return 1;
+    }
+    let irp = lower_tests(cr.items, tests);
+    let csrc = source_combined(lr.project.sources);
+    let br = backend_build(irp, csrc, out);
+    if (!br.ok) {
+        eprint("error: " + br.err);
+        return 2;
+    }
+    return 0;
+}
+
+fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> i64 {
+    var eargs: Vec<String> = Vec::new();
+    if (json) {
+        push(eargs, "VICE_JSON=1");
+    } else {
+        push(eargs, "-u");
+        push(eargs, "VICE_JSON");
+    }
+    push(eargs, exe);
+    var i = 0;
+    while (i < len(prog_args)) {
+        push(eargs, prog_args[i]);
+        i = i + 1;
+    }
+    match (run_process("env", eargs)) {
+        Result::Ok(r) => {
+            emit_captured(r.stdout, false);
+            emit_captured(r.stderr, true);
+            return r.code;
+        }
+        Result::Err(e) => {
+            eprint("error: run compiled program: " + e);
+            return 2;
+        }
+    }
+}
+
 fn main() {
     let av = args();
     var argv: Vec<String> = Vec::new();
     var ai = 1;
-    while (ai<len(av)) {
+    while (ai < len(av)) {
         push(argv, av[ai]);
         ai = ai + 1;
     }
-    if (len(argv) == 1 && argv[0] == "--version") {
-        print("vice 0.6.0");
-        return;
-    }
     var json = false;
     var pos = 0;
-    while (pos<len(argv) && argv[pos] == "--json") {
+    while (pos < len(argv) && argv[pos] == "--json") {
         json = true;
         pos = pos + 1;
     }
     var rest: Vec<String> = Vec::new();
     var ri = pos;
-    while (ri<len(argv)) {
+    while (ri < len(argv)) {
         push(rest, argv[ri]);
         ri = ri + 1;
+    }
+    if (len(rest) == 1 && rest[0] == "--version") {
+        print("vice 0.6.0");
+        return;
     }
     if (len(rest) == 0) {
         usage();
         exit(2);
     }
     let cmd = rest[0];
+
     if (cmd == "fmt") {
         var check = false;
         var path = "";
@@ -143,7 +298,7 @@ fn main() {
         }
         var changed = false;
         var fi = 0;
-        while (fi<len(files)) {
+        while (fi < len(files)) {
             let f = files[fi];
             match (read_file(f)) {
                 Result::Ok(src) => {
@@ -152,8 +307,7 @@ fn main() {
                         changed = true;
                         if (!check) {
                             match (write_file(f, formatted)) {
-                                Result::Ok(_) => {
-                                }
+                                Result::Ok(_) => {}
                                 Result::Err(e) => {
                                     eprint("error: cannot write `" + f + "`: " + e);
                                     exit(2);
@@ -175,15 +329,14 @@ fn main() {
         }
         return;
     }
+
     if (cmd == "check") {
         var path = "";
         if (len(rest) == 2) {
             path = rest[1];
         } else if (len(rest) == 1) {
             match (get_manifest()) {
-                Option::Some(m) => {
-                    path = m.entry;
-                }
+                Option::Some(m) => { path = m.entry; }
                 Option::None => {
                     usage();
                     exit(2);
@@ -201,8 +354,7 @@ fn main() {
                     exit(1);
                 }
                 let cr = check_full(lr.project.program.items, true);
-                let resolved = source_resolve(lr.project.sources, cr.diags);
-                print_diags(resolved, json);
+                print_resolved(lr.project.sources, cr.diags, json);
                 if (!cr.ok) {
                     exit(1);
                 }
@@ -214,6 +366,169 @@ fn main() {
             }
         }
     }
+
+    if (cmd == "build") {
+        var path = "";
+        var output_opt: Option<String> = Option::None;
+        var build_name: Option<String> = Option::None;
+        var valid = true;
+        if (len(rest) == 1) {
+            match (get_manifest()) {
+                Option::Some(m) => {
+                    path = m.entry;
+                    build_name = Option::Some(m.name);
+                }
+                Option::None => { valid = false; }
+            }
+        } else if (len(rest) == 2) {
+            path = rest[1];
+        } else if (len(rest) == 3 && rest[1] == "-o") {
+            match (get_manifest()) {
+                Option::Some(m) => {
+                    path = m.entry;
+                    output_opt = Option::Some(rest[2]);
+                    build_name = Option::Some(m.name);
+                }
+                Option::None => { valid = false; }
+            }
+        } else if (len(rest) == 4 && rest[2] == "-o") {
+            path = rest[1];
+            output_opt = Option::Some(rest[3]);
+        } else {
+            valid = false;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        match (read_file(path)) {
+            Result::Ok(src) => {
+                var out = "";
+                match (output_opt) {
+                    Option::Some(o) => { out = o; }
+                    Option::None => {
+                        match (build_name) {
+                            Option::Some(n) => { out = n; }
+                            Option::None => { out = path_stem(path); }
+                        }
+                    }
+                }
+                let code = build_executable(path, src, out, json);
+                if (code != 0) {
+                    exit(code);
+                }
+                return;
+            }
+            Result::Err(e) => {
+                eprint("error: cannot read `" + path + "`: " + e);
+                exit(2);
+            }
+        }
+    }
+
+    if (cmd == "run") {
+        var path = "";
+        var prog_args: Vec<String> = Vec::new();
+        var valid = true;
+        if (len(rest) >= 2) {
+            path = rest[1];
+            var i2 = 2;
+            while (i2 < len(rest)) {
+                push(prog_args, rest[i2]);
+                i2 = i2 + 1;
+            }
+        } else if (len(rest) == 1) {
+            match (get_manifest()) {
+                Option::Some(m) => { path = m.entry; }
+                Option::None => { valid = false; }
+            }
+        } else {
+            valid = false;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        match (read_file(path)) {
+            Result::Ok(src) => {
+                let exe = mktemp_path();
+                if (len(exe) == 0) {
+                    eprint("error: cannot create temporary executable path");
+                    exit(2);
+                }
+                let code = build_executable(path, src, exe, json);
+                if (code != 0) {
+                    let ig = remove_file(exe);
+                    exit(code);
+                }
+                let rc = run_child(exe, prog_args, json, true);
+                let ig2 = remove_file(exe);
+                if (rc != 0) {
+                    exit(rc);
+                }
+                return;
+            }
+            Result::Err(e) => {
+                eprint("error: cannot read `" + path + "`: " + e);
+                exit(2);
+            }
+        }
+    }
+
+    if (cmd == "test") {
+        var path = "";
+        var valid = true;
+        if (len(rest) == 2) {
+            path = rest[1];
+        } else if (len(rest) == 1) {
+            match (manifest_details(".")) {
+                Result::Ok(m) => { path = m.entry; }
+                Result::Err(_) => {
+                    match (read_file("main.vc")) {
+                        Result::Ok(_) => { path = "main.vc"; }
+                        Result::Err(_) => {
+                            match (read_file("src/main.vc")) {
+                                Result::Ok(_) => { path = "src/main.vc"; }
+                                Result::Err(_) => { valid = false; }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            valid = false;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        match (read_file(path)) {
+            Result::Ok(src) => {
+                let exe = mktemp_path();
+                if (len(exe) == 0) {
+                    eprint("error: cannot create temporary executable path");
+                    exit(2);
+                }
+                let code = prepare_test_exe(path, src, exe, json);
+                if (code != 0) {
+                    let ig = remove_file(exe);
+                    exit(code);
+                }
+                var noargs: Vec<String> = Vec::new();
+                let rc = run_child(exe, noargs, json, true);
+                let ig2 = remove_file(exe);
+                if (rc != 0) {
+                    exit(rc);
+                }
+                return;
+            }
+            Result::Err(e) => {
+                eprint("error: cannot read `" + path + "`: " + e);
+                exit(2);
+            }
+        }
+    }
+
     usage();
     exit(2);
 }

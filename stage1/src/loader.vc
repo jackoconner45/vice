@@ -729,6 +729,34 @@ fn rewrite_program(prog: Program, bindings: Map<String, String>, prefix: String,
         items: items, uses: uses
     };
 }
+
+fn source_combined(sm: SourceMap) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i < len(sm.files)) {
+        let f = sm.files[i];
+        var built = 0;
+        var j = 0;
+        while (j < len(parts)) {
+            built = built + len(parts[j]);
+            j = j + 1;
+        }
+        var pad = f.base - built;
+        while (pad > 0) {
+            push(parts, "\n");
+            pad = pad - 1;
+        }
+        push(parts, f.src);
+        built = built + len(f.src);
+        while (built < f.end) {
+            push(parts, "\n");
+            built = built + 1;
+        }
+        i = i + 1;
+    }
+    return join(parts, "");
+}
+
 fn load_project(entry: String, entry_src: String) -> LoadResult {
     let dir = path_dirname(entry);
     let entry_name = path_stem(entry);
