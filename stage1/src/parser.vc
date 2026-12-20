@@ -200,6 +200,15 @@ fn p_bump(p_in: Parser) -> PToken {
         val: t
     };
 }
+fn p_skip(p_in: Parser) -> Parser {
+    var p = p_in;
+    let toks = p.toks;
+    let pos = p.pos;
+    if (pos + 1 < len(toks)) {
+        p.pos = pos + 1;
+    }
+    return p;
+}
 fn p_cur_desc(p: Parser) -> String {
     return tok_describe(p.toks[p.pos].tok);
 }
@@ -290,8 +299,7 @@ fn sync_top(p_in: Parser) -> Parser {
         if (is_item_start(p) ||(p.tags[p.pos] == 21)) {
             looping = false;
         } else {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
         }
     }
     return p;
@@ -299,14 +307,12 @@ fn sync_top(p_in: Parser) -> Parser {
 fn sync_stmt(p_in: Parser, start: i64) -> SyncRes {
     var p = p_in;
     if (p.pos == start) {
-        let r = p_bump(p);
-        p = r.p;
+        p = p_skip(p);
     }
     var looping = true;
     while (looping) {
         if ((p.tags[p.pos] == 31)) {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             looping = false;
             return SyncRes {
                 p: p, stop: false
@@ -327,8 +333,7 @@ fn sync_stmt(p_in: Parser, start: i64) -> SyncRes {
                 p: p, stop: true
             };
         } else {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
         }
     }
     return SyncRes {
@@ -399,8 +404,7 @@ fn parse_use(p_in: Parser) -> PUse {
     }
     var names: Vec<String> = Vec::new();
     if ((p.tags[p.pos] == 24)) {
-        let br = p_bump(p);
-        p = br.p;
+        p = p_skip(p);
         var looping = true;
         while (looping && !(p.tags[p.pos] == 25) && !(p.tags[p.pos] == 51)) {
             let nr = p_expect_ident(p, "imported name");
@@ -413,8 +417,7 @@ fn parse_use(p_in: Parser) -> PUse {
             }
             push(names, __k20001_val);
             if ((p.tags[p.pos] == 28)) {
-                let cr = p_bump(p);
-                p = cr.p;
+                p = p_skip(p);
             } else {
                 looping = false;
             }
@@ -458,8 +461,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
             p: p, val: out
         };
     }
-    let lt = p_bump(p);
-    p = lt.p;
+    p = p_skip(p);
     var looping = true;
     while (looping && !(p.tags[p.pos] == 46) && !(p.tags[p.pos] == 51)) {
         let nr = p_expect_ident(p, "type parameter name");
@@ -473,8 +475,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
         }
         var bounds: Vec<String> = Vec::new();
         if ((p.tags[p.pos] == 29)) {
-            let cr = p_bump(p);
-            p = cr.p;
+            p = p_skip(p);
             var more = true;
             while (more) {
                 let pr = parse_path(p, "trait bound");
@@ -487,8 +488,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
                 }
                 push(bounds, join(__k20003_val, "::"));
                 if ((p.tags[p.pos] == 36)) {
-                    let plr = p_bump(p);
-                    p = plr.p;
+                    p = p_skip(p);
                 } else {
                     more = false;
                 }
@@ -512,8 +512,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
             name: __h1_val, bounds: bounds, span: __h1_span
         });
         if ((p.tags[p.pos] == 28)) {
-            let cr2 = p_bump(p);
-            p = cr2.p;
+            p = p_skip(p);
         } else {
             looping = false;
         }
@@ -578,8 +577,7 @@ fn parse_params(p_in: Parser) -> PParams {
             name: __h2_val, ty: __k20004_val, span: __h2_span
         });
         if ((p.tags[p.pos] == 28)) {
-            let cr2 = p_bump(p);
-            p = cr2.p;
+            p = p_skip(p);
         } else {
             looping = false;
         }
@@ -629,8 +627,7 @@ fn parse_fn_decl(p_in: Parser) -> PFunc {
     }
     var ret = Ty::Unit;
     if ((p.tags[p.pos] == 32)) {
-        let ar = p_bump(p);
-        p = ar.p;
+        p = p_skip(p);
         let rt = parse_type(p);
         let __k20008_val = rt.val;
         p = rt.p;
@@ -711,8 +708,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
         }
         var ret = Ty::Unit;
         if ((p.tags[p.pos] == 32)) {
-            let ar = p_bump(p);
-            p = ar.p;
+            p = p_skip(p);
             let rt = parse_type(p);
             let __k20014_val = rt.val;
             p = rt.p;
@@ -829,8 +825,7 @@ fn parse_path(p_in: Parser, what: String) -> PPath {
     push(path, __h6_val);
     var looping = true;
     while (looping &&(p.tags[p.pos] == 30)) {
-        let ccr = p_bump(p);
-        p = ccr.p;
+        p = p_skip(p);
         let seg = p_expect_ident(p, "path segment");
         let __k20018_val = seg.val;
         p = seg.p;
@@ -848,8 +843,7 @@ fn parse_path(p_in: Parser, what: String) -> PPath {
 fn parse_type(p_in: Parser) -> PTy {
     var p = p_in;
     if ((p.tags[p.pos] == 5)) {
-        let kw = p_bump(p);
-        p = kw.p;
+        p = p_skip(p);
         let lp = p_expect(p, 22, "`(` in function type");
         p = lp.p;
         if (p.failed) {
@@ -870,8 +864,7 @@ fn parse_type(p_in: Parser) -> PTy {
             }
             push(args, __h7_val);
             if ((p.tags[p.pos] == 28)) {
-                let cr = p_bump(p);
-                p = cr.p;
+                p = p_skip(p);
             } else {
                 looping = false;
             }
@@ -885,8 +878,7 @@ fn parse_type(p_in: Parser) -> PTy {
         }
         var ret = Ty::Unit;
         if ((p.tags[p.pos] == 32)) {
-            let ar = p_bump(p);
-            p = ar.p;
+            p = p_skip(p);
             let rt = parse_type(p);
             let __h8_val = rt.val;
             p = rt.p;
@@ -902,8 +894,7 @@ fn parse_type(p_in: Parser) -> PTy {
         };
     }
     if ((p.tags[p.pos] == 22)) {
-        let lp = p_bump(p);
-        p = lp.p;
+        p = p_skip(p);
         let rp = p_expect(p, 23, "`)`");
         p = rp.p;
         if (p.failed) {
@@ -916,8 +907,7 @@ fn parse_type(p_in: Parser) -> PTy {
         };
     }
     if ((p.tags[p.pos] == 26)) {
-        let lb = p_bump(p);
-        p = lb.p;
+        p = p_skip(p);
         let er = parse_type(p);
         let __h9_val = er.val;
         p = er.p;
@@ -980,8 +970,7 @@ fn parse_type(p_in: Parser) -> PTy {
     }
     var args: Vec<Ty> = Vec::new();
     if ((p.tags[p.pos] == 44)) {
-        let lt = p_bump(p);
-        p = lt.p;
+        p = p_skip(p);
         var looping2 = true;
         while (looping2 && !(p.tags[p.pos] == 46) && !(p.tags[p.pos] == 51)) {
             let tr = parse_type(p);
@@ -994,8 +983,7 @@ fn parse_type(p_in: Parser) -> PTy {
             }
             push(args, __k20020_val);
             if ((p.tags[p.pos] == 28)) {
-                let cr = p_bump(p);
-                p = cr.p;
+                p = p_skip(p);
             } else {
                 looping2 = false;
             }
@@ -1155,8 +1143,7 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
             name: __k20023_val, ty: __k20025_val, span: __k20024_span
         });
         if ((p.tags[p.pos] == 28)) {
-            let cr2 = p_bump(p);
-            p = cr2.p;
+            p = p_skip(p);
         } else {
             looping = false;
         }
@@ -1226,8 +1213,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
         }
         var fields: Vec<Ty> = Vec::new();
         if ((p.tags[p.pos] == 22)) {
-            let lp = p_bump(p);
-            p = lp.p;
+            p = p_skip(p);
             var f_looping = true;
             while (f_looping && !(p.tags[p.pos] == 23) && !(p.tags[p.pos] == 51)) {
                 let tr = parse_type(p);
@@ -1241,8 +1227,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
                 }
                 push(fields, __k20030_val);
                 if ((p.tags[p.pos] == 28)) {
-                    let cr = p_bump(p);
-                    p = cr.p;
+                    p = p_skip(p);
                 } else {
                     f_looping = false;
                 }
@@ -1276,8 +1261,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
             name: __k20028_val, fields: fields, span: __k20029_span
         });
         if ((p.tags[p.pos] == 28)) {
-            let cr2 = p_bump(p);
-            p = cr2.p;
+            p = p_skip(p);
         } else {
             looping = false;
         }
@@ -1309,8 +1293,7 @@ fn parse_block(p_in: Parser) -> PBlock {
     var looping = true;
     while (looping) {
         if ((p.tags[p.pos] == 25)) {
-            let rb = p_bump(p);
-            p = rb.p;
+            p = p_skip(p);
             looping = false;
         } else if ((p.tags[p.pos] == 51)) {
             let d = p_err_now(p, "unexpected end of file inside block, expected `}`");
@@ -1354,8 +1337,7 @@ fn parse_else_branch(p_in: Parser) -> PElse {
             p: p, val: Option::None
         };
     }
-    let er = p_bump(p);
-    p = er.p;
+    p = p_skip(p);
     if ((p.tags[p.pos] == 8)) {
         let nested = parse_stmt(p);
         let __h14_val = nested.val;
@@ -1389,8 +1371,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
     var p = p_in;
     if ((p.tags[p.pos] == 6) ||(p.tags[p.pos] == 7)) {
         let mutable =(p.tags[p.pos] == 7);
-        let kw = p_bump(p);
-        p = kw.p;
+        p = p_skip(p);
         let nr = p_expect_ident(p, "variable name");
         let __h16_val = nr.val;
         let __h16_span = nr.span;
@@ -1402,8 +1383,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         var ty_ann: Option<Ty> = Option::None;
         if ((p.tags[p.pos] == 29)) {
-            let cr = p_bump(p);
-            p = cr.p;
+            p = p_skip(p);
             let tr = parse_type(p);
             let __k20032_val = tr.val;
             p = tr.p;
@@ -1709,43 +1689,37 @@ fn parse_pattern(p_in: Parser) -> PPat {
     let sp = span_new(t.start, t.end);
     match (t.tok) {
         Tok::Int(v) => {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PPat {
                 p: p, val: Pattern::Int(v, sp)
             };
         }
         Tok::Float(v) => {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PPat {
                 p: p, val: Pattern::Float(v, sp)
             };
         }
         Tok::Str(s) => {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PPat {
                 p: p, val: Pattern::Str(s, sp)
             };
         }
         Tok::True => {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PPat {
                 p: p, val: Pattern::Bool(true, sp)
             };
         }
         Tok::False => {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PPat {
                 p: p, val: Pattern::Bool(false, sp)
             };
         }
         Tok::Ident(name) => {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             if (name == "_") {
                 return PPat {
                     p: p, val: Pattern::Wild(sp)
@@ -1756,8 +1730,7 @@ fn parse_pattern(p_in: Parser) -> PPat {
                 push(path, name);
                 var looping = true;
                 while (looping &&(p.tags[p.pos] == 30)) {
-                    let ccr = p_bump(p);
-                    p = ccr.p;
+                    p = p_skip(p);
                     let seg = p_expect_ident(p, "variant path segment");
                     let __h22_val = seg.val;
                     p = seg.p;
@@ -1779,8 +1752,7 @@ fn parse_pattern(p_in: Parser) -> PPat {
                 }
                 var subs: Vec<Pattern> = Vec::new();
                 if ((p.tags[p.pos] == 22)) {
-                    let lp = p_bump(p);
-                    p = lp.p;
+                    p = p_skip(p);
                     var s_looping = true;
                     while (s_looping && !(p.tags[p.pos] == 23) && !(p.tags[p.pos] == 51)) {
                         let sr = parse_pattern(p);
@@ -1793,8 +1765,7 @@ fn parse_pattern(p_in: Parser) -> PPat {
                         }
                         push(subs, __h23_val);
                         if ((p.tags[p.pos] == 28)) {
-                            let cr = p_bump(p);
-                            p = cr.p;
+                            p = p_skip(p);
                         } else {
                             s_looping = false;
                         }
@@ -1979,8 +1950,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             let sp = span_new(e.span.start, __k20052_val.end);
             e = expr_new(ExprKind::Try(e), sp);
         } else if ((p.tags[p.pos] == 34)) {
-            let dot = p_bump(p);
-            p = dot.p;
+            p = p_skip(p);
             let fr = p_expect_ident(p, "field name");
             let __k20053_span = fr.span;
             let __k20054_val = fr.val;
@@ -1995,8 +1965,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
                 base: e, field: __k20054_val
             }), sp);
         } else if ((p.tags[p.pos] == 26)) {
-            let lb = p_bump(p);
-            p = lb.p;
+            p = p_skip(p);
             let ir = parse_expr(p);
             let __k20055_val = ir.val;
             p = ir.p;
@@ -2031,48 +2000,42 @@ fn parse_primary(p_in: Parser) -> PExpr {
     match (t.tok) {
         Tok::Int(v) => {
             let span = span_new(t.start, t.end);
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PExpr {
                 p: p, val: expr_new(ExprKind::Int(v), span)
             };
         }
         Tok::Float(v) => {
             let span = span_new(t.start, t.end);
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PExpr {
                 p: p, val: expr_new(ExprKind::Float(v), span)
             };
         }
         Tok::True => {
             let span = span_new(t.start, t.end);
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PExpr {
                 p: p, val: expr_new(ExprKind::Bool(true), span)
             };
         }
         Tok::False => {
             let span = span_new(t.start, t.end);
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PExpr {
                 p: p, val: expr_new(ExprKind::Bool(false), span)
             };
         }
         Tok::Str(s) => {
             let span = span_new(t.start, t.end);
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
             return PExpr {
                 p: p, val: expr_new(ExprKind::Str(s), span)
             };
         }
         Tok::Fn => {
             let span = span_new(t.start, t.end);
-            let kw = p_bump(p);
-            p = kw.p;
+            p = p_skip(p);
             let pr = parse_params(p);
             let __h28_val = pr.val;
             p = pr.p;
@@ -2083,8 +2046,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             }
             var ret = Ty::Unit;
             if ((p.tags[p.pos] == 32)) {
-                let ar = p_bump(p);
-                p = ar.p;
+                p = p_skip(p);
                 let rt = parse_type(p);
                 let __k20057_val = rt.val;
                 p = rt.p;
@@ -2123,8 +2085,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             let path = __h29_val;
             let pspan = __h29_span;
             if (len(path) == 1 &&(p.tags[p.pos] == 24)) {
-                let lb = p_bump(p);
-                p = lb.p;
+                p = p_skip(p);
                 var fields: Vec<FieldInit> = Vec::new();
                 var looping = true;
                 while (looping && !(p.tags[p.pos] == 25) && !(p.tags[p.pos] == 51)) {
@@ -2156,8 +2117,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                         name: __k20059_val, value: __k20061_val, span: __k20060_span
                     });
                     if ((p.tags[p.pos] == 28)) {
-                        let cr2 = p_bump(p);
-                        p = cr2.p;
+                        p = p_skip(p);
                     } else {
                         looping = false;
                     }
@@ -2178,8 +2138,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 };
             }
             if ((p.tags[p.pos] == 22)) {
-                let lp = p_bump(p);
-                p = lp.p;
+                p = p_skip(p);
                 var args: Vec<Expr> = Vec::new();
                 var a_looping = true;
                 while (a_looping && !(p.tags[p.pos] == 23) && !(p.tags[p.pos] == 51)) {
@@ -2193,8 +2152,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     }
                     push(args, __k20063_val);
                     if ((p.tags[p.pos] == 28)) {
-                        let cr = p_bump(p);
-                        p = cr.p;
+                        p = p_skip(p);
                     } else {
                         a_looping = false;
                     }
@@ -2224,8 +2182,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::LParen => {
-            let lp = p_bump(p);
-            p = lp.p;
+            p = p_skip(p);
             let inner = parse_expr(p);
             let __h30_val = inner.val;
             p = inner.p;
@@ -2247,8 +2204,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
         }
         Tok::LBracket => {
             let span = span_new(t.start, t.end);
-            let lb = p_bump(p);
-            p = lb.p;
+            p = p_skip(p);
             if ((p.tags[p.pos] == 27)) {
                 let close = p_bump(p);
                 let __h31_val = close.val;
@@ -2267,8 +2223,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 };
             }
             if ((p.tags[p.pos] == 31)) {
-                let sr = p_bump(p);
-                p = sr.p;
+                p = p_skip(p);
                 let nr = p_bump(p);
                 let __k20065_val = nr.val;
                 p = nr.p;
@@ -2310,8 +2265,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             push(elems, __h32_val);
             var looping2 = true;
             while (looping2 &&(p.tags[p.pos] == 28)) {
-                let cr = p_bump(p);
-                p = cr.p;
+                p = p_skip(p);
                 if ((p.tags[p.pos] == 27)) {
                     looping2 = false;
                 } else {
@@ -2352,8 +2306,7 @@ fn parse(toks: Vec<Token>, tags: Vec<i64>) -> ParseResult {
     var looping = true;
     while (looping && !(p.tags[p.pos] == 51) && len(p.diags)<20) {
         if ((p.tags[p.pos] == 31) ||(p.tags[p.pos] == 21)) {
-            let r = p_bump(p);
-            p = r.p;
+            p = p_skip(p);
         } else {
             let start = p.pos;
             var top_val = TopItem::Item(dummy_item());
@@ -2416,8 +2369,7 @@ fn parse(toks: Vec<Token>, tags: Vec<i64>) -> ParseResult {
                 p = p_clear_fail(p);
                 p = sync_top(p);
                 if (p.pos == start) {
-                    let rb = p_bump(p);
-                    p = rb.p;
+                    p = p_skip(p);
                 }
             } else if (success) {
                 push(tops, top_val);
