@@ -230,110 +230,148 @@ fn utf8_len(b: i64) -> i64 {
     }
     return 1;
 }
-fn keyword_tok(s: String) -> Tok {
-    let l = len(s);
-    if (l >= 2 && l <= 6) {
-        let b0 = byte_at(s, 0);
-        if (b0 == 101) {
-            if (l == 4) {
-                if (byte_at(s, 1) == 108 && byte_at(s, 2) == 115 && byte_at(s, 3) == 101) {
-                    return Tok::Else;
-                } else if (byte_at(s, 1) == 110 && byte_at(s, 2) == 117 && byte_at(s, 3) == 109) {
-                    return Tok::Enum;
-                }
+fn keyword_id(src: String, start: i64, end: i64) -> i64 {
+    let l = end - start;
+    if (l<2 || l> 6) {
+        return 0;
+    }
+    let b0 = byte_at(src, start);
+    if (b0 == 101) {
+        if (l == 4) {
+            if (byte_at(src, start + 1) == 108 && byte_at(src, start + 2) == 115 && byte_at(src, start + 3) == 101) {
+                return 5;
+            } else if (byte_at(src, start + 1) == 110 && byte_at(src, start + 2) == 117 && byte_at(src, start + 3) == 109) {
+                return 11;
             }
-        } else if (b0 == 102) {
-            if (l == 2) {
-                if (byte_at(s, 1) == 110) {
-                    return Tok::Fn;
-                }
-            } else if (l == 3) {
-                if (byte_at(s, 1) == 111 && byte_at(s, 2) == 114) {
-                    return Tok::For;
-                }
-            } else if (l == 5) {
-                if (byte_at(s, 1) == 97 && byte_at(s, 2) == 108 && byte_at(s, 3) == 115 && byte_at(s, 4) == 101) {
-                    return Tok::False;
-                }
+        }
+    } else if (b0 == 102) {
+        if (l == 2) {
+            if (byte_at(src, start + 1) == 110) {
+                return 1;
             }
-        } else if (b0 == 105) {
-            if (l == 2) {
-                if (byte_at(s, 1) == 102) {
-                    return Tok::If;
-                }
-            } else if (l == 4) {
-                if (byte_at(s, 1) == 109 && byte_at(s, 2) == 112 && byte_at(s, 3) == 108) {
-                    return Tok::Impl;
-                }
+        } else if (l == 3) {
+            if (byte_at(src, start + 1) == 111 && byte_at(src, start + 2) == 114) {
+                return 16;
             }
-        } else if (b0 == 108) {
-            if (l == 3) {
-                if (byte_at(s, 1) == 101 && byte_at(s, 2) == 116) {
-                    return Tok::Let;
-                }
+        } else if (l == 5) {
+            if (byte_at(src, start + 1) == 97 && byte_at(src, start + 2) == 108 && byte_at(src, start + 3) == 115 && byte_at(src, start + 4) == 101) {
+                return 9;
             }
-        } else if (b0 == 109) {
-            if (l == 5) {
-                if (byte_at(s, 1) == 97 && byte_at(s, 2) == 116 && byte_at(s, 3) == 99 && byte_at(s, 4) == 104) {
-                    return Tok::Match;
-                }
+        }
+    } else if (b0 == 105) {
+        if (l == 2) {
+            if (byte_at(src, start + 1) == 102) {
+                return 4;
             }
-        } else if (b0 == 112) {
-            if (l == 3) {
-                if (byte_at(s, 1) == 117 && byte_at(s, 2) == 98) {
-                    return Tok::Pub;
-                }
+        } else if (l == 4) {
+            if (byte_at(src, start + 1) == 109 && byte_at(src, start + 2) == 112 && byte_at(src, start + 3) == 108) {
+                return 15;
             }
-        } else if (b0 == 114) {
-            if (l == 6) {
-                if (byte_at(s, 1) == 101 && byte_at(s, 2) == 116 && byte_at(s, 3) == 117 && byte_at(s, 4) == 114 && byte_at(s, 5) == 110) {
-                    return Tok::Return;
-                }
+        }
+    } else if (b0 == 108) {
+        if (l == 3) {
+            if (byte_at(src, start + 1) == 101 && byte_at(src, start + 2) == 116) {
+                return 2;
             }
-        } else if (b0 == 115) {
-            if (l == 6) {
-                if (byte_at(s, 1) == 116 && byte_at(s, 2) == 114 && byte_at(s, 3) == 117 && byte_at(s, 4) == 99 && byte_at(s, 5) == 116) {
-                    return Tok::Struct;
-                }
+        }
+    } else if (b0 == 109) {
+        if (l == 5) {
+            if (byte_at(src, start + 1) == 97 && byte_at(src, start + 2) == 116 && byte_at(src, start + 3) == 99 && byte_at(src, start + 4) == 104) {
+                return 12;
             }
-        } else if (b0 == 116) {
-            if (l == 4) {
-                if (byte_at(s, 1) == 114 && byte_at(s, 2) == 117 && byte_at(s, 3) == 101) {
-                    return Tok::True;
-                }
-            } else if (l == 5) {
-                if (byte_at(s, 1) == 114 && byte_at(s, 2) == 97 && byte_at(s, 3) == 105 && byte_at(s, 4) == 116) {
-                    return Tok::Trait;
-                }
+        }
+    } else if (b0 == 112) {
+        if (l == 3) {
+            if (byte_at(src, start + 1) == 117 && byte_at(src, start + 2) == 98) {
+                return 17;
             }
-        } else if (b0 == 117) {
-            if (l == 3) {
-                if (byte_at(s, 1) == 115 && byte_at(s, 2) == 101) {
-                    return Tok::Use;
-                }
+        }
+    } else if (b0 == 114) {
+        if (l == 6) {
+            if (byte_at(src, start + 1) == 101 && byte_at(src, start + 2) == 116 && byte_at(src, start + 3) == 117 && byte_at(src, start + 4) == 114 && byte_at(src, start + 5) == 110) {
+                return 7;
             }
-        } else if (b0 == 118) {
-            if (l == 3) {
-                if (byte_at(s, 1) == 97 && byte_at(s, 2) == 114) {
-                    return Tok::Var;
-                }
+        }
+    } else if (b0 == 115) {
+        if (l == 6) {
+            if (byte_at(src, start + 1) == 116 && byte_at(src, start + 2) == 114 && byte_at(src, start + 3) == 117 && byte_at(src, start + 4) == 99 && byte_at(src, start + 5) == 116) {
+                return 10;
             }
-        } else if (b0 == 119) {
-            if (l == 5) {
-                if (byte_at(s, 1) == 104 && byte_at(s, 2) == 105 && byte_at(s, 3) == 108 && byte_at(s, 4) == 101) {
-                    return Tok::While;
-                }
+        }
+    } else if (b0 == 116) {
+        if (l == 4) {
+            if (byte_at(src, start + 1) == 114 && byte_at(src, start + 2) == 117 && byte_at(src, start + 3) == 101) {
+                return 8;
+            }
+        } else if (l == 5) {
+            if (byte_at(src, start + 1) == 114 && byte_at(src, start + 2) == 97 && byte_at(src, start + 3) == 105 && byte_at(src, start + 4) == 116) {
+                return 14;
+            }
+        }
+    } else if (b0 == 117) {
+        if (l == 3) {
+            if (byte_at(src, start + 1) == 115 && byte_at(src, start + 2) == 101) {
+                return 13;
+            }
+        }
+    } else if (b0 == 118) {
+        if (l == 3) {
+            if (byte_at(src, start + 1) == 97 && byte_at(src, start + 2) == 114) {
+                return 3;
+            }
+        }
+    } else if (b0 == 119) {
+        if (l == 5) {
+            if (byte_at(src, start + 1) == 104 && byte_at(src, start + 2) == 105 && byte_at(src, start + 3) == 108 && byte_at(src, start + 4) == 101) {
+                return 6;
             }
         }
     }
-    return Tok::Ident(s);
+    return 0;
 }
-fn parse_int_lit(s: String) -> Option<i64> {
+fn keyword_from_id(id: i64) -> Tok {
+    if (id == 1) {
+        return Tok::Fn;
+    } else if (id == 2) {
+        return Tok::Let;
+    } else if (id == 3) {
+        return Tok::Var;
+    } else if (id == 4) {
+        return Tok::If;
+    } else if (id == 5) {
+        return Tok::Else;
+    } else if (id == 6) {
+        return Tok::While;
+    } else if (id == 7) {
+        return Tok::Return;
+    } else if (id == 8) {
+        return Tok::True;
+    } else if (id == 9) {
+        return Tok::False;
+    } else if (id == 10) {
+        return Tok::Struct;
+    } else if (id == 11) {
+        return Tok::Enum;
+    } else if (id == 12) {
+        return Tok::Match;
+    } else if (id == 13) {
+        return Tok::Use;
+    } else if (id == 14) {
+        return Tok::Trait;
+    } else if (id == 15) {
+        return Tok::Impl;
+    } else if (id == 16) {
+        return Tok::For;
+    } else if (id == 17) {
+        return Tok::Pub;
+    }
+    return Tok::Eof;
+}
+fn parse_int_range(src: String, start: i64, end: i64) -> Option<i64> {
     var v = 0;
-    var i = 0;
-    let n = len(s);
-    while (i<n) {
-        let d = byte_at(s, i) - 48;
+    var i = start;
+    while (i<end) {
+        let d = byte_at(src, i) - 48;
         if (v> 922337203685477580) {
             return Option::None;
         }
@@ -396,10 +434,17 @@ fn lex(src: String) -> LexResult {
                     cont = false;
                 }
             }
-            let text = slice(src, start, i);
-            push(out, Token {
-                tok: keyword_tok(text), span: span_new(start, i)
-            });
+            let kwi = keyword_id(src, start, i);
+            if (kwi == 0) {
+                let text = slice(src, start, i);
+                push(out, Token {
+                    tok: Tok::Ident(text), span: span_new(start, i)
+                });
+            } else {
+                push(out, Token {
+                    tok: keyword_from_id(kwi), span: span_new(start, i)
+                });
+            }
         } else if (b >= 48 && b <= 57) {
             let start = i;
             i = i + 1;
@@ -429,9 +474,9 @@ fn lex(src: String) -> LexResult {
                     }
                 }
             }
-            let text = slice(src, start, i);
             let span = span_new(start, i);
             if (is_float) {
+                let text = slice(src, start, i);
                 match (to_f64(text)) {
                     Option::Some(v) => {
                         push(out, Token {
@@ -443,13 +488,14 @@ fn lex(src: String) -> LexResult {
                     }
                 }
             } else {
-                match (parse_int_lit(text)) {
+                match (parse_int_range(src, start, i)) {
                     Option::Some(v) => {
                         push(out, Token {
                             tok: Tok::Int(v), span: span
                         });
                     }
                     Option::None => {
+                        let text = slice(src, start, i);
                         push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span));
                     }
                 }
