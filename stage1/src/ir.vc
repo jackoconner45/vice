@@ -505,6 +505,18 @@ fn v_err(msg: String) -> VerifyRes {
 fn verify_slot(nslots: i64, slot: i64) -> bool {
     return slot >= 0 && slot<nslots;
 }
+fn slots_ok(v: Vec<i64>, nslots: i64) -> bool {
+    let n = len(v);
+    var i = 0;
+    while (i<n) {
+        let x = v[i];
+        if (!(x >= 0 && x<nslots)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
 fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
     match (inst) {
         Inst::ConstInt(c) => {
@@ -556,14 +568,7 @@ fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
             if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.args, nslots);
         }
         Inst::MutCall(c) => {
             if (!(c.dst >= 0 && c.dst<nslots)) {
@@ -575,14 +580,7 @@ fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
             if (!(c.recv_out >= 0 && c.recv_out<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.args, nslots);
         }
         Inst::Print(p) => {
             return(p.arg >= 0 && p.arg<nslots);
@@ -591,14 +589,7 @@ fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
             if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.captures)) {
-                if (!(c.captures[i] >= 0 && c.captures[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.captures, nslots);
         }
         Inst::CallClosure(c) => {
             if (!(c.dst >= 0 && c.dst<nslots)) {
@@ -607,53 +598,25 @@ fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
             if (!(c.closure >= 0 && c.closure<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.args, nslots);
         }
         Inst::MakeStruct(c) => {
             if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.args, nslots);
         }
         Inst::MakeEnum(c) => {
             if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.args, nslots);
         }
         Inst::MakeArray(c) => {
             if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            var i = 0;
-            while (i<len(c.elems)) {
-                if (!(c.elems[i] >= 0 && c.elems[i]<nslots)) {
-                    return false;
-                }
-                i = i + 1;
-            }
-            return true;
+            return slots_ok(c.elems, nslots);
         }
         Inst::ArrayRepeat(c) => {
             if (!(c.dst >= 0 && c.dst<nslots)) {
@@ -845,6 +808,19 @@ fn ow_consume(f: IrFunc, state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i6
     }
     return state_in;
 }
+fn ow_consume_list(f: IrFunc, args: Vec<i64>, state_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
+    var state = state_in;
+    let n = len(args);
+    var i = 0;
+    while (i<n) {
+        state = ow_consume(f, state, args[i], sentinel);
+        if (ow_err(state, sentinel)) {
+            return state;
+        }
+        i = i + 1;
+    }
+    return state;
+}
 fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
     var state = state_in_in;
     match (inst) {
@@ -902,13 +878,9 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
                     i = i + 1;
                 }
             } else {
-                var i = 0;
-                while (i<len(c.args)) {
-                    state = ow_consume(f, state, c.args[i], sentinel);
-                    if (ow_err(state, sentinel)) {
-                        return state;
-                    }
-                    i = i + 1;
+                state = ow_consume_list(f, c.args, state, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
                 }
             }
             if (is_owned(c.ret_ty)) {
@@ -921,13 +893,9 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             if (ow_err(state, sentinel)) {
                 return state;
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i], sentinel);
-                if (ow_err(state, sentinel)) {
-                    return state;
-                }
-                i = i + 1;
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
             }
             if (is_owned(c.recv_ty)) {
                 state = ow_define(state, c.recv_out, sentinel);
@@ -1021,13 +989,9 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
                     return state;
                 }
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i], sentinel);
-                if (ow_err(state, sentinel)) {
-                    return state;
-                }
-                i = i + 1;
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
             }
             if (is_owned(c.ret_ty)) {
                 return ow_define(state, c.dst, sentinel);
@@ -1035,35 +999,23 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             return state;
         }
         Inst::MakeStruct(c) => {
-            var i = 0;
-            while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i], sentinel);
-                if (ow_err(state, sentinel)) {
-                    return state;
-                }
-                i = i + 1;
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
             }
             return ow_define(state, c.dst, sentinel);
         }
         Inst::MakeEnum(c) => {
-            var i = 0;
-            while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i], sentinel);
-                if (ow_err(state, sentinel)) {
-                    return state;
-                }
-                i = i + 1;
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
             }
             return ow_define(state, c.dst, sentinel);
         }
         Inst::MakeArray(c) => {
-            var i = 0;
-            while (i<len(c.elems)) {
-                state = ow_consume(f, state, c.elems[i], sentinel);
-                if (ow_err(state, sentinel)) {
-                    return state;
-                }
-                i = i + 1;
+            state = ow_consume_list(f, c.elems, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
             }
             return ow_define(state, c.dst, sentinel);
         }
@@ -1372,6 +1324,16 @@ fn live_add_owned(f: IrFunc, slot: i64, live: Vec<i64>) -> Vec<i64> {
     }
     return out;
 }
+fn live_add_list(f: IrFunc, slots: Vec<i64>, live_in: Vec<i64>) -> Vec<i64> {
+    var live = live_in;
+    let n = len(slots);
+    var i = 0;
+    while (i<n) {
+        live = live_add_owned(f, slots[i], live);
+        i = i + 1;
+    }
+    return live;
+}
 fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
     var live = live_in;
     let slots = f.slots;
@@ -1414,11 +1376,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             if (is_owned(c.ret_ty)) {
                 live = set_remove(live, c.dst);
             }
-            var i = 0;
-            while (i<len(c.args)) {
-                live = live_add_owned(f, c.args[i], live);
-                i = i + 1;
-            }
+            live = live_add_list(f, c.args, live);
         }
         Inst::MutCall(c) => {
             if (is_owned(c.recv_ty)) {
@@ -1428,11 +1386,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
                 live = set_remove(live, c.dst);
             }
             live = live_add_owned(f, c.recv_in, live);
-            var i = 0;
-            while (i<len(c.args)) {
-                live = live_add_owned(f, c.args[i], live);
-                i = i + 1;
-            }
+            live = live_add_list(f, c.args, live);
         }
         Inst::Print(p) => {
             live = live_add_owned(f, p.arg, live);
@@ -1477,35 +1431,19 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
                 live = set_remove(live, c.dst);
             }
             live = live_add_owned(f, c.closure, live);
-            var i = 0;
-            while (i<len(c.args)) {
-                live = live_add_owned(f, c.args[i], live);
-                i = i + 1;
-            }
+            live = live_add_list(f, c.args, live);
         }
         Inst::MakeStruct(c) => {
             live = set_remove(live, c.dst);
-            var i = 0;
-            while (i<len(c.args)) {
-                live = live_add_owned(f, c.args[i], live);
-                i = i + 1;
-            }
+            live = live_add_list(f, c.args, live);
         }
         Inst::MakeEnum(c) => {
             live = set_remove(live, c.dst);
-            var i = 0;
-            while (i<len(c.args)) {
-                live = live_add_owned(f, c.args[i], live);
-                i = i + 1;
-            }
+            live = live_add_list(f, c.args, live);
         }
         Inst::MakeArray(c) => {
             live = set_remove(live, c.dst);
-            var i = 0;
-            while (i<len(c.elems)) {
-                live = live_add_owned(f, c.elems[i], live);
-                i = i + 1;
-            }
+            live = live_add_list(f, c.elems, live);
         }
         Inst::ArrayRepeat(c) => {
             live = set_remove(live, c.dst);

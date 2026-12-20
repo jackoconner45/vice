@@ -151,6 +151,34 @@ fn fmt_inline_brace(braces: Vec<i64>) -> bool {
     }
     return false;
 }
+fn fmt_nl(out_in: Vec<String>) -> Vec<String> {
+    var out = out_in;
+    while (fmt_out_ends_line_space(out)) {
+        let last = out[len(out) - 1];
+        let shorter = slice(last, 0, len(last) - 1);
+        let ignored = pop(out);
+        if (len(shorter)> 0) {
+            push(out, shorter);
+        }
+    }
+    if (len(out)> 0 && !fmt_out_end(out, "\n")) {
+        push(out, "\n");
+    }
+    return out;
+}
+fn fmt_indent(out_in: Vec<String>, indent: i64) -> Vec<String> {
+    var out = out_in;
+    var sp = "";
+    var k = 0;
+    while (k<indent * 4) {
+        sp = sp + " ";
+        k = k + 1;
+    }
+    if (len(sp)> 0) {
+        push(out, sp);
+    }
+    return out;
+}
 fn format_source(src: String) -> String {
     let toks = fmt_scan(src);
     var out: Vec<String> = Vec::new();
@@ -175,22 +203,7 @@ fn format_source(src: String) -> String {
         let kind = tok.kind;
         if (pending_newline) {
             // newline()
-            while (fmt_out_ends_line_space(out)) {
-                var l = len(out);
-                if (l == 0) {
-                    // unreachable
-                } else {
-                    let last = out[l - 1];
-                    let shorter = slice(last, 0, len(last) - 1);
-                    let ignored = pop(out);
-                    if (len(shorter)> 0) {
-                        push(out, shorter);
-                    }
-                }
-            }
-            if (len(out)> 0 && !fmt_out_end(out, "\n")) {
-                push(out, "\n");
-            }
+            out = fmt_nl(out);
             at_line_start = true;
             pending_newline = false;
         }
@@ -201,30 +214,12 @@ fn format_source(src: String) -> String {
                     push(out, " ");
                 }
             } else {
-                if (indent> 0) {
-                    var sp = "";
-                    var k = 0;
-                    while (k<indent * 4) {
-                        sp = sp + " ";
-                        k = k + 1;
-                    }
-                    push(out, sp);
-                }
+                out = fmt_indent(out, indent);
                 at_line_start = false;
             }
             push(out, text);
             // newline()
-            while (fmt_out_ends_line_space(out)) {
-                let last = out[len(out) - 1];
-                let shorter = slice(last, 0, len(last) - 1);
-                let ignored = pop(out);
-                if (len(shorter)> 0) {
-                    push(out, shorter);
-                }
-            }
-            if (len(out)> 0 && !fmt_out_end(out, "\n")) {
-                push(out, "\n");
-            }
+            out = fmt_nl(out);
             at_line_start = true;
             prev2_text = prev_text;
             has_prev2 = has_prev;
@@ -240,15 +235,7 @@ fn format_source(src: String) -> String {
                 push(out, " ");
             }
             if (at_line_start) {
-                var sp2 = "";
-                var k2 = 0;
-                while (k2<indent * 4) {
-                    sp2 = sp2 + " ";
-                    k2 = k2 + 1;
-                }
-                if (len(sp2)> 0) {
-                    push(out, sp2);
-                }
+                out = fmt_indent(out, indent);
                 at_line_start = false;
             }
             push(out, text);
@@ -267,15 +254,7 @@ fn format_source(src: String) -> String {
             }
             if (inline) {
                 if (at_line_start) {
-                    var sp3 = "";
-                    var k3 = 0;
-                    while (k3<indent * 4) {
-                        sp3 = sp3 + " ";
-                        k3 = k3 + 1;
-                    }
-                    if (len(sp3)> 0) {
-                        push(out, sp3);
-                    }
+                    out = fmt_indent(out, indent);
                     at_line_start = false;
                 }
                 push(out, "}");
@@ -289,32 +268,14 @@ fn format_source(src: String) -> String {
             } else {
                 if (!at_line_start) {
                     // newline()
-                    while (fmt_out_ends_line_space(out)) {
-                        let last = out[len(out) - 1];
-                        let shorter = slice(last, 0, len(last) - 1);
-                        let ignored = pop(out);
-                        if (len(shorter)> 0) {
-                            push(out, shorter);
-                        }
-                    }
-                    if (len(out)> 0 && !fmt_out_end(out, "\n")) {
-                        push(out, "\n");
-                    }
+                    out = fmt_nl(out);
                     at_line_start = true;
                 }
                 if (indent> 0) {
                     indent = indent - 1;
                 }
                 if (at_line_start) {
-                    var sp4 = "";
-                    var k4 = 0;
-                    while (k4<indent * 4) {
-                        sp4 = sp4 + " ";
-                        k4 = k4 + 1;
-                    }
-                    if (len(sp4)> 0) {
-                        push(out, sp4);
-                    }
+                    out = fmt_indent(out, indent);
                     at_line_start = false;
                 }
                 push(out, "}");
@@ -340,32 +301,14 @@ fn format_source(src: String) -> String {
                 }
             }
             if (need_nl) {
-                while (fmt_out_ends_line_space(out)) {
-                    let last = out[len(out) - 1];
-                    let shorter = slice(last, 0, len(last) - 1);
-                    let ignored = pop(out);
-                    if (len(shorter)> 0) {
-                        push(out, shorter);
-                    }
-                }
-                if (len(out)> 0 && !fmt_out_end(out, "\n")) {
-                    push(out, "\n");
-                }
+                out = fmt_nl(out);
                 at_line_start = true;
             }
             if (text == "{") {
                 let inline = has_prev && prev_text == "::";
                 if (inline) {
                     if (at_line_start) {
-                        var sp5 = "";
-                        var k5 = 0;
-                        while (k5<indent * 4) {
-                            sp5 = sp5 + " ";
-                            k5 = k5 + 1;
-                        }
-                        if (len(sp5)> 0) {
-                            push(out, sp5);
-                        }
+                        out = fmt_indent(out, indent);
                         at_line_start = false;
                     }
                     push(out, "{");
@@ -383,15 +326,7 @@ fn format_source(src: String) -> String {
                             push(out, " ");
                         }
                     } else {
-                        var sp6 = "";
-                        var k6 = 0;
-                        while (k6<indent * 4) {
-                            sp6 = sp6 + " ";
-                            k6 = k6 + 1;
-                        }
-                        if (len(sp6)> 0) {
-                            push(out, sp6);
-                        }
+                        out = fmt_indent(out, indent);
                         at_line_start = false;
                     }
                     push(out, "{");
@@ -409,31 +344,13 @@ fn format_source(src: String) -> String {
                 }
             } else if (text == ";") {
                 if (at_line_start) {
-                    var sp7 = "";
-                    var k7 = 0;
-                    while (k7<indent * 4) {
-                        sp7 = sp7 + " ";
-                        k7 = k7 + 1;
-                    }
-                    if (len(sp7)> 0) {
-                        push(out, sp7);
-                    }
+                    out = fmt_indent(out, indent);
                     at_line_start = false;
                 }
                 push(out, ";");
                 if (paren == 0 && bracket == 0) {
                     // newline()
-                    while (fmt_out_ends_line_space(out)) {
-                        let last = out[len(out) - 1];
-                        let shorter = slice(last, 0, len(last) - 1);
-                        let ignored = pop(out);
-                        if (len(shorter)> 0) {
-                            push(out, shorter);
-                        }
-                    }
-                    if (len(out)> 0 && !fmt_out_end(out, "\n")) {
-                        push(out, "\n");
-                    }
+                    out = fmt_nl(out);
                     at_line_start = true;
                 } else {
                     push(out, " ");
@@ -487,15 +404,7 @@ fn format_source(src: String) -> String {
                     }
                 }
                 if (at_line_start) {
-                    var sp8 = "";
-                    var k8 = 0;
-                    while (k8<indent * 4) {
-                        sp8 = sp8 + " ";
-                        k8 = k8 + 1;
-                    }
-                    if (len(sp8)> 0) {
-                        push(out, sp8);
-                    }
+                    out = fmt_indent(out, indent);
                     at_line_start = false;
                 }
                 if (space_before && !fmt_out_end(out, " ") && !fmt_out_end(out, "\n")) {
@@ -524,21 +433,11 @@ fn format_source(src: String) -> String {
                         }
                         bi = bi + 1;
                     }
-                    if (paren> 0 || bracket > 0 || fmt_inline_brace(braces) || angle_depth > 0 || block_depth == 0) {
+                    if (paren> 0 || bracket> 0 || fmt_inline_brace(braces) || angle_depth> 0 || block_depth == 0) {
                         push(out, " ");
                     } else {
                         // newline()
-                        while (fmt_out_ends_line_space(out)) {
-                            let last = out[len(out) - 1];
-                            let shorter = slice(last, 0, len(last) - 1);
-                            let ignored = pop(out);
-                            if (len(shorter) > 0) {
-                                push(out, shorter);
-                            }
-                        }
-                        if (len(out) > 0 && !fmt_out_end(out, "\n")) {
-                            push(out, "\n");
-                        }
+                        out = fmt_nl(out);
                         at_line_start = true;
                     }
                 }
@@ -559,17 +458,7 @@ fn format_source(src: String) -> String {
         idx = idx + 1;
     }
     if (!at_line_start) {
-        while (fmt_out_ends_line_space(out)) {
-            let last = out[len(out) - 1];
-            let shorter = slice(last, 0, len(last) - 1);
-            let ignored = pop(out);
-            if (len(shorter) > 0) {
-                push(out, shorter);
-            }
-        }
-        if (len(out) > 0 && !fmt_out_end(out, "\n")) {
-            push(out, "\n");
-        }
+        out = fmt_nl(out);
     }
     var res = join(out, "");
     var trimming = true;
@@ -584,7 +473,7 @@ fn format_source(src: String) -> String {
     trimming = true;
     while (trimming) {
         let l2 = len(res);
-        if (l2 > 0) {
+        if (l2> 0) {
             let c = byte_at(res, l2 - 1);
             if (c == 32 || c == 9) {
                 res = slice(res, 0, l2 - 1);
