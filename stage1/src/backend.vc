@@ -126,15 +126,15 @@ fn e_push_type(e_in: Emitter, ty: Ty) -> Emitter {
 fn str_hash(s: String) -> i64 {
     var h = 0;
     var i = 0;
-    while (i<len(s)) {
+    let n = len(s);
+    while (i<n) {
         h = h * 131 + byte_at(s, i);
         i = i + 1;
     }
     return h;
 }
-fn strtab_find(e: Emitter, s: String) -> i64 {
+fn strtab_find_h(e: Emitter, s: String, h: i64) -> i64 {
     let cap = len(e.str_buckets);
-    let h = str_hash(s);
     var pos = h % cap;
     if (pos<0) {
         pos = pos + cap;
@@ -168,7 +168,8 @@ fn strtab_grow(e_in: Emitter) -> Emitter {
         zi = zi + 1;
     }
     var i = 0;
-    while (i<len(e.str_hashes)) {
+    let nh = len(e.str_hashes);
+    while (i<nh) {
         let h = e.str_hashes[i];
         var pos = h % new_cap;
         if (pos<0) {
@@ -191,13 +192,12 @@ fn strtab_grow(e_in: Emitter) -> Emitter {
     e.str_buckets = nb;
     return e;
 }
-fn e_set_string(e_in: Emitter, k: String, v: String) -> Emitter {
+fn e_set_string(e_in: Emitter, k: String, v: String, h: i64) -> Emitter {
     var e = e_in;
     if (len(e.str_keys) * 2 >= len(e.str_buckets)) {
         e = strtab_grow(e);
     }
     let idx = len(e.str_keys);
-    let h = str_hash(k);
     var keys = e.str_keys;
     e.str_keys = Vec::new();
     push(keys, k);
@@ -232,9 +232,8 @@ fn e_set_string(e_in: Emitter, k: String, v: String) -> Emitter {
     e.str_buckets = bs;
     return e;
 }
-fn tytab_find(e: Emitter, k: String) -> i64 {
+fn tytab_find_h(e: Emitter, k: String, h: i64) -> i64 {
     let cap = len(e.ty_buckets);
-    let h = str_hash(k);
     var pos = h % cap;
     if (pos<0) {
         pos = pos + cap;
@@ -267,7 +266,8 @@ fn tytab_grow(e_in: Emitter) -> Emitter {
         zi = zi + 1;
     }
     var i = 0;
-    while (i<len(e.ty_hashes)) {
+    let nh = len(e.ty_hashes);
+    while (i<nh) {
         let h = e.ty_hashes[i];
         var pos = h % new_cap;
         if (pos<0) {
@@ -290,13 +290,12 @@ fn tytab_grow(e_in: Emitter) -> Emitter {
     e.ty_buckets = nb;
     return e;
 }
-fn e_set_tyid(e_in: Emitter, k: String, v: i64) -> Emitter {
+fn e_set_tyid(e_in: Emitter, k: String, v: i64, h: i64) -> Emitter {
     var e = e_in;
     if (len(e.ty_keys) * 2 >= len(e.ty_buckets)) {
         e = tytab_grow(e);
     }
     let idx = len(e.ty_keys);
-    let h = str_hash(k);
     var keys = e.ty_keys;
     e.ty_keys = Vec::new();
     push(keys, k);
@@ -405,7 +404,8 @@ fn e_next_label(e_in: Emitter, kind: String) -> EStr {
 }
 fn e_intern(e_in: Emitter, s: String) -> EStr {
     var e = e_in;
-    let found = strtab_find(e, s);
+    let sh = str_hash(s);
+    let found = strtab_find_h(e, s, sh);
     if (found >= 0) {
         let lbl = e.str_vals[found];
         return EStr {
@@ -420,13 +420,14 @@ fn e_intern(e_in: Emitter, s: String) -> EStr {
     push(parts, label + ":\n    .byte ");
     let table = e.byte_parts;
     var i = 0;
-    while (i<len(s)) {
+    let sn = len(s);
+    while (i<sn) {
         push(parts, table[byte_at(s, i)]);
         i = i + 1;
     }
     push(parts, "0\n");
     e = e_push_rod(e, join(parts, ""));
-    e = e_set_string(e, s, label);
+    e = e_set_string(e, s, label, sh);
     return EStr {
         e: e, val: label
     };
@@ -528,7 +529,8 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
         }
     }
     let key = ty_key(ty);
-    let existing = tytab_find(e, key);
+    let kh = str_hash(key);
+    let existing = tytab_find_h(e, key, kh);
     if (existing >= 0) {
         return EId {
             e: e, val: existing
@@ -555,7 +557,7 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
         e.pid_vf64 = id;
     }
     e = e_push_type(e, ty);
-    e = e_set_tyid(e, key, id);
+    e = e_set_tyid(e, key, id, kh);
     match (ty) {
         Ty::Vec(t) => {
             let r = e_register_ty(e, t);
