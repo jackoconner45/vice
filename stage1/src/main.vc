@@ -216,6 +216,32 @@ fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
     return 0;
 }
 fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> i64 {
+    var env_matches = false;
+    match (get_env("VICE_JSON")) {
+        Option::Some(v) => {
+            if (json && v == "1") {
+                env_matches = true;
+            }
+        }
+        Option::None => {
+            if (!json) {
+                env_matches = true;
+            }
+        }
+    }
+    if (env_matches) {
+        match (run_process(exe, prog_args)) {
+            Result::Ok(r) => {
+                emit_captured(r.stdout, false);
+                emit_captured(r.stderr, true);
+                return r.code;
+            }
+            Result::Err(e) => {
+                eprint("error: run compiled program: " + e);
+                return 2;
+            }
+        }
+    }
     var eargs: Vec<String> = Vec::new();
     if (json) {
         push(eargs, "VICE_JSON=1");
