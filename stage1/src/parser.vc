@@ -932,14 +932,26 @@ fn parse_type(p_in: Parser) -> PTy {
             p: p, val: Ty::Array(__h9_val, lenv)
         };
     }
-    let pr = parse_path(p, "a type");
-    let __h10_val = pr.val;
-    let __h10_span = pr.span;
-    p = pr.p;
-    if (p.failed) {
-        return PTy {
-            p: p, val: Ty::Unit
-        };
+    var path_len = 1;
+    var name = "";
+    var pspan = span_new(0, 0);
+    if (tags[p.pos] == 4 && tags[p.pos + 1] != 30) {
+        let tk = p.toks[p.pos];
+        name = tk.sval;
+        pspan = span_new(tk.start, tk.end);
+        p = p_skip(p);
+    } else {
+        let pr = parse_path(p, "a type");
+        let pv = pr.val;
+        path_len = len(pv);
+        name = join(pv, "::");
+        pspan = pr.span;
+        p = pr.p;
+        if (p.failed) {
+            return PTy {
+                p: p, val: Ty::Unit
+            };
+        }
     }
     var args: Vec<Ty> = Vec::new();
     if ((tags[p.pos] == 44)) {
@@ -968,13 +980,12 @@ fn parse_type(p_in: Parser) -> PTy {
             };
         }
     }
-    let name = join(__h10_val, "::");
     if (name == "Self" && len(args) == 0) {
         return PTy {
             p: p, val: Ty::Var("Self")
         };
     }
-    if (len(__h10_val) == 1 && vec_has_str(p.type_params, name) && len(args) == 0) {
+    if (path_len == 1 && vec_has_str(p.type_params, name) && len(args) == 0) {
         return PTy {
             p: p, val: Ty::Var(name)
         };
@@ -1020,7 +1031,7 @@ fn parse_type(p_in: Parser) -> PTy {
         };
     }
     if (name == "Vec" ||(name == "Map" && len(args)> 0) || name == "Option" || name == "Result") {
-        let d = diag_new("E0111", "wrong number of type arguments for `" + name + "`", __h10_span);
+        let d = diag_new("E0111", "wrong number of type arguments for `" + name + "`", pspan);
         return PTy {
             p: p_set_fail(p, d), val: Ty::Unit
         };
@@ -2045,7 +2056,15 @@ fn parse_primary(p_in: Parser) -> PExpr {
             }), span),
         };
     } else if (tag == 4) {
-        let _ = t.sval;
+        let next_tag = tags[p.pos + 1];
+        if (next_tag != 30 && next_tag != 24 && next_tag != 22) {
+            let pspan = span_new(t.start, t.end);
+            let nm = t.sval;
+            p = p_skip(p);
+            return PExpr {
+                p: p, val: expr_new(ExprKind::Var(nm), pspan)
+            };
+        }
         let par = parse_path(p, "identifier");
         let __h29_val = par.val;
         let __h29_span = par.span;
