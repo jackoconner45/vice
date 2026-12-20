@@ -881,7 +881,7 @@ fn alloc_temp(f_in: IrFunc, ty: Ty) -> FSlot {
     };
 }
 struct FArgs {
-    f: IrFunc, args: Vec<i64>, out: Vec<Inst>,
+    f: IrFunc, args: Vec<i64>, out: Vec<Inst>, changed: bool,
 }
 fn args_repeated_later(args: Vec<i64>, from: i64, slot: i64) -> bool {
     var i = from;
@@ -897,6 +897,7 @@ fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start:
     var f = f_in;
     var args = args_in;
     var out = out_in;
+    var changed = false;
     var k = 0;
     while (k<len(args)) {
         let slot = args[k];
@@ -910,12 +911,13 @@ fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start:
                     dst: tr.slot, src: slot
                 }));
                 args[k] = tr.slot;
+                changed = true;
             }
         }
         k = k + 1;
     }
     return FArgs {
-        f: f, args: args, out: out
+        f: f, args: args, out: out, changed: changed
     };
 }
 struct TransRes {
@@ -974,6 +976,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                     };
                 }
                 var src = m.src;
+                var moved = false;
                 if (la_has(live_after, la_start, la_len, src)) {
                     let ty = f.slots[src];
                     let tr = alloc_temp(f, ty);
@@ -982,10 +985,13 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                         dst: tr.slot, src: src
                     }));
                     src = tr.slot;
+                    moved = true;
                 }
-                inst = Inst::Mov(IrMov {
-                    dst: m.dst, src: src
-                });
+                if (moved) {
+                    inst = Inst::Mov(IrMov {
+                        dst: m.dst, src: src
+                    });
+                }
                 push(out, inst);
                 if (!la_has(live_after, la_start, la_len, m.dst)) {
                     push(out, Inst::Drop(m.dst));
@@ -1019,9 +1025,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 f = ca.f;
                 args = ca.args;
                 out = ca.out;
-                inst = Inst::Call(IrCall {
-                    dst: c.dst, callee: c.callee, args: args, ret_ty: c.ret_ty, span: c.span
-                });
+                if (ca.changed) {
+                    inst = Inst::Call(IrCall {
+                        dst: c.dst, callee: c.callee, args: args, ret_ty: c.ret_ty, span: c.span
+                    });
+                }
                 push(out, inst);
             } else {
                 push(out, inst);
@@ -1056,6 +1064,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::MutCall(c) => {
             var new_recv = c.recv_in;
+            var changed = false;
             if (f.owned[new_recv] != 0 && la_has(live_after, la_start, la_len, new_recv)) {
                 let new_recv_ty = f.slots[new_recv];
                 let new_recv_tr = alloc_temp(f, new_recv_ty);
@@ -1064,15 +1073,18 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                     dst: new_recv_tr.slot, src: new_recv
                 }));
                 new_recv = new_recv_tr.slot;
+                changed = true;
             }
             var args = c.args;
             let ca = consume_args(f, args, live_after, la_start, la_len, out);
             f = ca.f;
             args = ca.args;
             out = ca.out;
-            inst = Inst::MutCall(IrMutCall {
-                dst: c.dst, recv_in: new_recv, recv_out: c.recv_out, op: c.op, args: args, recv_ty: c.recv_ty, ret_ty: c.ret_ty, span: c.span
-            });
+            if (changed || ca.changed) {
+                inst = Inst::MutCall(IrMutCall {
+                    dst: c.dst, recv_in: new_recv, recv_out: c.recv_out, op: c.op, args: args, recv_ty: c.recv_ty, ret_ty: c.ret_ty, span: c.span
+                });
+            }
             push(out, inst);
             if (is_owned(c.recv_ty)) {
                 let d1_slot = c.recv_out;
@@ -1150,9 +1162,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             f = ca.f;
             vals = ca.args;
             out = ca.out;
-            inst = Inst::StoreField(IrStoreField {
-                dst: c.dst, obj: vals[0], offset: c.offset, field_ty: c.field_ty, value: vals[1]
-            });
+            if (ca.changed) {
+                inst = Inst::StoreField(IrStoreField {
+                    dst: c.dst, obj: vals[0], offset: c.offset, field_ty: c.field_ty, value: vals[1]
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
@@ -1170,9 +1184,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             f = ca.f;
             vals = ca.args;
             out = ca.out;
-            inst = Inst::StoreIndex(IrStoreIndex {
-                dst: c.dst, obj: vals[0], index: c.index, elem_ty: c.elem_ty, is_vec: c.is_vec, value: vals[1], span: c.span
-            });
+            if (ca.changed) {
+                inst = Inst::StoreIndex(IrStoreIndex {
+                    dst: c.dst, obj: vals[0], index: c.index, elem_ty: c.elem_ty, is_vec: c.is_vec, value: vals[1], span: c.span
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
@@ -1184,6 +1200,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::MakeClosure(c) => {
             var caps = c.captures;
+            var caps_changed = false;
             var k = 0;
             while (k<len(caps)) {
                 let slot = caps[k];
@@ -1197,13 +1214,16 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                             dst: tr.slot, src: slot
                         }));
                         caps[k] = tr.slot;
+                        caps_changed = true;
                     }
                 }
                 k = k + 1;
             }
-            inst = Inst::MakeClosure(IrMakeClosure {
-                dst: c.dst, lambda_name: c.lambda_name, lambda_id: c.lambda_id, capture_tys: c.capture_tys, captures: caps
-            });
+            if (caps_changed) {
+                inst = Inst::MakeClosure(IrMakeClosure {
+                    dst: c.dst, lambda_name: c.lambda_name, lambda_id: c.lambda_id, capture_tys: c.capture_tys, captures: caps
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
@@ -1219,9 +1239,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             f = ca.f;
             args = ca.args;
             out = ca.out;
-            inst = Inst::CallClosure(IrCallClosure {
-                dst: c.dst, closure: c.closure, args: args, ret_ty: c.ret_ty, span: c.span
-            });
+            if (ca.changed) {
+                inst = Inst::CallClosure(IrCallClosure {
+                    dst: c.dst, closure: c.closure, args: args, ret_ty: c.ret_ty, span: c.span
+                });
+            }
             push(out, inst);
             let b1_slot = c.closure;
             if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
@@ -1243,9 +1265,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             f = ca.f;
             args = ca.args;
             out = ca.out;
-            inst = Inst::MakeStruct(IrMakeStruct {
-                dst: c.dst, name: c.name, args: args
-            });
+            if (ca.changed) {
+                inst = Inst::MakeStruct(IrMakeStruct {
+                    dst: c.dst, name: c.name, args: args
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
@@ -1261,9 +1285,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             f = ca.f;
             args = ca.args;
             out = ca.out;
-            inst = Inst::MakeEnum(IrMakeEnum {
-                dst: c.dst, enum_name: c.enum_name, type_args: c.type_args, variant_idx: c.variant_idx, args: args
-            });
+            if (ca.changed) {
+                inst = Inst::MakeEnum(IrMakeEnum {
+                    dst: c.dst, enum_name: c.enum_name, type_args: c.type_args, variant_idx: c.variant_idx, args: args
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
@@ -1279,9 +1305,11 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             f = ca.f;
             elems = ca.args;
             out = ca.out;
-            inst = Inst::MakeArray(IrMakeArray {
-                dst: c.dst, elem_ty: c.elem_ty, elems: elems
-            });
+            if (ca.changed) {
+                inst = Inst::MakeArray(IrMakeArray {
+                    dst: c.dst, elem_ty: c.elem_ty, elems: elems
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
@@ -1293,6 +1321,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::ArrayRepeat(c) => {
             var ne = c.elem;
+            var ne_changed = false;
             if (f.owned[ne] != 0 && la_has(live_after, la_start, la_len, ne)) {
                 let ne_ty = f.slots[ne];
                 let ne_tr = alloc_temp(f, ne_ty);
@@ -1301,10 +1330,13 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                     dst: ne_tr.slot, src: ne
                 }));
                 ne = ne_tr.slot;
+                ne_changed = true;
             }
-            inst = Inst::ArrayRepeat(IrArrayRepeat {
-                dst: c.dst, elem_ty: c.elem_ty, count: c.count, elem: ne
-            });
+            if (ne_changed) {
+                inst = Inst::ArrayRepeat(IrArrayRepeat {
+                    dst: c.dst, elem_ty: c.elem_ty, count: c.count, elem: ne
+                });
+            }
             push(out, inst);
             let d1_slot = c.dst;
             if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
