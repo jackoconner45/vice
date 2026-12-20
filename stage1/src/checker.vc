@@ -2660,12 +2660,9 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
     }
 }
 fn expr(ck_in: Checker, e_in: Expr, expected: Option<Ty>) -> ExprRes {
-    let ir = expr_inner(ck_in, e_in, expected);
-    var e2 = ir.expr;
-    e2.ty = ir.ty;
-    return ExprRes {
-        ck: ir.ck, expr: e2, ty: ir.ty
-    };
+    var ir = expr_inner(ck_in, e_in, expected);
+    ir.expr.ty = ir.ty;
+    return ir;
 }
 fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
     var c = ck_in;

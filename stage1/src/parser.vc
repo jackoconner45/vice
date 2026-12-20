@@ -1381,7 +1381,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let ir = parse_expr(p);
+        let ir = parse_bin_expr(p, 1);
         let __k20033_val = ir.val;
         p = ir.p;
         if (p.failed) {
@@ -1411,7 +1411,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let cr = parse_expr(p);
+        let cr = parse_bin_expr(p, 1);
         let __k20034_val = cr.val;
         p = cr.p;
         if (p.failed) {
@@ -1457,7 +1457,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let cr = parse_expr(p);
+        let cr = parse_bin_expr(p, 1);
         let __k20037_val = cr.val;
         p = cr.p;
         if (p.failed) {
@@ -1495,7 +1495,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let scr = parse_expr(p);
+        let scr = parse_bin_expr(p, 1);
         let __k20039_val = scr.val;
         p = scr.p;
         if (p.failed) {
@@ -1586,7 +1586,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         p = kw.p;
         var value: Option<Expr> = Option::None;
         if (!(tags[p.pos] == 31)) {
-            let er2 = parse_expr(p);
+            let er2 = parse_bin_expr(p, 1);
             let __k20045_val = er2.val;
             p = er2.p;
             if (p.failed) {
@@ -1608,7 +1608,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             })
         };
     }
-    let tr = parse_expr(p);
+    let tr = parse_bin_expr(p, 1);
     let __h21_val = tr.val;
     p = tr.p;
     if (p.failed) {
@@ -1620,7 +1620,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         let eq = p_bump(p);
         let __k20046_val = eq.val;
         p = eq.p;
-        let vr = parse_expr(p);
+        let vr = parse_bin_expr(p, 1);
         let __k20047_val = vr.val;
         p = vr.p;
         if (p.failed) {
@@ -1769,9 +1769,6 @@ fn parse_pattern(p_in: Parser) -> PPat {
         };
     }
 }
-fn parse_expr(p: Parser) -> PExpr {
-    return parse_bin_expr(p, 1);
-}
 fn bin_op_of(tag: i64) -> BinInfo {
     if (tag == 49) {
         return BinInfo {
@@ -1834,14 +1831,17 @@ fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
     var p = p_in;
     let tags = p.tags;
     let lr = parse_unary(p);
-    let __h24_val = lr.val;
     p = lr.p;
     if (p.failed) {
         return PExpr {
             p: p, val: dummy_expr()
         };
     }
-    var lhs = __h24_val;
+    let first = bin_op_of(tags[p.pos]);
+    if (!first.found || first.prec<min_prec) {
+        return lr;
+    }
+    var lhs = lr.val;
     var looping = true;
     while (looping) {
         let bi = bin_op_of(tags[p.pos]);
@@ -1909,14 +1909,16 @@ fn parse_postfix(p_in: Parser) -> PExpr {
     var p = p_in;
     let tags = p.tags;
     let pr = parse_primary(p);
-    let __h27_val = pr.val;
     p = pr.p;
     if (p.failed) {
         return PExpr {
             p: p, val: dummy_expr()
         };
     }
-    var e = __h27_val;
+    if (!(tags[p.pos] == 35) && !(tags[p.pos] == 34) && !(tags[p.pos] == 26)) {
+        return pr;
+    }
+    var e = pr.val;
     var looping = true;
     while (looping) {
         if ((tags[p.pos] == 35)) {
@@ -1942,7 +1944,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             }), sp);
         } else if ((tags[p.pos] == 26)) {
             p = p_skip(p);
-            let ir = parse_expr(p);
+            let ir = parse_bin_expr(p, 1);
             let __k20055_val = ir.val;
             p = ir.p;
             if (p.failed) {
@@ -2102,7 +2104,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                         p: p, val: dummy_expr()
                     };
                 }
-                let vr = parse_expr(p);
+                let vr = parse_bin_expr(p, 1);
                 let __k20061_val = vr.val;
                 p = vr.p;
                 if (p.failed) {
@@ -2139,7 +2141,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             var args: Vec<Expr> = Vec::new();
             var a_looping = true;
             while (a_looping && !(tags[p.pos] == 23) && !(tags[p.pos] == 51)) {
-                let ar = parse_expr(p);
+                let ar = parse_bin_expr(p, 1);
                 let __k20063_val = ar.val;
                 p = ar.p;
                 if (p.failed) {
@@ -2179,7 +2181,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
         };
     } else if (tag == 22) {
         p = p_skip(p);
-        let inner = parse_expr(p);
+        let inner = parse_bin_expr(p, 1);
         let __h30_val = inner.val;
         p = inner.p;
         if (p.failed) {
@@ -2208,7 +2210,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.end)),
             };
         }
-        let first = parse_expr(p);
+        let first = parse_bin_expr(p, 1);
         let __h32_val = first.val;
         p = first.p;
         if (p.failed) {
@@ -2259,7 +2261,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             if ((tags[p.pos] == 27)) {
                 looping2 = false;
             } else {
-                let er = parse_expr(p);
+                let er = parse_bin_expr(p, 1);
                 let __k20067_val = er.val;
                 p = er.p;
                 if (p.failed) {

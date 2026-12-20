@@ -12,110 +12,25 @@ struct LexResult {
     diags: Vec<Diag>,
 }
 fn tok_describe(tag: i64, name: String) -> String {
-    if (tag == 1) {
-        return "integer";
-    } else if (tag == 2) {
-        return "float";
-    } else if (tag == 3) {
-        return "string";
-    } else if (tag == 4) {
+    if (tag == 4) {
         return "identifier `" + name + "`";
-    } else if (tag == 5) {
-        return "`fn`";
-    } else if (tag == 6) {
-        return "`let`";
-    } else if (tag == 7) {
-        return "`var`";
-    } else if (tag == 8) {
-        return "`if`";
-    } else if (tag == 9) {
-        return "`else`";
-    } else if (tag == 10) {
-        return "`while`";
-    } else if (tag == 11) {
-        return "`return`";
-    } else if (tag == 12) {
-        return "`true`";
-    } else if (tag == 13) {
-        return "`false`";
-    } else if (tag == 14) {
-        return "`struct`";
-    } else if (tag == 15) {
-        return "`enum`";
-    } else if (tag == 16) {
-        return "`match`";
-    } else if (tag == 17) {
-        return "`use`";
-    } else if (tag == 18) {
-        return "`trait`";
-    } else if (tag == 19) {
-        return "`impl`";
-    } else if (tag == 20) {
-        return "`for`";
-    } else if (tag == 21) {
-        return "`pub`";
-    } else if (tag == 22) {
-        return "`(`";
-    } else if (tag == 23) {
-        return "`)`";
-    } else if (tag == 24) {
-        return "`{`";
-    } else if (tag == 25) {
-        return "`}`";
-    } else if (tag == 26) {
-        return "`[`";
-    } else if (tag == 27) {
-        return "`]`";
-    } else if (tag == 28) {
-        return "`,`";
-    } else if (tag == 29) {
-        return "`:`";
-    } else if (tag == 30) {
-        return "`::`";
-    } else if (tag == 31) {
-        return "`;`";
-    } else if (tag == 32) {
-        return "`->`";
-    } else if (tag == 33) {
-        return "`=>`";
-    } else if (tag == 34) {
-        return "`.`";
-    } else if (tag == 35) {
-        return "`?`";
-    } else if (tag == 36) {
-        return "`+`";
-    } else if (tag == 37) {
-        return "`-`";
-    } else if (tag == 38) {
-        return "`*`";
-    } else if (tag == 39) {
-        return "`/`";
-    } else if (tag == 40) {
-        return "`%`";
-    } else if (tag == 41) {
-        return "`=`";
-    } else if (tag == 42) {
-        return "`==`";
-    } else if (tag == 43) {
-        return "`!=`";
-    } else if (tag == 44) {
-        return "`<`";
-    } else if (tag == 45) {
-        return "`<=`";
-    } else if (tag == 46) {
-        return "`>`";
-    } else if (tag == 47) {
-        return "`>=`";
-    } else if (tag == 48) {
-        return "`&&`";
-    } else if (tag == 49) {
-        return "`||`";
-    } else if (tag == 50) {
-        return "`!`";
-    } else if (tag == 51) {
-        return "end of file";
     }
-    return "";
+    let table = "integer\nfloat\nstring\nidentifier\n`fn`\n`let`\n`var`\n`if`\n`else`\n`while`\n`return`\n`true`\n`false`\n`struct`\n`enum`\n`match`\n`use`\n`trait`\n`impl`\n`for`\n`pub`\n`(`\n`)`\n`{`\n`}`\n`[`\n`]`\n`,`\n`:`\n`::`\n`;`\n`->`\n`=>`\n`.`\n`?`\n`+`\n`-`\n`*`\n`/`\n`%`\n`=`\n`==`\n`!=`\n`<`\n`<=`\n`>`\n`>=`\n`&&`\n`||`\n`!`\nend of file";
+    var i = 0;
+    var start = 0;
+    var cur = 1;
+    while (i<len(table) && cur<tag) {
+        if (byte_at(table, i) == 10) {
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    var end = start;
+    while (end<len(table) && byte_at(table, end) != 10) {
+        end = end + 1;
+    }
+    return slice(table, start, end);
 }
 fn utf8_len(b: i64) -> i64 {
     if (b >= 240) {
@@ -199,7 +114,7 @@ fn lex(src: String) -> LexResult {
     var stop = false;
     var ctab: Vec<i64> = Vec::new();
     var ci = 0;
-    while (ci<128) {
+    while (ci<256) {
         push(ctab, 0);
         ci = ci + 1;
     }
@@ -248,16 +163,13 @@ fn lex(src: String) -> LexResult {
     ctab[124] =- 1;
     while (i<n && ndiags<20 && !stop) {
         let b = byte_at(src, i);
-        var cls = 0;
-        if (b<128) {
-            cls = ctab[b];
-        }
+        let cls = ctab[b];
         if (cls == 1) {
             i = i + 1;
             var ws = true;
             while (i<n && ws) {
                 let w = byte_at(src, i);
-                if (w<128 && ctab[w] == 1) {
+                if (ctab[w] == 1) {
                     i = i + 1;
                 } else {
                     ws = false;
@@ -270,7 +182,7 @@ fn lex(src: String) -> LexResult {
             var cont = true;
             while (i<n && cont) {
                 let c = byte_at(src, i);
-                if (c<128 &&(ctab[c] == 2 || ctab[c] == 3)) {
+                if (ctab[c] == 2 || ctab[c] == 3) {
                     if (i - start<6) {
                         kcode = kcode * 128 + c;
                     }
