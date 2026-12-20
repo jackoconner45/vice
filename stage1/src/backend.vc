@@ -15,12 +15,24 @@ struct Emitter {
     text: Vec<String>,
     stubs: Vec<String>,
     rodata: Vec<String>,
-    strings: Map<String, String>,
+    str_keys: Vec<String>,
+    str_vals: Vec<String>,
+    str_hashes: Vec<i64>,
+    str_buckets: Vec<i64>,
     label_counter: i64,
     types: Vec<Ty>,
-    ty_ids: Map<String, i64>,
+    ty_keys: Vec<String>,
+    ty_vals: Vec<i64>,
+    ty_hashes: Vec<i64>,
+    ty_buckets: Vec<i64>,
+    pid_string: i64,
+    pid_i64: i64,
+    pid_f64: i64,
+    pid_bool: i64,
+    pid_unit: i64,
     closures: Map<String, ClosureInfo>,
     closure_ids: Vec<i64>,
+    byte_parts: Vec<String>,
 }
 struct EStr {
     e: Emitter,
@@ -42,24 +54,35 @@ fn e_new(prog: IrProgram, src: String) -> Emitter {
     var text: Vec<String> = Vec::new();
     var stubs: Vec<String> = Vec::new();
     var rodata: Vec<String> = Vec::new();
-    var strings: Map<String, String> = Map::new();
+    var str_keys: Vec<String> = Vec::new();
+    var str_vals: Vec<String> = Vec::new();
+    var str_hashes: Vec<i64> = Vec::new();
+    var str_buckets: Vec<i64> = Vec::new();
+    var sb_i = 0;
+    while (sb_i<1024) {
+        push(str_buckets, 0);
+        sb_i = sb_i + 1;
+    }
     var types: Vec<Ty> = Vec::new();
-    var ty_ids: Map<String, i64> = Map::new();
+    var ty_keys: Vec<String> = Vec::new();
+    var ty_vals: Vec<i64> = Vec::new();
+    var ty_hashes: Vec<i64> = Vec::new();
+    var ty_buckets: Vec<i64> = Vec::new();
+    var tb_i = 0;
+    while (tb_i<256) {
+        push(ty_buckets, 0);
+        tb_i = tb_i + 1;
+    }
     var closures: Map<String, ClosureInfo> = Map::new();
     var closure_ids: Vec<i64> = Vec::new();
+    var byte_parts: Vec<String> = Vec::new();
+    var bp_i = 0;
+    while (bp_i<256) {
+        push(byte_parts, to_string(bp_i) + ",");
+        bp_i = bp_i + 1;
+    }
     var e = Emitter {
-        prog: prog,
-        src: src,
-        index: line_index_new(src),
-        text: text,
-        stubs: stubs,
-        rodata: rodata,
-        strings: strings,
-        label_counter: 0,
-        types: types,
-        ty_ids: ty_ids,
-        closures: closures,
-        closure_ids: closure_ids,
+        prog: prog, src: src, index: line_index_new(src), text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts,
     };
     let rr = e_register_ty(e, Ty::String);
     return rr.e;
@@ -96,20 +119,212 @@ fn e_push_type(e_in: Emitter, ty: Ty) -> Emitter {
     e.types = v;
     return e;
 }
+fn str_hash(s: String) -> i64 {
+    var h = 0;
+    var i = 0;
+    while (i<len(s)) {
+        h = h * 131 + byte_at(s, i);
+        i = i + 1;
+    }
+    return h;
+}
+fn strtab_find(e: Emitter, s: String) -> i64 {
+    let cap = len(e.str_buckets);
+    let h = str_hash(s);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = e.str_buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (e.str_keys[idx] == s) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn strtab_grow(e_in: Emitter) -> Emitter {
+    var e = e_in;
+    let old_cap = len(e.str_buckets);
+    let new_cap = old_cap * 2;
+    var nb: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<new_cap) {
+        push(nb, 0);
+        zi = zi + 1;
+    }
+    var i = 0;
+    while (i<len(e.str_hashes)) {
+        let h = e.str_hashes[i];
+        var pos = h % new_cap;
+        if (pos<0) {
+            pos = pos + new_cap;
+        }
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    e.str_buckets = nb;
+    return e;
+}
 fn e_set_string(e_in: Emitter, k: String, v: String) -> Emitter {
     var e = e_in;
-    var m = e.strings;
-    e.strings = Map::new();
-    insert(m, k, v);
-    e.strings = m;
+    if (len(e.str_keys) * 2 >= len(e.str_buckets)) {
+        e = strtab_grow(e);
+    }
+    let idx = len(e.str_keys);
+    let h = str_hash(k);
+    var keys = e.str_keys;
+    e.str_keys = Vec::new();
+    push(keys, k);
+    e.str_keys = keys;
+    var vals = e.str_vals;
+    e.str_vals = Vec::new();
+    push(vals, v);
+    e.str_vals = vals;
+    var hs = e.str_hashes;
+    e.str_hashes = Vec::new();
+    push(hs, h);
+    e.str_hashes = hs;
+    var bs = e.str_buckets;
+    e.str_buckets = Vec::new();
+    let cap = len(bs);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    e.str_buckets = bs;
+    return e;
+}
+fn tytab_find(e: Emitter, k: String) -> i64 {
+    let cap = len(e.ty_buckets);
+    let h = str_hash(k);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = e.ty_buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (e.ty_keys[idx] == k) {
+            return e.ty_vals[idx];
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn tytab_grow(e_in: Emitter) -> Emitter {
+    var e = e_in;
+    let new_cap = len(e.ty_buckets) * 2;
+    var nb: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<new_cap) {
+        push(nb, 0);
+        zi = zi + 1;
+    }
+    var i = 0;
+    while (i<len(e.ty_hashes)) {
+        let h = e.ty_hashes[i];
+        var pos = h % new_cap;
+        if (pos<0) {
+            pos = pos + new_cap;
+        }
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    e.ty_buckets = nb;
     return e;
 }
 fn e_set_tyid(e_in: Emitter, k: String, v: i64) -> Emitter {
     var e = e_in;
-    var m = e.ty_ids;
-    e.ty_ids = Map::new();
-    insert(m, k, v);
-    e.ty_ids = m;
+    if (len(e.ty_keys) * 2 >= len(e.ty_buckets)) {
+        e = tytab_grow(e);
+    }
+    let idx = len(e.ty_keys);
+    let h = str_hash(k);
+    var keys = e.ty_keys;
+    e.ty_keys = Vec::new();
+    push(keys, k);
+    e.ty_keys = keys;
+    var vals = e.ty_vals;
+    e.ty_vals = Vec::new();
+    push(vals, v);
+    e.ty_vals = vals;
+    var hs = e.ty_hashes;
+    e.ty_hashes = Vec::new();
+    push(hs, h);
+    e.ty_hashes = hs;
+    var bs = e.ty_buckets;
+    e.ty_buckets = Vec::new();
+    let cap = len(bs);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    e.ty_buckets = bs;
     return e;
 }
 fn e_set_closure(e_in: Emitter, lid: i64, info: ClosureInfo) -> Emitter {
@@ -131,16 +346,23 @@ fn e_set_closure(e_in: Emitter, lid: i64, info: ClosureInfo) -> Emitter {
 fn mangle_fn(name: String) -> String {
     var parts: Vec<String> = Vec::new();
     push(parts, "vfn_");
+    let n = len(name);
+    var start = 0;
     var i = 0;
-    while (i<len(name)) {
+    while (i<n) {
         let b = byte_at(name, i);
         let ok =(b >= 48 && b <= 57) ||(b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95;
-        if (ok) {
-            push(parts, slice(name, i, i + 1));
-        } else {
+        if (!ok) {
+            if (i> start) {
+                push(parts, slice(name, start, i));
+            }
             push(parts, "_" + hex2(b) + "_");
+            start = i + 1;
         }
         i = i + 1;
+    }
+    if (n> start) {
+        push(parts, slice(name, start, n));
     }
     return join(parts, "");
 }
@@ -179,23 +401,22 @@ fn e_next_label(e_in: Emitter, kind: String) -> EStr {
 }
 fn e_intern(e_in: Emitter, s: String) -> EStr {
     var e = e_in;
-    match (get(e.strings, s)) {
-        Option::Some(lbl) => {
-            return EStr {
-                e: e, val: lbl
-            };
-        }
-        Option::None => {
-        }
+    let found = strtab_find(e, s);
+    if (found >= 0) {
+        let lbl = e.str_vals[found];
+        return EStr {
+            e: e, val: lbl
+        };
     }
     let nr = e_next_label(e, "str");
     e = nr.e;
     let label = nr.val;
     var parts: Vec<String> = Vec::new();
     push(parts, label + ":\n    .byte ");
+    let table = e.byte_parts;
     var i = 0;
     while (i<len(s)) {
-        push(parts, to_string(byte_at(s, i)) + ",");
+        push(parts, table[byte_at(s, i)]);
         i = i + 1;
     }
     push(parts, "0\n");
@@ -217,17 +438,70 @@ fn e_intern_float(e_in: Emitter, text: String) -> EStr {
 }
 fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
     var e = e_in;
-    let key = ty_key(ty);
-    match (get(e.ty_ids, key)) {
-        Option::Some(id) => {
-            return EId {
-                e: e, val: id
-            };
+    var pc = 0;
+    match (ty) {
+        Ty::String => {
+            if (e.pid_string >= 0) {
+                return EId {
+                    e: e, val: e.pid_string
+                };
+            }
+            pc = 1;
         }
-        Option::None => {
+        Ty::I64 => {
+            if (e.pid_i64 >= 0) {
+                return EId {
+                    e: e, val: e.pid_i64
+                };
+            }
+            pc = 2;
+        }
+        Ty::F64 => {
+            if (e.pid_f64 >= 0) {
+                return EId {
+                    e: e, val: e.pid_f64
+                };
+            }
+            pc = 3;
+        }
+        Ty::Bool => {
+            if (e.pid_bool >= 0) {
+                return EId {
+                    e: e, val: e.pid_bool
+                };
+            }
+            pc = 4;
+        }
+        Ty::Unit => {
+            if (e.pid_unit >= 0) {
+                return EId {
+                    e: e, val: e.pid_unit
+                };
+            }
+            pc = 5;
+        }
+        _ => {
         }
     }
+    let key = ty_key(ty);
+    let existing = tytab_find(e, key);
+    if (existing >= 0) {
+        return EId {
+            e: e, val: existing
+        };
+    }
     let id = len(e.types);
+    if (pc == 1) {
+        e.pid_string = id;
+    } else if (pc == 2) {
+        e.pid_i64 = id;
+    } else if (pc == 3) {
+        e.pid_f64 = id;
+    } else if (pc == 4) {
+        e.pid_bool = id;
+    } else if (pc == 5) {
+        e.pid_unit = id;
+    }
     e = e_push_type(e, ty);
     e = e_set_tyid(e, key, id);
     match (ty) {
@@ -573,7 +847,7 @@ fn emit_func(e_in: Emitter, f: IrFunc) -> Emitter {
         }
         match (b.terminator) {
             Option::Some(t) => {
-                e = emit_term(e, label, f, t);
+                e = emit_term(e, slab, f, t);
             }
             Option::None => {
             }
@@ -656,7 +930,7 @@ fn emit_print(e_in: Emitter, arg: i64, ty: Ty, stderr: bool) -> Emitter {
 }
 fn emit_term(e_in: Emitter, label: String, f: IrFunc, term: Terminator) -> Emitter {
     var e = e_in;
-    let lab = sanitize_label(label);
+    let lab = label;
     match (term) {
         Terminator::Jmp(t) => {
             e = e_push_text(e, "    jmp .Lfn_" + lab + "_b" + to_string(t) + "\n");

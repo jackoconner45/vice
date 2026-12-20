@@ -10,7 +10,6 @@ struct FileSrc {
     src: String,
     base: i64,
     end: i64,
-    index: LineIndex,
 }
 struct SourceMap {
     files: Vec<FileSrc>,
@@ -83,6 +82,15 @@ fn vec_find_str(v: Vec<String>, s: String) -> i64 {
 }
 fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
     var out: Vec<Diag> = Vec::new();
+    if (len(diags) == 0) {
+        return out;
+    }
+    var indexes: Vec<LineIndex> = Vec::new();
+    var xi0 = 0;
+    while (xi0<len(sm.files)) {
+        push(indexes, line_index_new(sm.files[xi0].src));
+        xi0 = xi0 + 1;
+    }
     let multi = len(sm.files)> 1;
     var di = 0;
     while (di<len(diags)) {
@@ -116,8 +124,8 @@ fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
         if (e> slen) {
             e = slen;
         }
-        let lc = line_col(f.index, f.src, s);
-        let ec = line_col(f.index, f.src, e);
+        let lc = line_col(indexes[fi], f.src, s);
+        let ec = line_col(indexes[fi], f.src, e);
         var labels: Vec<Label> = Vec::new();
         var li = 0;
         while (li<len(d.labels)) {
@@ -136,8 +144,8 @@ fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
             if (le> slen) {
                 le = slen;
             }
-            let ll = line_col(f.index, f.src, ls);
-            let l2 = line_col(f.index, f.src, le);
+            let ll = line_col(indexes[fi], f.src, ls);
+            let l2 = line_col(indexes[fi], f.src, le);
             l.line = ll.line;
             l.col = ll.col;
             l.end_line = l2.line;
@@ -163,8 +171,8 @@ fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
             if (fe> slen) {
                 fe = slen;
             }
-            let fl = line_col(f.index, f.src, fs);
-            let f2 = line_col(f.index, f.src, fe);
+            let fl = line_col(indexes[fi], f.src, fs);
+            let f2 = line_col(indexes[fi], f.src, fe);
             fx.line = fl.line;
             fx.col = fl.col;
             fx.end_line = f2.line;
@@ -1051,7 +1059,7 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
     var fi = 0;
     while (fi<len(names)) {
         push(files, FileSrc {
-            path: paths[fi], src: srcs[fi], base: bases[fi], end: ends[fi], index: line_index_new(srcs[fi]),
+            path: paths[fi], src: srcs[fi], base: bases[fi], end: ends[fi],
         });
         fi = fi + 1;
     }

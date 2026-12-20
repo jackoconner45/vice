@@ -218,15 +218,6 @@ fn tok_describe(t: Tok) -> String {
         }
     }
 }
-fn is_ident_start(b: i64) -> bool {
-    return(b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95;
-}
-fn is_ident_cont(b: i64) -> bool {
-    return is_ident_start(b) ||(b >= 48 && b <= 57);
-}
-fn is_digit(b: i64) -> bool {
-    return b >= 48 && b <= 57;
-}
 fn utf8_len(b: i64) -> i64 {
     if (b >= 240) {
         return 4;
@@ -240,58 +231,92 @@ fn utf8_len(b: i64) -> i64 {
     return 1;
 }
 fn keyword_tok(s: String) -> Tok {
-    if (s == "fn") {
-        return Tok::Fn;
-    }
-    if (s == "let") {
-        return Tok::Let;
-    }
-    if (s == "var") {
-        return Tok::Var;
-    }
-    if (s == "if") {
-        return Tok::If;
-    }
-    if (s == "else") {
-        return Tok::Else;
-    }
-    if (s == "while") {
-        return Tok::While;
-    }
-    if (s == "return") {
-        return Tok::Return;
-    }
-    if (s == "true") {
-        return Tok::True;
-    }
-    if (s == "false") {
-        return Tok::False;
-    }
-    if (s == "struct") {
-        return Tok::Struct;
-    }
-    if (s == "enum") {
-        return Tok::Enum;
-    }
-    if (s == "match") {
-        return Tok::Match;
-    }
-    if (s == "use") {
-        return Tok::Use;
-    }
-    if (s == "trait") {
-        return Tok::Trait;
-    }
-    if (s == "impl") {
-        return Tok::Impl;
-    }
-    if (s == "for") {
-        return Tok::For;
-    }
-    if (s == "pub") {
-        return Tok::Pub;
+    let l = len(s);
+    if (l >= 2 && l <= 6) {
+        let b0 = byte_at(s, 0);
+        if (b0 == 102) {
+            if (s == "fn") {
+                return Tok::Fn;
+            }
+            if (s == "false") {
+                return Tok::False;
+            }
+            if (s == "for") {
+                return Tok::For;
+            }
+        } else if (b0 == 105) {
+            if (s == "if") {
+                return Tok::If;
+            }
+            if (s == "impl") {
+                return Tok::Impl;
+            }
+        } else if (b0 == 108) {
+            if (s == "let") {
+                return Tok::Let;
+            }
+        } else if (b0 == 118) {
+            if (s == "var") {
+                return Tok::Var;
+            }
+        } else if (b0 == 101) {
+            if (s == "else") {
+                return Tok::Else;
+            }
+            if (s == "enum") {
+                return Tok::Enum;
+            }
+        } else if (b0 == 119) {
+            if (s == "while") {
+                return Tok::While;
+            }
+        } else if (b0 == 114) {
+            if (s == "return") {
+                return Tok::Return;
+            }
+        } else if (b0 == 116) {
+            if (s == "true") {
+                return Tok::True;
+            }
+            if (s == "trait") {
+                return Tok::Trait;
+            }
+        } else if (b0 == 115) {
+            if (s == "struct") {
+                return Tok::Struct;
+            }
+        } else if (b0 == 109) {
+            if (s == "match") {
+                return Tok::Match;
+            }
+        } else if (b0 == 117) {
+            if (s == "use") {
+                return Tok::Use;
+            }
+        } else if (b0 == 112) {
+            if (s == "pub") {
+                return Tok::Pub;
+            }
+        }
     }
     return Tok::Ident(s);
+}
+fn parse_int_lit(s: String) -> Option<i64> {
+    var v = 0;
+    var i = 0;
+    let n = len(s);
+    while (i<n) {
+        let d = byte_at(s, i) - 48;
+        if (v> 922337203685477580) {
+            return Option::None;
+        }
+        if (v == 922337203685477580 && d > 7) {
+            return Option::None;
+        }
+        v = v * 10 + d;
+        i = i + 1;
+    }
+    return Option::Some(v);
 }
 fn lex(src: String) -> LexResult {
     let n = len(src);
@@ -302,7 +327,15 @@ fn lex(src: String) -> LexResult {
     while (i<n && len(diags)<20 && !stop) {
         let b = byte_at(src, i);
         if (b == 32 || b == 9 || b == 13 || b == 10) {
-            i = i + 1;
+            var ws = true;
+            while (i<n && ws) {
+                let w = byte_at(src, i);
+                if (w == 32 || w == 9 || w == 13 || w == 10) {
+                    i = i + 1;
+                } else {
+                    ws = false;
+                }
+            }
         } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 47) {
             while (i<n && byte_at(src, i) != 10) {
                 i = i + 1;
@@ -323,26 +356,47 @@ fn lex(src: String) -> LexResult {
                 push(diags, diag_new("E0002", "unterminated block comment", span_new(start, len(src))));
                 stop = true;
             }
-        } else if (is_ident_start(b)) {
+        } else if ((b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95) {
             let start = i;
-            while (i<n && is_ident_cont(byte_at(src, i))) {
-                i = i + 1;
+            var cont = true;
+            while (i<n && cont) {
+                let c = byte_at(src, i);
+                if ((c >= 65 && c <= 90) ||(c >= 97 && c <= 122) ||(c >= 48 && c <= 57) || c == 95) {
+                    i = i + 1;
+                } else {
+                    cont = false;
+                }
             }
             let text = slice(src, start, i);
             push(out, Token {
                 tok: keyword_tok(text), span: span_new(start, i)
             });
-        } else if (is_digit(b)) {
+        } else if (b >= 48 && b <= 57) {
             let start = i;
-            while (i<n && is_digit(byte_at(src, i))) {
-                i = i + 1;
+            var dcont = true;
+            while (i<n && dcont) {
+                let c = byte_at(src, i);
+                if (c >= 48 && c <= 57) {
+                    i = i + 1;
+                } else {
+                    dcont = false;
+                }
             }
             var is_float = false;
-            if (i + 1<n && byte_at(src, i) == 46 && is_digit(byte_at(src, i + 1))) {
-                is_float = true;
-                i = i + 1;
-                while (i<n && is_digit(byte_at(src, i))) {
+            if (i + 1<n && byte_at(src, i) == 46) {
+                let c2 = byte_at(src, i + 1);
+                if (c2 >= 48 && c2 <= 57) {
+                    is_float = true;
                     i = i + 1;
+                    var fcont = true;
+                    while (i<n && fcont) {
+                        let c3 = byte_at(src, i);
+                        if (c3 >= 48 && c3 <= 57) {
+                            i = i + 1;
+                        } else {
+                            fcont = false;
+                        }
+                    }
                 }
             }
             let text = slice(src, start, i);
@@ -359,7 +413,7 @@ fn lex(src: String) -> LexResult {
                     }
                 }
             } else {
-                match (to_i64(text)) {
+                match (parse_int_lit(text)) {
                     Option::Some(v) => {
                         push(out, Token {
                             tok: Tok::Int(v), span: span
@@ -448,16 +502,30 @@ fn lex(src: String) -> LexResult {
                             chunk_start = i;
                         }
                     }
+                } else if (c<128) {
+                    i = i + 1;
+                } else if (c >= 240) {
+                    i = i + 4;
+                } else if (c >= 224) {
+                    i = i + 3;
+                } else if (c >= 192) {
+                    i = i + 2;
                 } else {
-                    i = i + utf8_len(c);
+                    i = i + 1;
                 }
             }
             if (!errored) {
                 if (!closed) {
                     push(diags, diag_new("E0004", "unterminated string literal", span_new(start, n)));
                 } else {
+                    var text_s = "";
+                    if (len(parts) == 0) {
+                        text_s = slice(src, start + 1, i - 1);
+                    } else {
+                        text_s = join(parts, "");
+                    }
                     push(out, Token {
-                        tok: Tok::Str(join(parts, "")), span: span_new(start, i)
+                        tok: Tok::Str(text_s), span: span_new(start, i)
                     });
                 }
             }

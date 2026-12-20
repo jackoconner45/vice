@@ -5,10 +5,173 @@ fn is_reserved(name: String) -> bool {
     return name == "print" || name == "eprint" || name == "len" || name == "byte_at" || name == "slice" || name == "to_i64" || name == "to_f64" || name == "from_byte" || name == "join" || name == "to_string" || name == "push" || name == "pop" || name == "get" || name == "set" || name == "is_empty" || name == "clear" || name == "insert" || name == "contains_key" || name == "remove" || name == "read_file" || name == "write_file" || name == "remove_file" || name == "args" || name == "get_env" || name == "exit" || name == "run_process" || name == "assert" || name == "assert_eq" || name == "read_line" || name == "write_stdout" || name == "file_exists" || name == "time_now_ms" || name == "sleep_ms" || name == "exit_now" || name == "Vec" || name == "Map" || name == "Option" || name == "Result" || name == "RunResult" || name == "main" || name == "Self";
 }
 fn is_builtin_fn(name: String) -> bool {
-    return name == "print" || name == "eprint" || name == "len" || name == "byte_at" || name == "slice" || name == "to_i64" || name == "to_f64" || name == "from_byte" || name == "join" || name == "to_string" || name == "push" || name == "pop" || name == "get" || name == "set" || name == "is_empty" || name == "clear" || name == "insert" || name == "contains_key" || name == "remove" || name == "read_file" || name == "write_file" || name == "remove_file" || name == "args" || name == "get_env" || name == "exit" || name == "run_process" || name == "assert" || name == "assert_eq" || name == "read_line" || name == "write_stdout" || name == "file_exists" || name == "time_now_ms" || name == "sleep_ms" || name == "exit_now";
+    let l = len(name);
+    if (l<3 || l> 12) {
+        return false;
+    }
+    let b = byte_at(name, 0);
+    if (b == 112) {
+        if (l == 5 && name == "print") {
+            return true;
+        }
+        if (l == 4 && name == "push") {
+            return true;
+        }
+        if (l == 3 && name == "pop") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 101) {
+        if (l == 6 && name == "eprint") {
+            return true;
+        }
+        if (l == 4 && name == "exit") {
+            return true;
+        }
+        if (l == 8 && name == "exit_now") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 108) {
+        return l == 3 && name == "len";
+    }
+    if (b == 98) {
+        return l == 7 && name == "byte_at";
+    }
+    if (b == 115) {
+        if (l == 5 && name == "slice") {
+            return true;
+        }
+        if (l == 3 && name == "set") {
+            return true;
+        }
+        if (l == 8 && name == "sleep_ms") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 116) {
+        if (l == 6 && name == "to_i64") {
+            return true;
+        }
+        if (l == 6 && name == "to_f64") {
+            return true;
+        }
+        if (l == 9 && name == "to_string") {
+            return true;
+        }
+        if (l == 11 && name == "time_now_ms") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 102) {
+        if (l == 9 && name == "from_byte") {
+            return true;
+        }
+        if (l == 11 && name == "file_exists") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 106) {
+        return l == 4 && name == "join";
+    }
+    if (b == 103) {
+        if (l == 3 && name == "get") {
+            return true;
+        }
+        if (l == 7 && name == "get_env") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 105) {
+        if (l == 8 && name == "is_empty") {
+            return true;
+        }
+        if (l == 6 && name == "insert") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 99) {
+        if (l == 5 && name == "clear") {
+            return true;
+        }
+        if (l == 12 && name == "contains_key") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 114) {
+        if (l == 6 && name == "remove") {
+            return true;
+        }
+        if (l == 9 && name == "read_file") {
+            return true;
+        }
+        if (l == 11 && name == "remove_file") {
+            return true;
+        }
+        if (l == 11 && name == "run_process") {
+            return true;
+        }
+        if (l == 9 && name == "read_line") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 97) {
+        if (l == 4 && name == "args") {
+            return true;
+        }
+        if (l == 6 && name == "assert") {
+            return true;
+        }
+        if (l == 9 && name == "assert_eq") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 119) {
+        if (l == 10 && name == "write_file") {
+            return true;
+        }
+        if (l == 12 && name == "write_stdout") {
+            return true;
+        }
+        return false;
+    }
+    return false;
 }
 fn is_mutating_builtin(name: String) -> bool {
-    return name == "push" || name == "pop" || name == "set" || name == "clear" || name == "insert" || name == "remove";
+    let l = len(name);
+    if (l<3 || l> 6) {
+        return false;
+    }
+    let b = byte_at(name, 0);
+    if (b == 112) {
+        if (l == 4 && name == "push") {
+            return true;
+        }
+        return l == 3 && name == "pop";
+    }
+    if (b == 115) {
+        return l == 3 && name == "set";
+    }
+    if (b == 99) {
+        return l == 5 && name == "clear";
+    }
+    if (b == 105) {
+        return l == 6 && name == "insert";
+    }
+    if (b == 114) {
+        return l == 6 && name == "remove";
+    }
+    return false;
 } // --- FNV-1a 64-bit hashing (bitwise-free) -----------------------------------
 fn xor8(a: i64, b: i64) -> i64 {
     var r = 0;
