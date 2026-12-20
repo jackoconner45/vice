@@ -298,7 +298,7 @@ fn rewrite_ty(ty: Ty, bindings: Map<String, String>) -> Ty {
 fn shift_span(sp: Span, base: i64) -> Span {
     return span_new(sp.start + base, sp.end + base);
 }
-fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i64) -> Expr {
+fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
     let k = e.kind;
     let ety = e.ty;
     let sp = shift_span(e.span, base);
@@ -335,14 +335,14 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             };
         }
         ExprKind::Unary(op, a) => {
-            let na = rewrite_expr(a, bindings, prefix, base);
+            let na = rewrite_expr(a, bindings, base);
             return Expr {
                 kind: ExprKind::Unary(op, na), span: sp, ty: ety
             };
         }
         ExprKind::Binary(op, a, b) => {
-            let na = rewrite_expr(a, bindings, prefix, base);
-            let nb = rewrite_expr(b, bindings, prefix, base);
+            let na = rewrite_expr(a, bindings, base);
+            let nb = rewrite_expr(b, bindings, base);
             return Expr {
                 kind: ExprKind::Binary(op, na, nb), span: sp, ty: ety
             };
@@ -357,7 +357,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             var args: Vec<Expr> = Vec::new();
             var i = 0;
             while (i<len(c.args)) {
-                push(args, rewrite_expr(c.args[i], bindings, prefix, base));
+                push(args, rewrite_expr(c.args[i], bindings, base));
                 i = i + 1;
             }
             return Expr {
@@ -367,7 +367,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             };
         }
         ExprKind::Field(f) => {
-            let nb = rewrite_expr(f.base, bindings, prefix, base);
+            let nb = rewrite_expr(f.base, bindings, base);
             return Expr {
                 kind: ExprKind::Field(FieldExpr {
                     base: nb, field: f.field
@@ -375,8 +375,8 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             };
         }
         ExprKind::Index(ix) => {
-            let nb = rewrite_expr(ix.base, bindings, prefix, base);
-            let ni = rewrite_expr(ix.index, bindings, prefix, base);
+            let nb = rewrite_expr(ix.base, bindings, base);
+            let ni = rewrite_expr(ix.index, bindings, base);
             return Expr {
                 kind: ExprKind::Index(IndexExpr {
                     base: nb, index: ni
@@ -384,7 +384,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             };
         }
         ExprKind::Try(a) => {
-            let na = rewrite_expr(a, bindings, prefix, base);
+            let na = rewrite_expr(a, bindings, base);
             return Expr {
                 kind: ExprKind::Try(na), span: sp, ty: ety
             };
@@ -396,8 +396,14 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
                     nm = c;
                 }
                 Option::None => {
-                    if (len(prefix)> 0) {
-                        nm = prefix + sl.name;
+                    match (get(bindings, "$")) {
+                        Option::Some(p) => {
+                            if (len(p)> 0) {
+                                nm = p + sl.name;
+                            }
+                        }
+                        Option::None => {
+                        }
                     }
                 }
             }
@@ -405,7 +411,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             var i = 0;
             while (i<len(sl.fields)) {
                 let f = sl.fields[i];
-                let nv = rewrite_expr(f.value, bindings, prefix, base);
+                let nv = rewrite_expr(f.value, bindings, base);
                 push(fields, FieldInit {
                     name: f.name, value: nv, span: shift_span(f.span, base)
                 });
@@ -421,7 +427,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             var ne: Vec<Expr> = Vec::new();
             var i = 0;
             while (i<len(elems)) {
-                push(ne, rewrite_expr(elems[i], bindings, prefix, base));
+                push(ne, rewrite_expr(elems[i], bindings, base));
                 i = i + 1;
             }
             return Expr {
@@ -429,7 +435,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
             };
         }
         ExprKind::ArrayRepeat(a, n) => {
-            let na = rewrite_expr(a, bindings, prefix, base);
+            let na = rewrite_expr(a, bindings, base);
             return Expr {
                 kind: ExprKind::ArrayRepeat(na, n), span: sp, ty: ety
             };
@@ -454,7 +460,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, prefix: String, base: i6
                 });
                 i = i + 1;
             }
-            let nbody = rewrite_block(cl.body, bindings, prefix, base);
+            let nbody = rewrite_block(cl.body, bindings, base);
             return Expr {
                 kind: ExprKind::Closure(ClosureExpr {
                     params: params, ret: nret, body: nbody, captures: caps
@@ -500,7 +506,7 @@ fn rewrite_pattern(p: Pattern, bindings: Map<String, String>, base: i64) -> Patt
         }
     }
 }
-fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, prefix: String, base: i64) -> Stmt {
+fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
     match (s) {
         Stmt::Let(st) => {
             var ty_ann: Option<Ty> = Option::None;
@@ -511,25 +517,25 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, prefix: String, base: i6
                 Option::None => {
                 }
             }
-            let init = rewrite_expr(st.init, bindings, prefix, base);
+            let init = rewrite_expr(st.init, bindings, base);
             return Stmt::Let(LetStmt {
                 name: st.name, mutable: st.mutable, ty_ann: ty_ann, init: init, span: shift_span(st.span, base),
             });
         }
         Stmt::Assign(st) => {
-            let target = rewrite_expr(st.target, bindings, prefix, base);
-            let value = rewrite_expr(st.value, bindings, prefix, base);
+            let target = rewrite_expr(st.target, bindings, base);
+            let value = rewrite_expr(st.value, bindings, base);
             return Stmt::Assign(AssignStmt {
                 target: target, value: value, span: shift_span(st.span, base)
             });
         }
         Stmt::If(st) => {
-            let cond = rewrite_expr(st.cond, bindings, prefix, base);
-            let thenb = rewrite_block(st.then, bindings, prefix, base);
+            let cond = rewrite_expr(st.cond, bindings, base);
+            let thenb = rewrite_block(st.then, bindings, base);
             var els: Option<Block> = Option::None;
             match (st.els) {
                 Option::Some(b) => {
-                    els = Option::Some(rewrite_block(b, bindings, prefix, base));
+                    els = Option::Some(rewrite_block(b, bindings, base));
                 }
                 Option::None => {
                 }
@@ -539,20 +545,20 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, prefix: String, base: i6
             });
         }
         Stmt::While(st) => {
-            let cond = rewrite_expr(st.cond, bindings, prefix, base);
-            let body = rewrite_block(st.body, bindings, prefix, base);
+            let cond = rewrite_expr(st.cond, bindings, base);
+            let body = rewrite_block(st.body, bindings, base);
             return Stmt::While(WhileStmt {
                 cond: cond, body: body, span: shift_span(st.span, base)
             });
         }
         Stmt::Match(st) => {
-            let scrutinee = rewrite_expr(st.scrutinee, bindings, prefix, base);
+            let scrutinee = rewrite_expr(st.scrutinee, bindings, base);
             var arms: Vec<MatchArm> = Vec::new();
             var i = 0;
             while (i<len(st.arms)) {
                 let a = st.arms[i];
                 let pat = rewrite_pattern(a.pattern, bindings, base);
-                let body = rewrite_block(a.body, bindings, prefix, base);
+                let body = rewrite_block(a.body, bindings, base);
                 push(arms, MatchArm {
                     pattern: pat, body: body, span: shift_span(a.span, base)
                 });
@@ -566,7 +572,7 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, prefix: String, base: i6
             var value: Option<Expr> = Option::None;
             match (st.value) {
                 Option::Some(v) => {
-                    value = Option::Some(rewrite_expr(v, bindings, prefix, base));
+                    value = Option::Some(rewrite_expr(v, bindings, base));
                 }
                 Option::None => {
                 }
@@ -576,15 +582,15 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, prefix: String, base: i6
             });
         }
         Stmt::Expr(e) => {
-            return Stmt::Expr(rewrite_expr(e, bindings, prefix, base));
+            return Stmt::Expr(rewrite_expr(e, bindings, base));
         }
     }
 }
-fn rewrite_block(b: Block, bindings: Map<String, String>, prefix: String, base: i64) -> Block {
+fn rewrite_block(b: Block, bindings: Map<String, String>, base: i64) -> Block {
     var stmts: Vec<Stmt> = Vec::new();
     var i = 0;
     while (i<len(b.stmts)) {
-        push(stmts, rewrite_stmt(b.stmts[i], bindings, prefix, base));
+        push(stmts, rewrite_stmt(b.stmts[i], bindings, base));
         i = i + 1;
     }
     return Block {
@@ -623,7 +629,7 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
                 i = i + 1;
             }
             let nret = rewrite_ty(f.ret, bindings);
-            let nbody = rewrite_block(f.body, bindings, prefix, base);
+            let nbody = rewrite_block(f.body, bindings, base);
             return Item::Func(Func {
                 name: prefix + f.name, type_params: ntps, params: params, ret: nret, body: nbody, span: shift_span(f.span, base),
             });
@@ -705,7 +711,7 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
                     pi = pi + 1;
                 }
                 let nret = rewrite_ty(f.ret, bindings);
-                let nbody = rewrite_block(f.body, bindings, prefix, base);
+                let nbody = rewrite_block(f.body, bindings, base);
                 push(methods, Func {
                     name: f.name, type_params: f.type_params, params: params, ret: nret, body: nbody, span: shift_span(f.span, base),
                 });
@@ -1039,6 +1045,7 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
             }
             ui2 = ui2 + 1;
         }
+        insert(b, "$", prefix);
         push(all_bindings, b);
         mi = mi + 1;
     }
