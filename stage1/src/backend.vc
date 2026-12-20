@@ -2639,14 +2639,7 @@ fn extract_self_obj_name() -> String {
     }
 }
 fn remove_dir(dir: String) {
-    var rargs: Vec<String> = Vec::new();
-    push(rargs, dir);
-    match (run_process("rmdir", rargs)) {
-        Result::Ok(_) => {
-        }
-        Result::Err(_) => {
-        }
-    }
+    remove_file(dir);
 }
 fn make_obj_dir() -> String {
     var margs: Vec<String> = Vec::new();

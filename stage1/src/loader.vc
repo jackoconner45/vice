@@ -52,7 +52,7 @@ fn parse_src(src: String) -> ParseResult {
             diags: lr.diags
         };
     }
-    return parse(lr.tokens);
+    return parse(lr.tokens, lr.tags);
 }
 fn diag_add_note(d: Diag, note: String) -> Diag {
     var out = d;

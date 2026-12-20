@@ -4,6 +4,7 @@ use lexer::{Tok, Token, tok_describe};
 use ast::{Ty, UnOp, BinOp, UseDecl, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, expr_new, Func, StructDef, EnumDef, TraitDef, ImplDef, Item, Program, empty_block, dummy_expr, pattern_span};
 struct Parser {
     toks: Vec<Token>,
+    tags: Vec<i64>,
     pos: i64,
     diags: Vec<Diag>,
     failed: bool,
@@ -170,11 +171,12 @@ fn dummy_pattern() -> Pattern {
 fn dummy_stmt() -> Stmt {
     return Stmt::Expr(dummy_expr());
 }
-fn parser_new(toks: Vec<Token>) -> Parser {
+fn parser_new(toks: Vec<Token>, tags: Vec<i64>) -> Parser {
     var tps: Vec<String> = Vec::new();
     var ds: Vec<Diag> = Vec::new();
     return Parser {
         toks: toks,
+        tags: tags,
         pos: 0,
         diags: ds,
         failed: false,
@@ -185,14 +187,16 @@ fn parser_new(toks: Vec<Token>) -> Parser {
 fn p_peek(p: Parser) -> Token {
     return p.toks[p.pos];
 }
-fn p_at(p: Parser, t: Tok) -> bool {
-    return p.toks[p.pos].tok == t;
+fn p_at(p: Parser, tag: i64) -> bool {
+    return p.tags[p.pos] == tag;
 }
 fn p_bump(p_in: Parser) -> PToken {
     var p = p_in;
-    let t = p.toks[p.pos];
-    if (p.pos + 1 < len(p.toks)) {
-        p.pos = p.pos + 1;
+    let toks = p.toks;
+    let pos = p.pos;
+    let t = toks[pos];
+    if (pos + 1 < len(toks)) {
+        p.pos = pos + 1;
     }
     return PToken {
         p: p,
@@ -285,8 +289,8 @@ fn is_item_start(p: Parser) -> bool {
 fn sync_top(p_in: Parser) -> Parser {
     var p = p_in;
     var looping = true;
-    while (looping && !p_at(p, Tok::Eof)) {
-        if (is_item_start(p) || p_at(p, Tok::Pub)) {
+    while (looping && !p_at(p, 51)) {
+        if (is_item_start(p) || p_at(p, 21)) {
             looping = false;
         } else {
             let r = p_bump(p);
@@ -303,24 +307,24 @@ fn sync_stmt(p_in: Parser, start: i64) -> SyncRes {
     }
     var looping = true;
     while (looping) {
-        if (p_at(p, Tok::Semi)) {
+        if (p_at(p, 31)) {
             let r = p_bump(p);
             p = r.p;
             looping = false;
             return SyncRes {
                 p: p, stop: false
             };
-        } else if (p_at(p, Tok::RBrace)) {
+        } else if (p_at(p, 25)) {
             looping = false;
             return SyncRes {
                 p: p, stop: false
             };
-        } else if (p_at(p, Tok::Fn) || p_at(p, Tok::Struct) || p_at(p, Tok::Enum) || p_at(p, Tok::Use) || p_at(p, Tok::Trait) || p_at(p, Tok::Impl)) {
+        } else if (p_at(p, 5) || p_at(p, 14) || p_at(p, 15) || p_at(p, 17) || p_at(p, 18) || p_at(p, 19)) {
             looping = false;
             return SyncRes {
                 p: p, stop: true
             };
-        } else if (p_at(p, Tok::Eof)) {
+        } else if (p_at(p, 51)) {
             looping = false;
             return SyncRes {
                 p: p, stop: true
@@ -334,13 +338,13 @@ fn sync_stmt(p_in: Parser, start: i64) -> SyncRes {
         p: p, stop: true
     };
 }
-fn p_expect(p_in: Parser, t: Tok, what: String) -> PToken {
-    if (p_at(p_in, t)) {
+fn p_expect(p_in: Parser, tag: i64, what: String) -> PToken {
+    if (p_at(p_in, tag)) {
         return p_bump(p_in);
     }
     let tok = p_peek(p_in);
     var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(tok.tok), span_new(tok.start, tok.end));
-    if (t == Tok::Semi) {
+    if (tag == 31) {
         let pos = tok.start;
         d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
     }
@@ -349,15 +353,7 @@ fn p_expect(p_in: Parser, t: Tok, what: String) -> PToken {
     };
 }
 fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
-    var ok = false;
-    match (p_in.toks[p_in.pos].tok) {
-        Tok::Ident(_) => {
-            ok = true;
-        }
-        _ => {
-        }
-    }
-    if (!ok) {
+    if (p_in.tags[p_in.pos] != 4) {
         let d = p_err_now(p_in, "expected " + what + ", found " + p_cur_desc(p_in));
         return PIdentSpan {
             p: p_set_fail(p_in, d), val: "", span: span_new(0, 0)
@@ -381,7 +377,7 @@ fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
 }
 fn parse_use(p_in: Parser) -> PUse {
     var p = p_in;
-    let kw = p_expect(p, Tok::Use, "`use`");
+    let kw = p_expect(p, 17, "`use`");
     let __h0_val = kw.val;
     p = kw.p;
     if (p.failed) {
@@ -397,7 +393,7 @@ fn parse_use(p_in: Parser) -> PUse {
             p: p, val: dummy_use()
         };
     }
-    let ccr = p_expect(p, Tok::ColonColon, "`::` after module name");
+    let ccr = p_expect(p, 30, "`::` after module name");
     p = ccr.p;
     if (p.failed) {
         return PUse {
@@ -405,11 +401,11 @@ fn parse_use(p_in: Parser) -> PUse {
         };
     }
     var names: Vec<String> = Vec::new();
-    if (p_at(p, Tok::LBrace)) {
+    if (p_at(p, 24)) {
         let br = p_bump(p);
         p = br.p;
         var looping = true;
-        while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+        while (looping && !p_at(p, 25) && !p_at(p, 51)) {
             let nr = p_expect_ident(p, "imported name");
             let __k20001_val = nr.val;
             p = nr.p;
@@ -419,14 +415,14 @@ fn parse_use(p_in: Parser) -> PUse {
                 };
             }
             push(names, __k20001_val);
-            if (p_at(p, Tok::Comma)) {
+            if (p_at(p, 28)) {
                 let cr = p_bump(p);
                 p = cr.p;
             } else {
                 looping = false;
             }
         }
-        let rb = p_expect(p, Tok::RBrace, "`}` after import list");
+        let rb = p_expect(p, 25, "`}` after import list");
         p = rb.p;
         if (p.failed) {
             return PUse {
@@ -444,7 +440,7 @@ fn parse_use(p_in: Parser) -> PUse {
         }
         push(names, __k20002_val);
     }
-    let sr = p_expect(p, Tok::Semi, "`;` after `use`");
+    let sr = p_expect(p, 31, "`;` after `use`");
     p = sr.p;
     if (p.failed) {
         return PUse {
@@ -460,7 +456,7 @@ fn parse_use(p_in: Parser) -> PUse {
 fn parse_type_params(p_in: Parser) -> PTypeParams {
     var p = p_in;
     var out: Vec<TypeParam> = Vec::new();
-    if (!p_at(p, Tok::Lt)) {
+    if (!p_at(p, 44)) {
         return PTypeParams {
             p: p, val: out
         };
@@ -468,7 +464,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
     let lt = p_bump(p);
     p = lt.p;
     var looping = true;
-    while (looping && !p_at(p, Tok::Gt) && !p_at(p, Tok::Eof)) {
+    while (looping && !p_at(p, 46) && !p_at(p, 51)) {
         let nr = p_expect_ident(p, "type parameter name");
         let __h1_val = nr.val;
         let __h1_span = nr.span;
@@ -479,7 +475,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
             };
         }
         var bounds: Vec<String> = Vec::new();
-        if (p_at(p, Tok::Colon)) {
+        if (p_at(p, 29)) {
             let cr = p_bump(p);
             p = cr.p;
             var more = true;
@@ -493,7 +489,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
                     };
                 }
                 push(bounds, join(__k20003_val, "::"));
-                if (p_at(p, Tok::Plus)) {
+                if (p_at(p, 36)) {
                     let plr = p_bump(p);
                     p = plr.p;
                 } else {
@@ -518,14 +514,14 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
         push(out, TypeParam {
             name: __h1_val, bounds: bounds, span: __h1_span
         });
-        if (p_at(p, Tok::Comma)) {
+        if (p_at(p, 28)) {
             let cr2 = p_bump(p);
             p = cr2.p;
         } else {
             looping = false;
         }
     }
-    let gt = p_expect(p, Tok::Gt, "`>` after type parameters");
+    let gt = p_expect(p, 46, "`>` after type parameters");
     p = gt.p;
     return PTypeParams {
         p: p, val: out
@@ -534,7 +530,7 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
 fn parse_params(p_in: Parser) -> PParams {
     var p = p_in;
     var params: Vec<Param> = Vec::new();
-    let lp = p_expect(p, Tok::LParen, "`(` after function name");
+    let lp = p_expect(p, 22, "`(` after function name");
     p = lp.p;
     if (p.failed) {
         return PParams {
@@ -542,7 +538,7 @@ fn parse_params(p_in: Parser) -> PParams {
         };
     }
     var looping = true;
-    while (looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+    while (looping && !p_at(p, 23) && !p_at(p, 51)) {
         let nr = p_expect_ident(p, "parameter name");
         let __h2_val = nr.val;
         let __h2_span = nr.span;
@@ -552,7 +548,7 @@ fn parse_params(p_in: Parser) -> PParams {
                 p: p, val: params
             };
         }
-        let cr = p_expect(p, Tok::Colon, "`:` after parameter name");
+        let cr = p_expect(p, 29, "`:` after parameter name");
         p = cr.p;
         if (p.failed) {
             return PParams {
@@ -584,14 +580,14 @@ fn parse_params(p_in: Parser) -> PParams {
         push(params, Param {
             name: __h2_val, ty: __k20004_val, span: __h2_span
         });
-        if (p_at(p, Tok::Comma)) {
+        if (p_at(p, 28)) {
             let cr2 = p_bump(p);
             p = cr2.p;
         } else {
             looping = false;
         }
     }
-    let rp = p_expect(p, Tok::RParen, "`)` after parameters");
+    let rp = p_expect(p, 23, "`)` after parameters");
     p = rp.p;
     return PParams {
         p: p, val: params
@@ -599,7 +595,7 @@ fn parse_params(p_in: Parser) -> PParams {
 }
 fn parse_fn_decl(p_in: Parser) -> PFunc {
     var p = p_in;
-    let kw = p_expect(p, Tok::Fn, "`fn`");
+    let kw = p_expect(p, 5, "`fn`");
     let __h3_val = kw.val;
     p = kw.p;
     if (p.failed) {
@@ -635,7 +631,7 @@ fn parse_fn_decl(p_in: Parser) -> PFunc {
         };
     }
     var ret = Ty::Unit;
-    if (p_at(p, Tok::Arrow)) {
+    if (p_at(p, 32)) {
         let ar = p_bump(p);
         p = ar.p;
         let rt = parse_type(p);
@@ -666,7 +662,7 @@ fn parse_fn_decl(p_in: Parser) -> PFunc {
 }
 fn parse_trait_decl(p_in: Parser) -> PTrait {
     var p = p_in;
-    let kw = p_expect(p, Tok::Trait, "`trait`");
+    let kw = p_expect(p, 18, "`trait`");
     let __h4_val = kw.val;
     p = kw.p;
     if (p.failed) {
@@ -682,7 +678,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
             p: p, val: dummy_trait()
         };
     }
-    let lb = p_expect(p, Tok::LBrace, "`{` after trait name");
+    let lb = p_expect(p, 24, "`{` after trait name");
     p = lb.p;
     if (p.failed) {
         return PTrait {
@@ -691,8 +687,8 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
     }
     var methods: Vec<TraitMethod> = Vec::new();
     var looping = true;
-    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
-        let fkw = p_expect(p, Tok::Fn, "`fn` in trait");
+    while (looping && !p_at(p, 25) && !p_at(p, 51)) {
+        let fkw = p_expect(p, 5, "`fn` in trait");
         let __k20011_val = fkw.val;
         p = fkw.p;
         if (p.failed) {
@@ -717,7 +713,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
             };
         }
         var ret = Ty::Unit;
-        if (p_at(p, Tok::Arrow)) {
+        if (p_at(p, 32)) {
             let ar = p_bump(p);
             p = ar.p;
             let rt = parse_type(p);
@@ -730,7 +726,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
             }
             ret = __k20014_val;
         }
-        let sr = p_expect(p, Tok::Semi, "`;` after trait method signature");
+        let sr = p_expect(p, 31, "`;` after trait method signature");
         p = sr.p;
         if (p.failed) {
             return PTrait {
@@ -741,7 +737,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
             name: __k20012_val, params: __k20013_val, ret: ret, span: span_new(__k20011_val.start, __k20011_val.end)
         });
     }
-    let rb = p_expect(p, Tok::RBrace, "`}` after trait methods");
+    let rb = p_expect(p, 25, "`}` after trait methods");
     p = rb.p;
     if (p.failed) {
         return PTrait {
@@ -756,7 +752,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
 }
 fn parse_impl_decl(p_in: Parser) -> PImpl {
     var p = p_in;
-    let kw = p_expect(p, Tok::Impl, "`impl`");
+    let kw = p_expect(p, 19, "`impl`");
     let __h5_val = kw.val;
     p = kw.p;
     if (p.failed) {
@@ -772,7 +768,7 @@ fn parse_impl_decl(p_in: Parser) -> PImpl {
             p: p, val: dummy_impl()
         };
     }
-    let fr = p_expect(p, Tok::For, "`for` in impl");
+    let fr = p_expect(p, 20, "`for` in impl");
     p = fr.p;
     if (p.failed) {
         return PImpl {
@@ -787,7 +783,7 @@ fn parse_impl_decl(p_in: Parser) -> PImpl {
             p: p, val: dummy_impl()
         };
     }
-    let lb = p_expect(p, Tok::LBrace, "`{` after impl target");
+    let lb = p_expect(p, 24, "`{` after impl target");
     p = lb.p;
     if (p.failed) {
         return PImpl {
@@ -796,7 +792,7 @@ fn parse_impl_decl(p_in: Parser) -> PImpl {
     }
     var methods: Vec<Func> = Vec::new();
     var looping = true;
-    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+    while (looping && !p_at(p, 25) && !p_at(p, 51)) {
         let mr = parse_fn_decl(p);
         let __k20017_val = mr.val;
         p = mr.p;
@@ -807,7 +803,7 @@ fn parse_impl_decl(p_in: Parser) -> PImpl {
         }
         push(methods, __k20017_val);
     }
-    let rb = p_expect(p, Tok::RBrace, "`}` after impl methods");
+    let rb = p_expect(p, 25, "`}` after impl methods");
     p = rb.p;
     if (p.failed) {
         return PImpl {
@@ -835,7 +831,7 @@ fn parse_path(p_in: Parser, what: String) -> PPath {
     var path: Vec<String> = Vec::new();
     push(path, __h6_val);
     var looping = true;
-    while (looping && p_at(p, Tok::ColonColon)) {
+    while (looping && p_at(p, 30)) {
         let ccr = p_bump(p);
         p = ccr.p;
         let seg = p_expect_ident(p, "path segment");
@@ -854,10 +850,10 @@ fn parse_path(p_in: Parser, what: String) -> PPath {
 }
 fn parse_type(p_in: Parser) -> PTy {
     var p = p_in;
-    if (p_at(p, Tok::Fn)) {
+    if (p_at(p, 5)) {
         let kw = p_bump(p);
         p = kw.p;
-        let lp = p_expect(p, Tok::LParen, "`(` in function type");
+        let lp = p_expect(p, 22, "`(` in function type");
         p = lp.p;
         if (p.failed) {
             return PTy {
@@ -866,7 +862,7 @@ fn parse_type(p_in: Parser) -> PTy {
         }
         var args: Vec<Ty> = Vec::new();
         var looping = true;
-        while (looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+        while (looping && !p_at(p, 23) && !p_at(p, 51)) {
             let tr = parse_type(p);
             let __h7_val = tr.val;
             p = tr.p;
@@ -876,14 +872,14 @@ fn parse_type(p_in: Parser) -> PTy {
                 };
             }
             push(args, __h7_val);
-            if (p_at(p, Tok::Comma)) {
+            if (p_at(p, 28)) {
                 let cr = p_bump(p);
                 p = cr.p;
             } else {
                 looping = false;
             }
         }
-        let rp = p_expect(p, Tok::RParen, "`)` in function type");
+        let rp = p_expect(p, 23, "`)` in function type");
         p = rp.p;
         if (p.failed) {
             return PTy {
@@ -891,7 +887,7 @@ fn parse_type(p_in: Parser) -> PTy {
             };
         }
         var ret = Ty::Unit;
-        if (p_at(p, Tok::Arrow)) {
+        if (p_at(p, 32)) {
             let ar = p_bump(p);
             p = ar.p;
             let rt = parse_type(p);
@@ -908,10 +904,10 @@ fn parse_type(p_in: Parser) -> PTy {
             p: p, val: Ty::Fn(args, ret)
         };
     }
-    if (p_at(p, Tok::LParen)) {
+    if (p_at(p, 22)) {
         let lp = p_bump(p);
         p = lp.p;
-        let rp = p_expect(p, Tok::RParen, "`)`");
+        let rp = p_expect(p, 23, "`)`");
         p = rp.p;
         if (p.failed) {
             return PTy {
@@ -922,7 +918,7 @@ fn parse_type(p_in: Parser) -> PTy {
             p: p, val: Ty::Unit
         };
     }
-    if (p_at(p, Tok::LBracket)) {
+    if (p_at(p, 26)) {
         let lb = p_bump(p);
         p = lb.p;
         let er = parse_type(p);
@@ -933,7 +929,7 @@ fn parse_type(p_in: Parser) -> PTy {
                 p: p, val: Ty::Unit
             };
         }
-        let sr = p_expect(p, Tok::Semi, "`;` in array type");
+        let sr = p_expect(p, 31, "`;` in array type");
         p = sr.p;
         if (p.failed) {
             return PTy {
@@ -965,7 +961,7 @@ fn parse_type(p_in: Parser) -> PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
         }
-        let rb = p_expect(p, Tok::RBracket, "`]` after array type");
+        let rb = p_expect(p, 27, "`]` after array type");
         p = rb.p;
         if (p.failed) {
             return PTy {
@@ -986,11 +982,11 @@ fn parse_type(p_in: Parser) -> PTy {
         };
     }
     var args: Vec<Ty> = Vec::new();
-    if (p_at(p, Tok::Lt)) {
+    if (p_at(p, 44)) {
         let lt = p_bump(p);
         p = lt.p;
         var looping2 = true;
-        while (looping2 && !p_at(p, Tok::Gt) && !p_at(p, Tok::Eof)) {
+        while (looping2 && !p_at(p, 46) && !p_at(p, 51)) {
             let tr = parse_type(p);
             let __k20020_val = tr.val;
             p = tr.p;
@@ -1000,14 +996,14 @@ fn parse_type(p_in: Parser) -> PTy {
                 };
             }
             push(args, __k20020_val);
-            if (p_at(p, Tok::Comma)) {
+            if (p_at(p, 28)) {
                 let cr = p_bump(p);
                 p = cr.p;
             } else {
                 looping2 = false;
             }
         }
-        let gt = p_expect(p, Tok::Gt, "`>` after type arguments");
+        let gt = p_expect(p, 46, "`>` after type arguments");
         p = gt.p;
         if (p.failed) {
             return PTy {
@@ -1078,7 +1074,7 @@ fn parse_type(p_in: Parser) -> PTy {
 }
 fn parse_struct_decl(p_in: Parser) -> PStruct {
     var p = p_in;
-    let kw = p_expect(p, Tok::Struct, "`struct`");
+    let kw = p_expect(p, 14, "`struct`");
     let __h11_val = kw.val;
     p = kw.p;
     if (p.failed) {
@@ -1104,7 +1100,7 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
     }
     let saved = p.type_params;
     p = p_add_tps(p, __k20022_val);
-    let lb = p_expect(p, Tok::LBrace, "`{` after struct name");
+    let lb = p_expect(p, 24, "`{` after struct name");
     p = lb.p;
     if (p.failed) {
         p = p_restore_tps(p, saved);
@@ -1114,7 +1110,7 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
     }
     var fields: Vec<Field> = Vec::new();
     var looping = true;
-    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+    while (looping && !p_at(p, 25) && !p_at(p, 51)) {
         let fr = p_expect_ident(p, "field name");
         let __k20023_val = fr.val;
         let __k20024_span = fr.span;
@@ -1125,7 +1121,7 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
                 p: p, val: dummy_struct()
             };
         }
-        let cr = p_expect(p, Tok::Colon, "`:` after field name");
+        let cr = p_expect(p, 29, "`:` after field name");
         p = cr.p;
         if (p.failed) {
             p = p_restore_tps(p, saved);
@@ -1161,14 +1157,14 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
         push(fields, Field {
             name: __k20023_val, ty: __k20025_val, span: __k20024_span
         });
-        if (p_at(p, Tok::Comma)) {
+        if (p_at(p, 28)) {
             let cr2 = p_bump(p);
             p = cr2.p;
         } else {
             looping = false;
         }
     }
-    let rb = p_expect(p, Tok::RBrace, "`}` after struct fields");
+    let rb = p_expect(p, 25, "`}` after struct fields");
     p = rb.p;
     p = p_restore_tps(p, saved);
     if (p.failed) {
@@ -1184,7 +1180,7 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
 }
 fn parse_enum_decl(p_in: Parser) -> PEnum {
     var p = p_in;
-    let kw = p_expect(p, Tok::Enum, "`enum`");
+    let kw = p_expect(p, 15, "`enum`");
     let __h12_val = kw.val;
     p = kw.p;
     if (p.failed) {
@@ -1210,7 +1206,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
     }
     let saved = p.type_params;
     p = p_add_tps(p, __k20027_val);
-    let lb = p_expect(p, Tok::LBrace, "`{` after enum name");
+    let lb = p_expect(p, 24, "`{` after enum name");
     p = lb.p;
     if (p.failed) {
         p = p_restore_tps(p, saved);
@@ -1220,7 +1216,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
     }
     var variants: Vec<VariantDef> = Vec::new();
     var looping = true;
-    while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+    while (looping && !p_at(p, 25) && !p_at(p, 51)) {
         let vr = p_expect_ident(p, "variant name");
         let __k20028_val = vr.val;
         let __k20029_span = vr.span;
@@ -1232,11 +1228,11 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
             };
         }
         var fields: Vec<Ty> = Vec::new();
-        if (p_at(p, Tok::LParen)) {
+        if (p_at(p, 22)) {
             let lp = p_bump(p);
             p = lp.p;
             var f_looping = true;
-            while (f_looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+            while (f_looping && !p_at(p, 23) && !p_at(p, 51)) {
                 let tr = parse_type(p);
                 let __k20030_val = tr.val;
                 p = tr.p;
@@ -1247,14 +1243,14 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
                     };
                 }
                 push(fields, __k20030_val);
-                if (p_at(p, Tok::Comma)) {
+                if (p_at(p, 28)) {
                     let cr = p_bump(p);
                     p = cr.p;
                 } else {
                     f_looping = false;
                 }
             }
-            let rp = p_expect(p, Tok::RParen, "`)` after variant fields");
+            let rp = p_expect(p, 23, "`)` after variant fields");
             p = rp.p;
             if (p.failed) {
                 p = p_restore_tps(p, saved);
@@ -1282,14 +1278,14 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
         push(variants, VariantDef {
             name: __k20028_val, fields: fields, span: __k20029_span
         });
-        if (p_at(p, Tok::Comma)) {
+        if (p_at(p, 28)) {
             let cr2 = p_bump(p);
             p = cr2.p;
         } else {
             looping = false;
         }
     }
-    let rb = p_expect(p, Tok::RBrace, "`}` after enum variants");
+    let rb = p_expect(p, 25, "`}` after enum variants");
     p = rb.p;
     p = p_restore_tps(p, saved);
     if (p.failed) {
@@ -1305,7 +1301,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
 }
 fn parse_block(p_in: Parser) -> PBlock {
     var p = p_in;
-    let lb = p_expect(p, Tok::LBrace, "`{`");
+    let lb = p_expect(p, 24, "`{`");
     p = lb.p;
     if (p.failed) {
         return PBlock {
@@ -1315,15 +1311,15 @@ fn parse_block(p_in: Parser) -> PBlock {
     var stmts: Vec<Stmt> = Vec::new();
     var looping = true;
     while (looping) {
-        if (p_at(p, Tok::RBrace)) {
+        if (p_at(p, 25)) {
             let rb = p_bump(p);
             p = rb.p;
             looping = false;
-        } else if (p_at(p, Tok::Eof)) {
+        } else if (p_at(p, 51)) {
             let d = p_err_now(p, "unexpected end of file inside block, expected `}`");
             p = p_push_diag(p, d);
             looping = false;
-        } else if (is_item_start(p) || p_at(p, Tok::Pub)) {
+        } else if (is_item_start(p) || p_at(p, 21)) {
             let d = p_err_now(p, "expected `}` before top-level item");
             p = p_push_diag(p, d);
             looping = false;
@@ -1356,14 +1352,14 @@ fn parse_block(p_in: Parser) -> PBlock {
 }
 fn parse_else_branch(p_in: Parser) -> PElse {
     var p = p_in;
-    if (!p_at(p, Tok::Else)) {
+    if (!p_at(p, 9)) {
         return PElse {
             p: p, val: Option::None
         };
     }
     let er = p_bump(p);
     p = er.p;
-    if (p_at(p, Tok::If)) {
+    if (p_at(p, 8)) {
         let nested = parse_stmt(p);
         let __h14_val = nested.val;
         p = nested.p;
@@ -1394,8 +1390,8 @@ fn parse_else_branch(p_in: Parser) -> PElse {
 }
 fn parse_stmt(p_in: Parser) -> PStmt {
     var p = p_in;
-    if (p_at(p, Tok::Let) || p_at(p, Tok::Var)) {
-        let mutable = p_at(p, Tok::Var);
+    if (p_at(p, 6) || p_at(p, 7)) {
+        let mutable = p_at(p, 7);
         let kw = p_bump(p);
         p = kw.p;
         let nr = p_expect_ident(p, "variable name");
@@ -1408,7 +1404,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             };
         }
         var ty_ann: Option<Ty> = Option::None;
-        if (p_at(p, Tok::Colon)) {
+        if (p_at(p, 29)) {
             let cr = p_bump(p);
             p = cr.p;
             let tr = parse_type(p);
@@ -1421,7 +1417,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }
             ty_ann = Option::Some(__k20032_val);
         }
-        let ar = p_expect(p, Tok::Assign, "`=` after variable name");
+        let ar = p_expect(p, 41, "`=` after variable name");
         p = ar.p;
         if (p.failed) {
             return PStmt {
@@ -1436,7 +1432,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let sr = p_expect(p, Tok::Semi, "`;` after statement");
+        let sr = p_expect(p, 31, "`;` after statement");
         p = sr.p;
         if (p.failed) {
             return PStmt {
@@ -1449,11 +1445,11 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }),
         };
     }
-    if (p_at(p, Tok::If)) {
+    if (p_at(p, 8)) {
         let kw = p_bump(p);
         let __h17_val = kw.val;
         p = kw.p;
-        let lp = p_expect(p, Tok::LParen, "`(` after `if`");
+        let lp = p_expect(p, 22, "`(` after `if`");
         p = lp.p;
         if (p.failed) {
             return PStmt {
@@ -1468,7 +1464,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let rp = p_expect(p, Tok::RParen, "`)` after condition");
+        let rp = p_expect(p, 23, "`)` after condition");
         p = rp.p;
         if (p.failed) {
             return PStmt {
@@ -1497,11 +1493,11 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }),
         };
     }
-    if (p_at(p, Tok::While)) {
+    if (p_at(p, 10)) {
         let kw = p_bump(p);
         let __h18_val = kw.val;
         p = kw.p;
-        let lp = p_expect(p, Tok::LParen, "`(` after `while`");
+        let lp = p_expect(p, 22, "`(` after `while`");
         p = lp.p;
         if (p.failed) {
             return PStmt {
@@ -1516,7 +1512,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let rp = p_expect(p, Tok::RParen, "`)` after condition");
+        let rp = p_expect(p, 23, "`)` after condition");
         p = rp.p;
         if (p.failed) {
             return PStmt {
@@ -1537,11 +1533,11 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }),
         };
     }
-    if (p_at(p, Tok::Match)) {
+    if (p_at(p, 16)) {
         let kw = p_bump(p);
         let __h19_val = kw.val;
         p = kw.p;
-        let lp = p_expect(p, Tok::LParen, "`(` after `match`");
+        let lp = p_expect(p, 22, "`(` after `match`");
         p = lp.p;
         if (p.failed) {
             return PStmt {
@@ -1556,14 +1552,14 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let rp = p_expect(p, Tok::RParen, "`)` after match scrutinee");
+        let rp = p_expect(p, 23, "`)` after match scrutinee");
         p = rp.p;
         if (p.failed) {
             return PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let lb = p_expect(p, Tok::LBrace, "`{` after match scrutinee");
+        let lb = p_expect(p, 24, "`{` after match scrutinee");
         p = lb.p;
         if (p.failed) {
             return PStmt {
@@ -1572,7 +1568,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         var arms: Vec<MatchArm> = Vec::new();
         var looping = true;
-        while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+        while (looping && !p_at(p, 25) && !p_at(p, 51)) {
             if (len(p.diags) >= 20) {
                 looping = false;
             } else {
@@ -1591,7 +1587,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                     }
                 } else {
                     let arm_span = pattern_span(__k20040_val);
-                    let fa = p_expect(p, Tok::FatArrow, "`=>` after pattern");
+                    let fa = p_expect(p, 33, "`=>` after pattern");
                     p = fa.p;
                     if (p.failed) {
                         p = p_push_diag(p, p.err);
@@ -1624,7 +1620,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 }
             }
         }
-        let rb = p_expect(p, Tok::RBrace, "`}` after match arms");
+        let rb = p_expect(p, 25, "`}` after match arms");
         p = rb.p;
         if (p.failed) {
             return PStmt {
@@ -1637,12 +1633,12 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }),
         };
     }
-    if (p_at(p, Tok::Return)) {
+    if (p_at(p, 11)) {
         let kw = p_bump(p);
         let __h20_val = kw.val;
         p = kw.p;
         var value: Option<Expr> = Option::None;
-        if (!p_at(p, Tok::Semi)) {
+        if (!p_at(p, 31)) {
             let er2 = parse_expr(p);
             let __k20045_val = er2.val;
             p = er2.p;
@@ -1653,7 +1649,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }
             value = Option::Some(__k20045_val);
         }
-        let sr = p_expect(p, Tok::Semi, "`;` after `return`");
+        let sr = p_expect(p, 31, "`;` after `return`");
         p = sr.p;
         if (p.failed) {
             return PStmt {
@@ -1674,7 +1670,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             p: p, val: dummy_stmt()
         };
     }
-    if (p_at(p, Tok::Assign)) {
+    if (p_at(p, 41)) {
         let eq = p_bump(p);
         let __k20046_val = eq.val;
         p = eq.p;
@@ -1686,7 +1682,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                 p: p, val: dummy_stmt()
             };
         }
-        let sr = p_expect(p, Tok::Semi, "`;` after assignment");
+        let sr = p_expect(p, 31, "`;` after assignment");
         p = sr.p;
         if (p.failed) {
             return PStmt {
@@ -1699,7 +1695,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             }),
         };
     }
-    let sr2 = p_expect(p, Tok::Semi, "`;` after expression");
+    let sr2 = p_expect(p, 31, "`;` after expression");
     p = sr2.p;
     if (p.failed) {
         return PStmt {
@@ -1758,11 +1754,11 @@ fn parse_pattern(p_in: Parser) -> PPat {
                     p: p, val: Pattern::Wild(sp)
                 };
             }
-            if (p_at(p, Tok::ColonColon)) {
+            if (p_at(p, 30)) {
                 var path: Vec<String> = Vec::new();
                 push(path, name);
                 var looping = true;
-                while (looping && p_at(p, Tok::ColonColon)) {
+                while (looping && p_at(p, 30)) {
                     let ccr = p_bump(p);
                     p = ccr.p;
                     let seg = p_expect_ident(p, "variant path segment");
@@ -1785,11 +1781,11 @@ fn parse_pattern(p_in: Parser) -> PPat {
                     }
                 }
                 var subs: Vec<Pattern> = Vec::new();
-                if (p_at(p, Tok::LParen)) {
+                if (p_at(p, 22)) {
                     let lp = p_bump(p);
                     p = lp.p;
                     var s_looping = true;
-                    while (s_looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+                    while (s_looping && !p_at(p, 23) && !p_at(p, 51)) {
                         let sr = parse_pattern(p);
                         let __h23_val = sr.val;
                         p = sr.p;
@@ -1799,14 +1795,14 @@ fn parse_pattern(p_in: Parser) -> PPat {
                             };
                         }
                         push(subs, __h23_val);
-                        if (p_at(p, Tok::Comma)) {
+                        if (p_at(p, 28)) {
                             let cr = p_bump(p);
                             p = cr.p;
                         } else {
                             s_looping = false;
                         }
                     }
-                    let rp = p_expect(p, Tok::RParen, "`)` after pattern fields");
+                    let rp = p_expect(p, 23, "`)` after pattern fields");
                     p = rp.p;
                     if (p.failed) {
                         return PPat {
@@ -1946,7 +1942,7 @@ fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
 }
 fn parse_unary(p_in: Parser) -> PExpr {
     var p = p_in;
-    if (p_at(p, Tok::Minus)) {
+    if (p_at(p, 37)) {
         let tr = p_bump(p);
         let __h25_val = tr.val;
         p = tr.p;
@@ -1963,7 +1959,7 @@ fn parse_unary(p_in: Parser) -> PExpr {
             p: p, val: expr_new(ExprKind::Unary(UnOp::Neg, __k20050_val), sp)
         };
     }
-    if (p_at(p, Tok::Bang)) {
+    if (p_at(p, 50)) {
         let tr = p_bump(p);
         let __h26_val = tr.val;
         p = tr.p;
@@ -1995,13 +1991,13 @@ fn parse_postfix(p_in: Parser) -> PExpr {
     var e = __h27_val;
     var looping = true;
     while (looping) {
-        if (p_at(p, Tok::Question)) {
+        if (p_at(p, 35)) {
             let tr = p_bump(p);
             let __k20052_val = tr.val;
             p = tr.p;
             let sp = span_new(e.span.start, __k20052_val.end);
             e = expr_new(ExprKind::Try(e), sp);
-        } else if (p_at(p, Tok::Dot)) {
+        } else if (p_at(p, 34)) {
             let dot = p_bump(p);
             p = dot.p;
             let fr = p_expect_ident(p, "field name");
@@ -2017,7 +2013,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             e = expr_new(ExprKind::Field(FieldExpr {
                 base: e, field: __k20054_val
             }), sp);
-        } else if (p_at(p, Tok::LBracket)) {
+        } else if (p_at(p, 26)) {
             let lb = p_bump(p);
             p = lb.p;
             let ir = parse_expr(p);
@@ -2028,7 +2024,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
                     p: p, val: dummy_expr()
                 };
             }
-            let cr = p_expect(p, Tok::RBracket, "`]` after index");
+            let cr = p_expect(p, 27, "`]` after index");
             let __k20056_val = cr.val;
             p = cr.p;
             if (p.failed) {
@@ -2051,9 +2047,9 @@ fn parse_postfix(p_in: Parser) -> PExpr {
 fn parse_primary(p_in: Parser) -> PExpr {
     var p = p_in;
     let t = p_peek(p);
-    let span = span_new(t.start, t.end);
     match (t.tok) {
         Tok::Int(v) => {
+            let span = span_new(t.start, t.end);
             let r = p_bump(p);
             p = r.p;
             return PExpr {
@@ -2061,6 +2057,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::Float(v) => {
+            let span = span_new(t.start, t.end);
             let r = p_bump(p);
             p = r.p;
             return PExpr {
@@ -2068,6 +2065,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::True => {
+            let span = span_new(t.start, t.end);
             let r = p_bump(p);
             p = r.p;
             return PExpr {
@@ -2075,6 +2073,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::False => {
+            let span = span_new(t.start, t.end);
             let r = p_bump(p);
             p = r.p;
             return PExpr {
@@ -2082,6 +2081,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::Str(s) => {
+            let span = span_new(t.start, t.end);
             let r = p_bump(p);
             p = r.p;
             return PExpr {
@@ -2089,6 +2089,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::Fn => {
+            let span = span_new(t.start, t.end);
             let kw = p_bump(p);
             p = kw.p;
             let pr = parse_params(p);
@@ -2100,7 +2101,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 };
             }
             var ret = Ty::Unit;
-            if (p_at(p, Tok::Arrow)) {
+            if (p_at(p, 32)) {
                 let ar = p_bump(p);
                 p = ar.p;
                 let rt = parse_type(p);
@@ -2140,12 +2141,12 @@ fn parse_primary(p_in: Parser) -> PExpr {
             }
             let path = __h29_val;
             let pspan = __h29_span;
-            if (len(path) == 1 && p_at(p, Tok::LBrace)) {
+            if (len(path) == 1 && p_at(p, 24)) {
                 let lb = p_bump(p);
                 p = lb.p;
                 var fields: Vec<FieldInit> = Vec::new();
                 var looping = true;
-                while (looping && !p_at(p, Tok::RBrace) && !p_at(p, Tok::Eof)) {
+                while (looping && !p_at(p, 25) && !p_at(p, 51)) {
                     let fr = p_expect_ident(p, "field name");
                     let __k20059_val = fr.val;
                     let __k20060_span = fr.span;
@@ -2155,7 +2156,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                             p: p, val: dummy_expr()
                         };
                     }
-                    let cr = p_expect(p, Tok::Colon, "`:` after field name");
+                    let cr = p_expect(p, 29, "`:` after field name");
                     p = cr.p;
                     if (p.failed) {
                         return PExpr {
@@ -2173,14 +2174,14 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     push(fields, FieldInit {
                         name: __k20059_val, value: __k20061_val, span: __k20060_span
                     });
-                    if (p_at(p, Tok::Comma)) {
+                    if (p_at(p, 28)) {
                         let cr2 = p_bump(p);
                         p = cr2.p;
                     } else {
                         looping = false;
                     }
                 }
-                let close = p_expect(p, Tok::RBrace, "`}` after struct literal");
+                let close = p_expect(p, 25, "`}` after struct literal");
                 let __k20062_val = close.val;
                 p = close.p;
                 if (p.failed) {
@@ -2195,12 +2196,12 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     }), end),
                 };
             }
-            if (p_at(p, Tok::LParen)) {
+            if (p_at(p, 22)) {
                 let lp = p_bump(p);
                 p = lp.p;
                 var args: Vec<Expr> = Vec::new();
                 var a_looping = true;
-                while (a_looping && !p_at(p, Tok::RParen) && !p_at(p, Tok::Eof)) {
+                while (a_looping && !p_at(p, 23) && !p_at(p, 51)) {
                     let ar = parse_expr(p);
                     let __k20063_val = ar.val;
                     p = ar.p;
@@ -2210,14 +2211,14 @@ fn parse_primary(p_in: Parser) -> PExpr {
                         };
                     }
                     push(args, __k20063_val);
-                    if (p_at(p, Tok::Comma)) {
+                    if (p_at(p, 28)) {
                         let cr = p_bump(p);
                         p = cr.p;
                     } else {
                         a_looping = false;
                     }
                 }
-                let close = p_expect(p, Tok::RParen, "`)` after arguments");
+                let close = p_expect(p, 23, "`)` after arguments");
                 let __k20064_val = close.val;
                 p = close.p;
                 if (p.failed) {
@@ -2252,7 +2253,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     p: p, val: dummy_expr()
                 };
             }
-            let rp = p_expect(p, Tok::RParen, "`)`");
+            let rp = p_expect(p, 23, "`)`");
             p = rp.p;
             if (p.failed) {
                 return PExpr {
@@ -2264,9 +2265,10 @@ fn parse_primary(p_in: Parser) -> PExpr {
             };
         }
         Tok::LBracket => {
+            let span = span_new(t.start, t.end);
             let lb = p_bump(p);
             p = lb.p;
-            if (p_at(p, Tok::RBracket)) {
+            if (p_at(p, 27)) {
                 let close = p_bump(p);
                 let __h31_val = close.val;
                 p = close.p;
@@ -2283,7 +2285,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     p: p, val: dummy_expr()
                 };
             }
-            if (p_at(p, Tok::Semi)) {
+            if (p_at(p, 31)) {
                 let sr = p_bump(p);
                 p = sr.p;
                 let nr = p_bump(p);
@@ -2311,7 +2313,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                         p: p_set_fail(p, d), val: dummy_expr()
                     };
                 }
-                let close = p_expect(p, Tok::RBracket, "`]` after array repeat");
+                let close = p_expect(p, 27, "`]` after array repeat");
                 let __k20066_val = close.val;
                 p = close.p;
                 if (p.failed) {
@@ -2326,10 +2328,10 @@ fn parse_primary(p_in: Parser) -> PExpr {
             var elems: Vec<Expr> = Vec::new();
             push(elems, __h32_val);
             var looping2 = true;
-            while (looping2 && p_at(p, Tok::Comma)) {
+            while (looping2 && p_at(p, 28)) {
                 let cr = p_bump(p);
                 p = cr.p;
-                if (p_at(p, Tok::RBracket)) {
+                if (p_at(p, 27)) {
                     looping2 = false;
                 } else {
                     let er = parse_expr(p);
@@ -2343,7 +2345,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     push(elems, __k20067_val);
                 }
             }
-            let close = p_expect(p, Tok::RBracket, "`]` after array literal");
+            let close = p_expect(p, 27, "`]` after array literal");
             let __k20068_val = close.val;
             p = close.p;
             if (p.failed) {
@@ -2363,19 +2365,19 @@ fn parse_primary(p_in: Parser) -> PExpr {
         }
     }
 }
-fn parse(toks: Vec<Token>) -> ParseResult {
-    var p = parser_new(toks);
+fn parse(toks: Vec<Token>, tags: Vec<i64>) -> ParseResult {
+    var p = parser_new(toks, tags);
     var tops: Vec<TopItem> = Vec::new();
     var looping = true;
-    while (looping && !p_at(p, Tok::Eof) && len(p.diags)<20) {
-        if (p_at(p, Tok::Semi) || p_at(p, Tok::Pub)) {
+    while (looping && !p_at(p, 51) && len(p.diags)<20) {
+        if (p_at(p, 31) || p_at(p, 21)) {
             let r = p_bump(p);
             p = r.p;
         } else {
             let start = p.pos;
             var top_val = TopItem::Item(dummy_item());
             var success = false;
-            if (p_at(p, Tok::Fn)) {
+            if (p_at(p, 5)) {
                 let r = parse_fn_decl(p);
                 let __h33_val = r.val;
                 p = r.p;
@@ -2383,7 +2385,7 @@ fn parse(toks: Vec<Token>) -> ParseResult {
                     top_val = TopItem::Item(Item::Func(__h33_val));
                     success = true;
                 }
-            } else if (p_at(p, Tok::Struct)) {
+            } else if (p_at(p, 14)) {
                 let r = parse_struct_decl(p);
                 let __h34_val = r.val;
                 p = r.p;
@@ -2391,7 +2393,7 @@ fn parse(toks: Vec<Token>) -> ParseResult {
                     top_val = TopItem::Item(Item::Struct(__h34_val));
                     success = true;
                 }
-            } else if (p_at(p, Tok::Enum)) {
+            } else if (p_at(p, 15)) {
                 let r = parse_enum_decl(p);
                 let __h35_val = r.val;
                 p = r.p;
@@ -2399,7 +2401,7 @@ fn parse(toks: Vec<Token>) -> ParseResult {
                     top_val = TopItem::Item(Item::Enum(__h35_val));
                     success = true;
                 }
-            } else if (p_at(p, Tok::Trait)) {
+            } else if (p_at(p, 18)) {
                 let r = parse_trait_decl(p);
                 let __h36_val = r.val;
                 p = r.p;
@@ -2407,7 +2409,7 @@ fn parse(toks: Vec<Token>) -> ParseResult {
                     top_val = TopItem::Item(Item::Trait(__h36_val));
                     success = true;
                 }
-            } else if (p_at(p, Tok::Impl)) {
+            } else if (p_at(p, 19)) {
                 let r = parse_impl_decl(p);
                 let __h37_val = r.val;
                 p = r.p;
@@ -2415,7 +2417,7 @@ fn parse(toks: Vec<Token>) -> ParseResult {
                     top_val = TopItem::Item(Item::Impl(__h37_val));
                     success = true;
                 }
-            } else if (p_at(p, Tok::Use)) {
+            } else if (p_at(p, 17)) {
                 let r = parse_use(p);
                 let __h38_val = r.val;
                 p = r.p;
