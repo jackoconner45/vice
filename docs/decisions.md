@@ -2,13 +2,15 @@
 
 Resolves the seven open questions in `vice.md` §7. Owner guidance for this pass: **functional first, not the absolute best** — pick the smallest decision that keeps Perceus-style RC (v0.3), the C99 backend (v0.3), self-hosting (v0.5), and fast compilation reachable. Surface syntax and module layout are pinned in [syntax.md](syntax.md) / [grammar.ebnf](grammar.ebnf); where an older snippet below differs, those documents win.
 
-Date: 2026-12-19. Status: proposed defaults; owner sign-off required before v0.2/v0.3 implementation locks them in. Anything marked **Assumption** is a recommended default made without an explicit owner decision.
+Date: 2026-12-19. Status: implemented for the non-self-hosting roadmap (v0.2–v0.4 and v0.6 optimization/performance; v0.5 self-hosting is outside this build-out). Anything marked **Assumption** records the default used by the implementation.
 
 ---
 
 ## 1. Ownership lowering in the IR (v0.3 prerequisite)
 
-**Decision:** Lower the typed AST to a **typed three-address CFG over basic blocks and named virtual locals/slots (no SSA, no phi nodes)**, with exactly two ownership instructions — `dup %x` and `drop %x` — inserted by a liveness-based pass running after type checking and before C99 codegen. v0.3 implements Perceus's last-use ownership transfer only; reuse analysis, drop specialization, and borrow inference are deferred.
+> **Superseded backend target (2026-12-19):** C99 source generation is replaced by a direct native x86-64 backend (see §9). The typed-IR, ownership-pass, and RC-runtime design below still applies; wherever this section says C99/C codegen, read native x86-64 codegen. C-specific runtime notes (`ViceObj*`, plain-C runtime, `cc -O0`) remain historical. §9 records the implemented liveness-based last-use RC lowering, verifier, and v0.6 optimizations (borrowed builtin arguments/ownership elision, uniqueness fast-path COW, specialized per-type drop/clone/eq helpers, tagless enums/static unit singletons, compact headers, and small-object pool reuse); static Perceus reuse specialization remains the measured >2.0x revisit item.
+
+**Decision:** Lower the typed AST to a **typed three-address CFG over basic blocks and named virtual locals/slots (no SSA, no phi nodes)**, with exactly two ownership instructions — `dup %x` and `drop %x` — inserted by a liveness-based pass running after type checking and before native x86-64 codegen. v0.3 implemented Perceus-style last-use ownership transfer; v0.6 added ownership elision for borrowed builtin arguments, uniqueness-based in-place COW, and specialized drops. Static Perceus reuse/reuse specialization remains deferred pending the >2.0x trigger.
 
 ### IR shape
 
@@ -37,7 +39,7 @@ Date: 2026-12-19. Status: proposed defaults; owner sign-off required before v0.2
 ### Pass order
 
 ```
-lex -> parse -> typecheck -> IR lowering -> ownership pass -> (optional IR verifier) -> C99 codegen -> cc
+lex -> parse -> typecheck -> IR lowering -> ownership pass -> IR verifier -> native x86-64 codegen -> as/cc
 ```
 
 At v0.4, monomorphization happens during/after typechecking and before the ownership pass, so the pass sees only concrete owned/trivial types.
@@ -108,11 +110,11 @@ typedef struct { uint64_t rc; uint32_t type_id; uint32_t flags; } ViceHeader;
 
 - New objects start at `rc = 1`; string literals are fresh heap-owned `String`s in v0.3 (uniform ownership; immortal static literals deferred).
 - `vice_dup(p)` increments `rc` and returns `p`; `vice_drop(p)` decrements `rc`; at 0 it invokes the generated type's drop function (drops owned fields in declaration order) and calls `free`. `vice_is_unique(p)` is `p->rc == 1`, used only by COW stdlib mutators, not emitted by the ownership pass.
-- Generated C obeys: every live owned slot/field holds one unit of ownership; owned pointers are never copied by plain C assignment except through `vice_dup`; every owned value is consumed or dropped once on every path; an object's `rc` is never 0 while reachable; trivial values never touch the runtime.
+- Generated code obeys: every live owned slot/field holds one unit of ownership; owned pointers are never copied by plain assignment except through `vice_dup`; every owned value is consumed or dropped once on every path; an object's `rc` is never 0 while reachable; trivial values never touch the runtime.
 - Safe language values cannot create reference cycles, so recursive drop terminates (see Risks for deep-recursion stack use).
-- v0.3 runtime allocation is libc `malloc`/`free`. The v0.1–v0.2 interpreter's leak-until-exit arena remains for the interpreter only; a never-freeing arena and RC freeing at zero conflict.
+- Runtime allocation uses libc `malloc`/`realloc`/`free` plus the v0.6 small-object pool (`vice_obj_new`/`vice_obj_free`); there is no interpreter arena.
 
-**Deferred:** Perceus reuse analysis (`drop_reuse` tokens, `Cons@ru`), reuse specialization, drop specialization and dup/drop push-down/fusion, inferred borrows/borrow annotations, multiplicity/Lobster-style ownership elision, opt-in `unique`/`iso`, static immortal literals, unboxed small aggregates, `unsafe`/`MutRef`/FFI, tracing GC. Also deferred: any reuse work in v0.3 (see contradiction note in the summary — `vice.md` currently mentions reuse in both v0.3 and v0.6).
+**Deferred:** static Perceus reuse analysis (`drop_reuse` tokens, `Cons@ru`) and reuse specialization (not needed for the measured v0.6 gate; revisit on >2.0x or >25% RC profile), opt-in `unique`/`iso` surface syntax (automatic uniqueness-based COW mutation is implemented), static immortal literals, unboxed small aggregates, `unsafe`/`MutRef`/FFI, tracing GC. Implemented in v0.6: borrowed builtin arguments/ownership elision, specialized per-type drop/clone/eq helpers, compact 16-byte headers, tagless two-variant enums/static unit singletons, and small-object pool reuse.
 
 **Risks:** (a) liveness + edge-drop insertion must handle loops, early returns, and `?` correctly; the IR verifier is the safeguard. (b) Consuming convention emits extra `dup`/`drop` around calls whose arguments are still used afterwards; that is intentional and is fixed by borrow inference in v0.6. (c) Recursive C `drop` can overflow the stack on very deep values (e.g. a 1M-node linked list); v0.3 benchmarks use depth-20 trees/bounded lists; an iterative drop worklist is a v0.6 optimization if it shows up. (d) Ownership pass bugs are use-after-free/leak bugs: keep the verifier on in tests.
 
@@ -129,9 +131,9 @@ typedef struct { uint64_t rc; uint32_t type_id; uint32_t flags; } ViceHeader;
 | `list_sum` | Cons a `List<i64>`/immutable ADT list of 1,000,000 elements, then sum it. | Allocation-heavy immutable data; Perceus reuse target. |
 | `string_build` | Build 200,000 small strings, join them (`join(v, sep)`), compare result. | String allocation, concatenation, RC traffic. |
 | `tree_fold` | Build a balanced binary tree of depth 20 (1,048,575 nodes) of `i64`, then fold-sum. | Recursive ADT allocation/traversal; reuse/specialization target. |
-| `mut_loop` | `var v: Vec<i64> = Vec::with_capacity(65536);`; 10,000,000 pushes/sets in a loop; also a `Map<String, i64>` counter loop. | Imperative mutation; confirms unique/COW in-place path is near C. |
+| `mut_loop` | `var v: Vec<i64> = Vec::with_capacity(65536);`; 1,000,000 pushes + 1,000,000 sets in a loop; also a `Map<String, i64>` counter loop (200,000 updates). | Imperative mutation; confirms unique/COW in-place path is near C. |
 
-Each program prints a checksum of its result and the C baseline uses the same checksum so `cc -O2` cannot dead-code-eliminate work. Each run should take ~0.2–1 s (tune N to hit that range on the CI machine).
+Each program prints a checksum of its result and the C baseline uses the same checksum so `cc -O2` cannot dead-code-eliminate work. The initial target was ~0.2–1 s per run; the checked-in workloads run in ~0.03–0.10 s per run on the recorded machine, so 15-run medians keep noise low.
 
 ### Baselines
 
@@ -141,13 +143,13 @@ Each program prints a checksum of its result and the C baseline uses the same ch
 
 ### Methodology
 
-- Run `hyperfine --warmup 5 --runs 20 --export-json results.json` with both commands in one invocation; use `--metrics time_wall_clock,memory_peak_resident` (supported by hyperfine v2; `memory_peak_resident` is Linux/macOS RSS) ([hyperfine](https://github.com/sharkdp/hyperfine)).
+- Run `hyperfine --warmup 5 --runs 20 --export-json results.json` with both commands in one invocation; use `--metrics time_wall_clock,memory_peak_resident` (supported by hyperfine v2; `memory_peak_resident` is Linux/macOS RSS) ([hyperfine](https://github.com/sharkdp/hyperfine)). The checked-in `bench/gate.py` implements the fallback instead: Python `perf_counter` wall medians over 15 runs and `/usr/bin/time` peak RSS medians over 5 runs.
 - Record medians (and min/max) per command; compute ratio `median_vice / median_c` per metric per workload. Pin the compiler/runtime flags (`cc -O2`, same runtime libc allocator) and record `cc --version`, CPU model, and `nproc` in the JSON/markdown artifact.
 - Run on a quiet machine (no concurrent build/test jobs). For the v0.6 gate, repeat the whole measurement on a second day and use the worse median; do not decide from a single noisy run.
 - From v0.3 onward, run the suite as a **non-gating** smoke check so regressions are visible early; the hard gate is applied at v0.6.
 - Validate correctness of every workload first (checksum equality); a benchmark that skips work is a bug.
 
-### Decision thresholds (assumption: recommended default; adjust only with owner sign-off)
+### Decision thresholds (defaults used by the implementation; adjust only with measured evidence and owner approval)
 
 | Observation (per workload, median) | Action |
 |---|---|
@@ -158,7 +160,9 @@ Each program prints a checksum of its result and the C baseline uses the same ch
 
 The 2× target matches Koka's stated Perceus goal ("within 2x of C/C++") and is the owner's "C/Rust class within a small factor" resolution ([Koka book, Perceus section](https://koka-lang.github.io/koka/doc/book.html)).
 
-**Deferred:** running the gate automatically per-PR (benchmarks are noisy; CI only records advisory results), Koka/Roc/Go automated comparisons, microbenchmarks of individual RC ops, arenas/allocator tuning, and any GC work. No RC overhead number is claimed in this document; this is a plan.
+**Status (v0.6 implemented):** `bench/gate.py` measures all four workloads against the freed C baselines (fallback method: `perf_counter` wall medians, `/usr/bin/time` peak RSS medians). Latest recorded medians (`bench/RESULTS.md`, `bench/results.json`): `list_sum` 0.67x wall / 1.00x RSS, `string_build` 0.94x / 1.00x, `tree_fold` 1.20x / 1.24x, `mut_loop` 1.43x / 0.99x — all <=2.0x, so the gate passes. Implemented tier-1 ownership elision (borrowed builtin arguments), uniqueness fast-path COW mutation, compact 16-byte headers, tagless two-variant enums with static unit singletons, specialized per-type drop/clone/eq helpers, and a small-object pool/reuse allocator. Static Perceus reuse/reuse specialization was not needed for this gate; the documented >2.0x trigger remains the revisit condition.
+
+**Deferred:** running the gate automatically per-PR (benchmarks are noisy; CI does not run `bench/gate.py`, and `bench/run.sh` remains a non-gating smoke check), Koka/Roc/Go automated comparisons, microbenchmarks of individual RC ops, further allocator tuning, and any GC work.
 
 **Risks:** `cc -O2` can optimize away identical C work unless the checksum is printed; peak RSS on shared runners can include harness overhead (use workloads with multi-MB heaps and measure the child); workload selection biases results (four distinct shapes mitigate this; owner may add one real compiler-like workload after stage1 exists).
 
@@ -166,24 +170,26 @@ The 2× target matches Koka's stated Perceus goal ("within 2x of C/C++") and is 
 
 ## 3. Generics compile-time cost (v0.4)
 
-**Decision:** Monomorphize generics at concrete call sites with an in-memory, whole-program worklist cache keyed by `(generic_def_id, canonical concrete type arguments)`, instantiate only from reachable roots (`main`, plus `test_*` under `vice test`), and fail loudly at **4,096 total instantiations** or **256 instantiations of one generic definition** per compilation; no dictionary passing and no persistent cache in v0.4.
+**Decision:** Monomorphize generics at concrete call sites with an in-memory, whole-program worklist cache keyed by `(generic name, canonical concrete type arguments)`, instantiate only from reachable roots (`main`, plus `test_*` under `vice test`), and fail loudly at **4,096 total instantiations** or **256 instantiations of one generic definition** per compilation; no dictionary passing and no persistent cache in v0.4.
 
 ### Policy
 
 - **Whole-program compilation:** v0.4 compiles one project (one `vice.toml`, all `src/` modules) in one compiler invocation. There is no separate compilation and no cross-crate cache, so "cache" means an in-memory map for the duration of one `vice build`/`vice check`.
-- **Worklist:** start from `main` (or test entry points); when a call/type reference needs `f[ConcreteTypes]`, canonicalize the type arguments, look up `(DefId, args)` in the cache, and enqueue a monomorphized copy only on a miss. Unused generic definitions and unused instantiations produce no code. Recursive generic calls with the same concrete types hit the cache; polymorphic recursion that keeps producing new types is terminated by the limit and reported as an error.
-- **Cache key:** `(DefId, canonical type args)` where canonicalization expands type aliases, resolves all inference variables, and encodes nested types structurally in parameter order. Key equality is structural; the mangled C symbol is deterministic from `DefId` plus a hash of the canonical type encoding (collision-checked in the cache). Deterministic names also permit linker deduplication if separate compilation is ever added — the same dedup-by-name idea as Go's GC-shape stenciling ([Go generics implementation — GC shape stenciling](https://go.dev/design/generics-implementation-gcshape)).
-- **Cache contents:** the monomorphized typed body (or IR template instantiation result) and its C symbol; the ownership pass runs once per instantiation after types are concrete. Generic types (`Vec<T>`, user `struct Box<T>`) get one layout/drop function per concrete type tuple, keyed the same way.
+- **Worklist:** start from reachable roots (`main` normally, `test_*` under `vice test`); when a reachable call/type reference needs `f[ConcreteTypes]`, canonicalize the type arguments, look up `(generic name, args)` in the cache, and enqueue a monomorphized copy only on a miss. Unreachable concrete functions, impl methods, generic definitions, and invalid instantiations inside them are neither checked nor emitted. Recursive generic calls with the same concrete types hit the cache; polymorphic recursion that keeps producing new types is terminated by the limit and reported as an error.
+- **Cache key:** `(generic name, canonical type args)` where canonicalization resolves all inference variables and encodes nested `Ty` values structurally in parameter order (`ty_key`). Key equality is structural; the emitted symbol name is deterministic from the generic name plus a hash of the canonical type encoding (collision-checked against used names). Deterministic names also permit linker deduplication if separate compilation is ever added — the same dedup-by-name idea as Go's GC-shape stenciling ([Go generics implementation — GC shape stenciling](https://go.dev/design/generics-implementation-gcshape)).
+- **Cache contents:** the monomorphized typed body and its emitted function symbol; the ownership pass runs once per instantiation after types are concrete. Generic types (`Vec<T>`, user `struct Box<T>`) get one layout/drop function per concrete type tuple, keyed the same way.
 - **Limits (constants, no CLI flag initially):**
   - 4,096 total monomorphized functions/types per compilation.
   - 256 instantiations of any single generic definition.
   - On exceeding either limit: hard error with a stable code (new `E08xx` code at implementation), naming the generic, the type arguments, and the count. No partial codegen, no silent fallback.
   - Raise a limit only after a measured compile-budget reason and an update to this file; a real compiler-sized program at v0.5 is expected to stay far below both limits.
-- **Why no dictionary passing fallback:** v0.4 has no trait objects/runtime type information, and adding an `Any`-like erased representation would complicate the RC/C backend and C layouts for a case that does not occur in the bootstrap path. If a real program hits the limit after v0.5, the owner can revisit a hybrid (e.g. Go-style shape stenciling + dictionaries) with measurements; that design doc already notes instantiation count can grow exponentially with type parameters.
+- **Why no dictionary passing fallback:** v0.4 has no trait objects/runtime type information, and adding an `Any`-like erased representation would complicate the RC backend and native layouts for a case that does not occur in the bootstrap path. If a real program hits the limit after v0.5, the owner can revisit a hybrid (e.g. Go-style shape stenciling + dictionaries) with measurements; that design doc already notes instantiation count can grow exponentially with type parameters.
 
-**Deferred:** cross-crate/persistent instantiation cache, incremental compilation, GC-shape stenciling or dictionary passing, function/argument specialization beyond monomorphization (including Perceus reuse specialization), const generics, type-level integers, higher-kinded types, associated-type-heavy traits, trait objects/dynamic dispatch. No generic code is generated for dead roots.
+**Status (v0.4 implemented):** worklist/cache and 4,096/256 limits (`E0801`/`E0802`) are implemented in `src/checker.rs`; trait bounds and static trait dispatch are integrated with monomorphization. Reachability is enforced from roots (`main` normally, `test_*` under `vice test`): concrete functions and impl methods are stored raw and resolved/checked/lowered/emitted only when reached from a root. Generic templates are not checked or lowered unless instantiated; dead concrete functions and the instantiations they would make produce no diagnostics or code. Explicit turbofish call syntax is not added (bidirectional expected types/arguments drive inference).
 
-**Risks:** the 4,096/256 numbers are assumptions until measured on stage1-sized code at v0.4–v0.5; monomorphization multiplies C output size, so the compile-time budget (§5) and the `cc` stage are the real constraint; polymorphic recursion is rejected only by hitting the cap, with a somewhat blunt diagnostic.
+**Deferred:** cross-crate/persistent instantiation cache, incremental compilation, GC-shape stenciling or dictionary passing, function/argument specialization beyond monomorphization (including Perceus reuse specialization), const generics, type-level integers, higher-kinded types, associated-type-heavy traits, trait objects/dynamic dispatch. Unreachable functions, impl methods, and generic instantiations produce no code.
+
+**Risks:** the 4,096/256 numbers are assumptions until measured on stage1-sized code at v0.4–v0.5; monomorphization multiplies generated code size, so the compile-time budget (§5) and the `as`/`cc` assemble-and-link stage are the real constraint; polymorphic recursion is rejected only by hitting the cap, with a somewhat blunt diagnostic.
 
 ---
 
@@ -211,9 +217,11 @@ This is option (a) "immutable COW values" at the language level, with option (b)
   - Aliasing rule by example: `var a: Vec<i64> = Vec::new(); push(a, 1); let b = a; push(a, 2);` must leave `b == [1]` and `a == [1, 2]`; whether the runtime shares the buffer before `push(a, 2)` is unobservable. `let b = a` shares; the first mutation with `rc > 1` copies; with `rc == 1` the runtime mutates in place.
 - **Arrays and other aggregates:** fixed arrays `[T; N]`, structs, and enums follow the same value rules (copy on assignment/passing, `var` required for mutation). Equality is structural where the compiler supports it; `match` destructures values.
 - **No cycles:** there are no references/handles in safe code. Recursive ADTs and nested `Vec`/`String` form finite trees (values cannot contain themselves), so RC never sees a cycle and needs no cycle collector. Out-of-scope escape hatch for cyclic data: arena + integer indices, then `unsafe`/`MutRef` later.
-- **Checker work in v0.2:** (1) mutating calls/assignments require `var` receiver; (2) bounds/UTF-8 checks are emitted by the compiler/runtime, not statically proven; (3) typecheck equality operands and `Vec<T>` element `==` support; (4) forbid `String` mutation syntax entirely; (5) no ownership/move/lifetime checking. The ownership pass in §1 is v0.3 codegen machinery and is invisible to the v0.2 checker/interpreter.
+- **Checker work in v0.2:** (1) mutating calls/assignments require `var` receiver; (2) bounds/UTF-8 checks are emitted by the compiler/runtime, not statically proven; (3) typecheck equality operands and `Vec<T>` element `==` support; (4) forbid `String` mutation syntax entirely; (5) no ownership/move/lifetime checking. The ownership pass in §1 is codegen machinery and is invisible to the checker.
 
-**Deferred:** references/borrowing in the surface language, slicing without copy, `unique`/`MutRef`/unsafe (`v0.6`), generic `Ord`/`Hash` trait-based collection methods (v0.4 traits), iterator/closure-based collection APIs (post-v0.5), structural sharing/small-string optimization, and interior mutability. `String` Unicode `chars()`/grapheme handling is deferred; bootstrap operates on bytes and checked slices.
+**Status (implemented):** `String`/`Vec`/`Map`/arrays/structs/enums use immutable value semantics with structural equality, RC-backed COW and uniqueness-based in-place mutation (`vice_is_unique`/`vice_cow` with a unique fast path), checked indexing, and the documented `a`/`b` aliasing semantics. `Map` keys stay `String`/`i64`.
+
+**Deferred:** references/borrowing in the surface language, slicing without copy, opt-in `unique`/`MutRef`/unsafe surface syntax, generic `Ord`/`Hash` trait-based collection methods, iterator/closure-based collection APIs, structural sharing/small-string optimization, and interior mutability. `String` Unicode `chars()`/grapheme handling is deferred; bootstrap operates on bytes and checked slices.
 
 **Risks:** semantic COW can surprise users who expect in-place mutation through a shared value; the spec must state the "mutation only affects the variable" rule explicitly, with the `a`/`b` example above as the normative test. Deep structural equality on large `Vec`/strings is O(n) and can be accidentally quadratic in user code; acceptable in v0.2, document it. `Vec<T>` indexing copies `T`, which is costly for large aggregates until references/borrow optimizations exist; acceptable for bootstrap.
 
@@ -238,7 +246,7 @@ This is option (a) "immutable COW values" at the language level, with option (b)
 
 ### Targets
 
-Numbers are medians, not best-of-N; `vice build` uses `cc -O0` unless noted; "compiler-sized source" means the checked-in ~5,000-LOC Vice corpus at v0.3 and `stage1/` (10,000–20,000 LOC) at v0.5.
+Numbers are medians, not best-of-N; `vice build` emits native x86-64 assembly assembled with `as` and linked via `cc` (linker driver only) unless noted; "compiler-sized source" means the checked-in ~5,000-LOC Vice corpus at v0.3 and `stage1/` (10,000–20,000 LOC) at v0.5.
 
 | Metric | v0.3 | v0.5 (self-host) |
 |---|---|---|
@@ -246,28 +254,30 @@ Numbers are medians, not best-of-N; `vice build` uses `cc -O0` unless noted; "co
 | stage0 clean `cargo build` (debug) | ≤ 5 s | ≤ 10 s |
 | stage0 incremental `cargo build` (touch one source file) | ≤ 1.5 s | ≤ 3 s |
 | `vice check hello.vc` (release binary) | ≤ 50 ms | ≤ 50 ms |
-| `vice build hello.vc` (release binary, `cc -O0`, includes link) | ≤ 250 ms | ≤ 250 ms |
+| `vice build hello.vc` (release binary, native asm + `as`/`cc` link) | ≤ 250 ms | ≤ 250 ms |
 | `vice check` on compiler-sized source | ≤ 500 ms (5k-LOC corpus) | ≤ 1.0 s (`stage1/`) |
-| `vice build` on compiler-sized source (`cc -O0` + link) | ≤ 3 s (5k-LOC corpus) | ≤ 5 s (`stage1/`) |
+| `vice build` on compiler-sized source (native asm + `as`/`cc` link) | ≤ 3 s (5k-LOC corpus) | ≤ 5 s (`stage1/`) |
 | `cargo test` (stage0 unit + integration) | ≤ 5 s | ≤ 10 s |
-| `vice test` on repo golden suite (≤ 100 small programs, build+run, `cc -O0`) | ≤ 10 s | ≤ 10 s |
+| `vice test` on repo golden suite (≤ 100 small programs, native asm + `as`/`cc` link, build+run) | ≤ 10 s | ≤ 10 s |
 
-Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; the budget gate is CI-gated from v0.2 (see `vice.md` §5). `vice build --release` (`cc -O2`) is not in the default budget; measure it for information only (it should stay within ~2× the `-O0` time on compiler-sized source). These numbers are deliberately generous ceilings (targets, not goals) with headroom for CI noise; tighten them at v0.4/v0.5 if the actuals are consistently far below.
+Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; the budget gate is CI-gated from v0.2 (see `vice.md` §5). `vice build` always emits native x86-64 assembly and links via `cc`; there is no external C compiler optimization stage. These numbers are deliberately generous ceilings (targets, not goals) with headroom for CI noise; tighten them at v0.4/v0.5 if the actuals are consistently far below.
 
 ### Methodology
 
 - `scripts/compile_budget.sh`:
   - Clean build: use a fresh temp `CARGO_TARGET_DIR`, `cargo build --release --offline` (no deps, so no registry/cache noise).
   - Incremental: clean build first, then `touch src/main.rs`, rebuild, take the median of 5 runs.
-  - CLI timings: `hyperfine --warmup 3 --runs 10 --export-json` for `vice check hello.vc`, `vice build hello.vc` (into a temp output dir), and the corpus/stage1 commands; hyperfine defaults to direct execution (no shell) and reports median/wall-clock ([hyperfine](https://github.com/sharkdp/hyperfine)). If hyperfine is unavailable, fall back to `/usr/bin/time` with the same warm-up/median logic.
-  - Write `budget.json` + a markdown table to the CI job summary; include `rustc --version`, `cc --version`, `nproc`, and the runner image.
-- **CI:** add a job from v0.3 that runs `scripts/compile_budget.sh --check` on a pinned `ubuntu-24.04` runner (assumption: GitHub Actions; no CI exists in the repo today). Use a workflow concurrency group so build/test jobs do not overlap. Fail if any median exceeds its ceiling; print warnings at 80% of a ceiling.
+  - CLI timings: warm runs timed with shell millisecond timestamps (`date +%s%N`), median of 5, for `vice run hello.vc`, `vice check hello.vc`, `vice build hello.vc` (into a temp output dir), the 5k-LOC corpus `check`/`build`, and `vice test tests/golden/test_suite.vc`; no hyperfine dependency.
+  - Print the table (values, ceilings, ok/FAIL, plus OS, cores, `rustc`/`cc` versions) to stdout; `--check` exits 1 on any ceiling failure. No `budget.json` or job-summary artifact is written.
+- **CI:** `.github/workflows/ci.yml` runs `cargo test --locked --offline` and `scripts/compile_budget.sh --check` on a pinned `ubuntu-24.04` runner with a workflow concurrency group. Fail if any median exceeds its ceiling (80% warnings are not implemented).
 - **Flakiness control:** medians of ≥5 runs; never gate on mean or single-run max; warm runs only for CLI commands (to remove first-run page-cache effects) and cold target dirs for clean builds; all timing ceilings include generous headroom; if the runner image/hardware changes, re-baseline and update this table in the same PR rather than loosening silently.
 - **On regression:** the PR must either fix the regression or include an owner-approved change to this table with measured justification and updated expected numbers. No bypass labels. Review the table at every milestone (v0.3, v0.4, v0.5) and tighten ceilings if actuals are comfortably below them.
 
 **Deferred:** per-function compile-time attribution, incremental compilation, caching of monomorphizations across invocations, measuring on macOS/Windows (target Linux CI), and `--release` (`-O2`) ceilings. Self-host compiler budget enforcement starts once `vice test`/`vice build` are self-hosted at v0.5.
 
-**Risks:** shared CI runners are noisy, so a hard gate can occasionally fail a PR for a borderline measurement; the median + headroom + pinned image mitigate this. The 5,000-LOC corpus must be representative; a pathological corpus can hide or exaggerate frontend costs. No budget covers C compiler upgrades that slow `cc`; the `vice build` ceilings include `cc`, so a runner/`cc` change can shift them and trigger a re-baseline.
+**Status (v0.6):** `scripts/compile_budget.sh` includes the tightened ceilings used by the implementation: clean release <=10 s, clean debug <=5 s, incremental <=0.5 s, `cargo test` <=3 s, `vice check hello.vc` <=25 ms, `vice build hello.vc` <=150 ms, 5k-LOC corpus check <=250 ms / build <=1.0 s, `vice test` golden suite <=2.0 s. All pass on the pinned environment; clean build ceilings retain headroom for CI variance. The v0.5 `stage1/` row is not in scope until self-hosting.
+
+**Risks:** shared CI runners are noisy, so a hard gate can occasionally fail a PR for a borderline measurement; the median + headroom + pinned image mitigate this. The 5,000-LOC corpus must be representative; a pathological corpus can hide or exaggerate frontend costs. No budget covers toolchain upgrades that slow `as` or the `cc` linker driver; the `vice build` ceilings include assembling and linking, so a binutils/linker change can shift them and trigger a re-baseline.
 
 ---
 
@@ -288,6 +298,8 @@ Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; th
 | Process / env / exit | `args() -> Vec<String>`, `get_env(name) -> Option<String>`, `exit(code: i64)` — recognized by the checker as diverging (no general never type needed; `exit` is the one built-in divergence), `run_process(prog: String, args: Vec<String>) -> Result<RunResult, String>` with `RunResult { code: i64, stdout: String, stderr: String }`. `run_process` is required so the self-hosted compiler can invoke `cc` and capture its diagnostics; no shell expansion, no async/pipes/signals. |
 | Diagnostics / test helpers | `assert(cond: bool, msg: String)` and `assert_eq(a, b, msg: String)` (built-ins; failure aborts with a stable runtime code); `vice test` discovers and runs top-level `fn test_*(...) -> ()` functions in deterministic `(module, source order)` order, snapshot-friendly output. No external test framework, no test attributes/macros. |
 | Panics / formatting | No `panic` language construct; runtime checks (out-of-bounds, division by zero, assertion) abort with stable `E07xx`/`E06xx` codes and exit 1. Compiler formats its own diagnostics from `String` concatenation. |
+
+**Status (implemented):** the console, file IO, process/env/exit, `assert`/`assert_eq`, collection/string APIs and `vice test` `fn test_*` discovery above are implemented; the optional `starts_with`/`ends_with`/`contains` string helpers were not needed and are not implemented. The stdlib remains deliberately minimal; math/networking/packages remain out of scope.
 
 Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (e.g. line-based key/value); a general TOML parser is not required. `cc` discovery uses `get_env("CC")` with a default of `cc`.
 
@@ -330,3 +342,60 @@ Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (
 - **Post-v0.5 fixpoint:** the bar rises. Any addition must also keep the stage0/stage1 fixpoint and parity tests passing and be implementable in the bootstrap subset (traits and closures remain outside the stage1 source even if available in the language). Changes to grammar/semantics are made in stage0 and stage1 together with a re-run of the bootstrap chain.
 
 **Risks:** the checklist is process, not enforcement; without owner discipline features can still creep in via "bootstrap emergencies". Keep accepted features as dated entries in this file and re-audit at each milestone; if a feature was accepted as a stopgap without an exit, remove it or record why the exit was cancelled.
+
+---
+
+## 8. v0.2 foundations: types, spans, project entry
+
+**Decision:** Lock the three cross-cutting shapes below before v0.2 features land. They are the only structural prerequisites; nothing else from v0.2 is built ahead of the first feature that needs it.
+
+### Type representation (implemented v0.2–v0.4)
+
+- Resolved types use the recursive `ast::Ty` enum (`I64`, `F64`, `Bool`, `Unit`, `String`, `Struct`, `Enum`, `Array`, `Vec`, `Map`, `Fn`, `Var`, `Error`) rather than a separate interned `TypeTable`; there is no `TypeId` or `DefId` layer in the implementation.
+- Composite types carry their structural arguments directly (`Struct(name, args)`, `Enum(name, args)`, `Array(elem, len)`, `Vec(elem)`, `Map(key, val)`, `Fn(params, ret)`).
+- The parser keeps syntax-level type spellings (`Ty::Named`, `Ty::Var`); the checker resolves declarations and annotations to concrete `Ty` values. Type equality is structural (`PartialEq`/`ty_key`), and monomorphization uses `(MonoKind, generic name, Vec<Ty>)` cache keys with a deterministic collision-checked concrete name (`base__g<hash>`).
+- Declarations are tracked by canonical name in checker maps (`sigs`, `structs`, `enums`, `generic_funcs`, `generic_structs`, `generic_enums`, `trait_defs`, `impls`) with module prefixing from the loader; there are no `DefId` allocations.
+- Inference failures use `Ty::Error` to suppress cascades; unresolved type variables and generic arguments are solved bidirectionally before instantiation.
+
+### Spans
+
+- Tokens and AST nodes carry `Span { start, end }` as half-open byte offsets into the source. Phases build diagnostics with byte spans only.
+- `LineIndex` (built once per source from newline positions) converts offsets to 1-based line and character column at the `check_source`/`run_source` boundary. `Diag` keeps `line`, `col`, `end_line`, `end_col` for human and NDJSON output; the v0.1 JSON shape is unchanged. Serializing byte offsets later is additive.
+- Implemented in `src/lib.rs`, `src/lexer.rs`, `src/parser.rs`, `src/checker.rs`, and `src/loader.rs`; the old interpreter was removed when the native backend landed.
+
+### Project entry and modules
+
+- Keep `check_source(src)` / `run_source(src, out)` as the single-file convenience used by tests and embedding.
+- The project layer (`src/loader.rs`) loads an entry file and its sibling `<mod>.vc` imports per `docs/syntax.md`, rejecting cycles, and produces a combined source with module-prefixed names (`module$Item`); `check_file` / `run_file` wrap the result. Each module keeps its source and `LineIndex`; imports resolve to sibling `<mod>.vc` files in the entry file's directory.
+- The CLI `vice check <file>` / `vice run <file>` calls the file-based API; a single file is a one-module project. Diagnostics from all modules share `MAX_DIAGS`, ordered by module load order (entry, then imports deterministically) and source order within a module; `SourceMap::resolve` in `src/loader.rs` maps spans back to each module's `LineIndex` and adds an `in module \`<file>\`` note to diagnostics from non-entry modules.
+- `vice.toml` (flat `name`/`version`/optional `entry`, default `src/main.vc`) and manifest-aware `check|run|build|test|fmt` are implemented in v0.4 (`src/manifest.rs`). Persistent/incremental caches remain deferred.
+
+
+---
+
+## 9. Native x86-64 backend replaces the interpreter and C99 target
+
+**Decision:** v0.1 now compiles directly to native x86-64 machine code. The tree-walking interpreter is removed; `vice run` compiles to a temporary executable and runs it, and `vice build <file> [-o <out>]` writes the executable. No C source is generated.
+
+### Current implementation
+
+- `src/backend.rs` lowers the checked AST (every `Expr` carries its resolved `Ty`) to GNU assembler AT&T syntax, then invokes GNU `as --64` and links the object with the system `cc` driver (linker only, against libc). External tools required: `as` and `cc`.
+- Internal calling convention: all arguments are pushed left-to-right as 8-byte slots (with stack-alignment padding before the args so callee offsets stay fixed); user functions return in `%rax` (scalars/bools/string pointers/unit) or `%xmm0` (`f64`). Generated code uses libc for `printf`, `strcmp`, and runtime diagnostics (`getenv`, `dprintf`, `exit`).
+- IR: `src/ir.rs` defines a typed three-address CFG (`IrProgram`/`IrFunc`/`BasicBlock`/`Inst`/`Terminator`) over named slots (no SSA/phi). Slots carry `Ty`; instructions cover typed constants, moves, `Dup`/`Drop`, unary/binary ops with source spans, calls, and print. `IrProgram::verify()` runs on every lowering.
+- Ownership/RC: lowering emits the ownership-free typed CFG, then a liveness-based pass inserts `Dup`/`Drop`. Backward dataflow computes live-in/live-out over owned slots; last-use consuming reads transfer ownership without a `Dup`, earlier consuming reads and repeated consuming args get a `Dup`, dead borrow results and dead definitions are dropped, and edge blocks drop values that die on only some CFG edges (branches, loops, early returns). Function calls consume owned arguments; returns transfer ownership. The assert-based ownership verifier runs on every lowering and rejects double drops, use-after-drop, overwrites of live owned slots, missing dups, and leaked owned values at return. It covers every owned type (`String`, `Vec`, `Map`, arrays, structs, enums, closures).
+- Runtime: owned values are heap objects with a 16-byte header `{rc: u64, ops_ptr}` followed by a type-specific payload (String payload `{len, bytes, NUL}`); `vice_obj_new`/`vice_obj_free` add the v0.6 small-object pool/free-list allocator. Generated helpers provide string/collection operations, `vice_dup`, `vice_drop` (dispatches to the type's payload drop at rc 0), `vice_is_unique`/`vice_cow` (COW/uniqueness in-place mutation), structural equality, printing, and IO/process builtins. String literals are `.rodata` templates copied into fresh heap objects on evaluation. Slots are 8-byte words; scalars are copied, owned values are RC pointers. There is no tracing GC; safe values cannot form cycles.
+- Runtime checks currently emitted: integer `/` and `%` (`E0601`), checked indexing/byte access (`E0701`), string slicing (`E0702`), assertions (`E0703`), invalid numeric conversion/capacity (`E0704`) call generated stubs that print human or JSON diagnostics (when `VICE_JSON` is set by the CLI `--json` run mode) and exit 1. `E0602` is reported by the library runner on output-write failure.
+- Known shortcuts/status: float `print` uses `printf("%.15g\n")` rather than shortest-round-trip formatting; ownership/drop/COW lowering covers all owned types (`String`, `Vec`, `Map`, arrays, structs, enums, closures) and includes the v0.6 optimizations above; static Perceus reuse specialization is deferred until the >2.0x trigger. Recursive drop may still overflow on very deep values.
+
+### v0.6 performance/ownership additions
+
+- Compact 16-byte object header `{rc, ops_ptr}` with type-specific ops tables; String payload length/bytes moved accordingly.
+- Two-variant enums with one unit and one payload variant (Option, user `Maybe`/`Tree`/`List`) use a tagless payload layout and a static unit singleton; other unit variants also use static singletons. Pattern checks compare against the singleton pointer for tagless enums.
+- Specialized per-type drop/clone/eq helpers skip scalar fields, handle tagless enums without tag dispatch, and guard scalar drop slots; generated code inlines the uniqueness check before COW clone calls.
+- Builtin non-mutating calls (`len`, `get`, `contains_key`, `to_string`, `join`, `read_file`, `assert*`, `run_process`, etc.) borrow owned arguments; ownership lowering no longer inserts `dup`/`drop` pairs around them. Mutating builtins keep the consuming receiver convention.
+- Small-object pool allocator (`vice_obj_new`/`vice_obj_free`) reuses freed objects by 8-byte size class up to 256 bytes from 1 MiB bump chunks; larger objects/data buffers still use libc malloc/free/realloc.
+
+### Consequences
+
+- Memory safety/RC goals have a real native execution path: heap/RC runtime for all owned types (`String`, `Vec`, `Map`, arrays, structs, enums, closures), liveness-based last-use ownership lowering with a verifier, COW/uniqueness in-place mutation, and the v0.6 ownership/drop optimizations. Static Perceus reuse specialization remains deferred until its documented >2.0x trigger.
+- `docs/grammar.ebnf`, `docs/errors.md`, `vice.md`, and `README.md` describe the native backend; C99-specific details in §1 are retained only as historical design notes.

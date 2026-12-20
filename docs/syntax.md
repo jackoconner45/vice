@@ -1,6 +1,6 @@
 # Vice — v0.2 Surface Syntax and Platform Decisions
 
-Status: locked for v0.2 implementation. Grammar: [grammar.ebnf](grammar.ebnf). Worked sample: [examples/v02_syntax.vc](../examples/v02_syntax.vc) + [examples/util.vc](../examples/util.vc). These decisions resolve the pre-v0.2 planning questions; where an older snippet in `decisions.md` differs, this document and the grammar win.
+Status: locked for v0.2; extended for v0.4 (generics, traits, closures, pub, manifest). Grammar: [grammar.ebnf](grammar.ebnf). Worked sample: [examples/v02_syntax.vc](../examples/v02_syntax.vc) + [examples/util.vc](../examples/util.vc). These decisions resolve the pre-v0.2 planning questions; where an older snippet in `decisions.md` differs, this document and the grammar win.
 
 ## Fixed decisions
 
@@ -12,7 +12,7 @@ Status: locked for v0.2 implementation. Grammar: [grammar.ebnf](grammar.ebnf). W
 | Generic types | `Vec<T>`, `Map<K, V>`, `Option<T>`, `Result<T, E>` are builtin generic types in v0.2–v0.3. User-defined generics arrive in v0.4. Empty collections need an annotation: `let v: Vec<i64> = Vec::new();`. |
 | Modules | Flat files in the entry file's directory. `use foo::bar;` / `use foo::{bar, Baz};` imports from `foo.vc`. No `pub` until v0.4 (everything is visible to importers). Acyclic. Entry file defines `main`. Manifest `vice.toml` is v0.4. |
 | Integer overflow | `i64` `+`, `-`, `*`, unary `-` wrap (two's complement); `/` and `%` abort with `E0601` on zero or `i64::MIN / -1`. No implicit conversions. |
-| Target platform | Linux x86_64 only through v0.5 (dev, CI, bootstrap). C99 output is kept portable in principle but other OSes are untested/unsupported until post-self-hosting. |
+| Target platform | Linux x86_64 only through v0.5 (dev, CI, bootstrap). The backend emits native x86-64 assembly directly (no C99 output); other OSes are untested/unsupported until post-self-hosting. |
 | Syntax regularity | Mandatory braces, mandatory parentheses around `if`/`while`/`match` operands, mandatory `;`, fixed precedence table. Trailing commas allowed in comma-separated lists. Comments are `//` and non-nested `/* */`. |
 
 ## Functions and statements
@@ -84,9 +84,20 @@ myproj/
 
 - `i64`: wrapping `+ - *` and unary `-`; `/ %` abort on zero or `i64::MIN / -1` (`E0601`).
 - `f64`: IEEE 754; `/` by zero yields infinity/NaN; comparisons follow IEEE 754.
-- `print`/`eprint`: newline-terminated; scalars and `String`; floats print shortest round-trip decimal (e.g. `3.75`, `1`); bools print `true`/`false`. No format mini-language.
+- `print`/`eprint`: newline-terminated; scalars and `String`; floats use `%.15g` formatting (e.g. `3.75`, `1`; known shortcut—not full shortest-round-trip formatting, see decisions §9); bools print `true`/`false`. No format mini-language.
 
 ## Deferred beyond v0.2
 
-- Methods/dot-call syntax, operator overloading, user generics (v0.4), traits (v0.4), closures, struct patterns, `match` expressions, `if` expressions, `else` on `while`, `loop`, `break`/`continue`, string interpolation, macros.
-- `Option` `?`, error conversion with `?`, nested modules/directories, `pub`/visibility, re-exports, import aliases, `use foo::*`, `vice.toml` manifest (v0.4), package system (post-v0.5).
+- Methods/dot-call syntax, operator overloading, struct patterns, `match` expressions, `if` expressions, `else` on `while`, `loop`, `break`/`continue`, string interpolation, macros.
+- `Option` `?`, error conversion with `?`, nested modules/directories, visibility enforcement for `pub`, re-exports, import aliases, `use foo::*`, package system (post-v0.5), trait objects/associated types/generic impls.
+- v0.4 implemented items (user generics, traits/impls with static dispatch, closures, optional `pub`, `vice.toml`) are documented in the additions section above.
+
+
+## v0.4 additions (implemented)
+
+- **Generics:** `fn id<T>(x: T) -> T`, `struct Box<T> { value: T }`, `enum Maybe<T> { Some(T), None }`; nested user generic types are monomorphized. Type arguments at calls are inferred from arguments and expected result types (bidirectional), with `let x: T = ...` / return types providing the expected type. Generic bounds: `fn render<T: Show>(x: T) -> String`. Type parameters cannot be explicitly supplied with turbofish syntax; annotate a binding or return type when inference needs help.
+- **Traits:** `trait Show { fn show(x: Self) -> String; }`; `impl Show for i64 { fn show(x: i64) -> String { ... } }`. Trait methods are called explicitly with `Trait::method(receiver, ...)`; dispatch is resolved statically to the unique impl for the receiver's concrete type (no trait objects, no dictionary passing, no blanket/generic impls). Impl methods must match the trait signature and all trait methods must be implemented; duplicate impls are rejected.
+- **Closures:** `fn (x: i64) -> i64 { return x + 1; }` expressions with explicit parameter types (same syntax as named functions without a name), and function type annotations `fn (i64) -> i64`. Closures capture referenced outer variables by value (snapshot at closure creation; captures are immutable inside the closure). Captured owned values use RC handles and copy-on-write. Function values support calls, passing, returning and nesting; equality on function values is rejected (`E0409`).
+- **Visibility:** `pub` is accepted before top-level items for forward compatibility; modules remain fully visible to importers through v0.5.
+- **Manifest:** `vice.toml` in the project root with `name`, `version` (`x.y.z`), optional `entry` (default `src/main.vc`), and optional `[package]` section form. `vice check|run|build|test` use the manifest entry when no file is given; `vice fmt` formats all `src/*.vc` files in a manifest project when no path is given.
+- **Diagnostics:** warnings use the same Exxxx registry with `severity: warning` and never fail compilation by default; JSON diagnostics gain optional `labels` and `fixits` arrays only when present. Unreachable statements emit warning `E0313`; duplicate top-level declarations carry a second label; missing `;` carries an insertion fix-it.

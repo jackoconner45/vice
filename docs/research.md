@@ -1,5 +1,7 @@
 # Research: Vice — greenfield programming language design
 
+Status note: this is the pre-implementation research and prior-art note. The shipped stage0 compiler emits native x86-64 directly (see [decisions.md](decisions.md) §9), so the interpreter/C99 recommendations in §5 and §9 below are historical and were superseded.
+
 Scope: recommendations for a general-purpose language "Vice" (AI-agent author population, eventual self-hosting, automatic + safe memory management, C/Rust-class speed later, fast compile, v0.1 = no optimization, prove source → run). Cited URLs are for key claims; unmarked bullets are researcher synthesis/inference.
 
 ## TL;DR recommendations

@@ -1,23 +1,25 @@
 (* ============================================================
-   IMPLEMENTED v0.1 SUBSET (matches the current `vice` binary)
-   Everything below this block describes the v0.2 target grammar.
-   v0.1 implements only:
-   - item: fn_decl (no use, struct, enum; no trailing commas)
-   - type: i64 | f64 | bool | String | "()" (no generics/arrays)
-   - stmt: let/var with inferred type (no annotation), ident "=" expr ";",
-     if/else if/else, while, return, expr ";"; no match; conditions need parens
-   - expr: literals, variables, unary - !, binary || && == != < <= > >= + - * / %,
-     ident "(" args ")" calls, parentheses; no postfix ? . [] or struct literals
-   - comments: // and non-nested /* */; strings have no raw newlines
+   IMPLEMENTED GRAMMAR (matches the current v0.6 `vice` binary)
+   Everything from v0.2 is implemented, plus v0.4 extensions
+   (v0.5 self-hosting adds no syntax; v0.6 adds no syntax):
+   - optional `pub` on top-level items, generic type parameters with trait bounds
+   - `trait` method signatures and `impl Trait for Type { ... }` blocks
+   - function/closure types `fn(T) -> U` and anonymous closure expressions
+     `fn (x: T) -> U { ... }`
+   - `vice.toml` project manifest handled by the CLI (not part of this grammar)
+   Where the v0.4 section below repeats a v0.2 rule name, it supersedes it.
+   Still deferred: methods/dot-call, operator overloading, associated types,
+   match/if expressions, break/continue, string interpolation, macros.
    ============================================================ *)
 
-(* Vice v0.2 surface grammar (target). Semantics: docs/syntax.md. *)
+(* Vice surface grammar (implemented through v0.6; syntax landed in v0.2 and v0.4). Semantics: docs/syntax.md. *)
 
 (* Lexical rules
    - Whitespace: space, tab, CR, LF (not significant).
    - Comments: // to end of line; /* ... */ (not nested).
    - Identifiers: [A-Za-z_][A-Za-z0-9_]*; "_" alone is reserved for the wildcard pattern.
    - Keywords: fn let var if else while return true false struct enum match use
+     trait impl for pub
    - int: decimal digits (i64 range).
    - float: digits "." digits (no exponent notation in v0.2).
    - string: double-quoted; escapes \n \t \r \\ \" \0; no raw newlines.
@@ -82,6 +84,26 @@ primary        = literal
 path           = ident { "::" ident } ;
 args           = expr { "," expr } [ "," ] ;
 field_inits    = ident ":" expr { "," ident ":" expr } [ "," ] ;
-array_lit      = "[" [ expr ( "," expr { "," expr } [ "," ] | ";" int ) ] "]" ;
+array_lit      = "[" [ expr [ ";" int | "," [ expr { "," expr } [ "," ] ] ] ] "]" ;
 
 literal        = int | float | string | "true" | "false" ;
+
+
+(* ============================================================
+   v0.4 implemented extensions
+   ============================================================ *)
+item           = [ "pub" ] ( use_decl | fn_decl | struct_decl | enum_decl
+                           | trait_decl | impl_decl ) ;
+fn_decl        = "fn" ident [ type_params ] "(" [ params ] ")" [ "->" type ] block ;
+struct_decl    = "struct" ident [ type_params ] "{" [ fields ] "}" ;
+enum_decl      = "enum" ident [ type_params ] "{" [ variants ] "}" ;
+type_params    = "<" type_param { "," type_param } [ "," ] ">" ;
+type_param     = ident [ ":" trait_path { "+" trait_path } ] ;
+trait_path     = ident { "::" ident } ;
+trait_decl     = "trait" ident "{" { "fn" ident "(" [ params ] ")" [ "->" type ] ";" } "}" ;
+impl_decl      = "impl" trait_path "for" type "{" { fn_decl } "}" ;
+type           = "fn" "(" [ types ] ")" [ "->" type ] | ... ;     (* function type *)
+primary        = "fn" "(" [ params ] ")" [ "->" type ] block        (* closure expression *)
+               | ... ;
+(* Type parameter references inside generic/fn-type/closure annotations use the
+   declared parameter names; `Self` names the impl target type inside a trait or impl. *)
