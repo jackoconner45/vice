@@ -439,7 +439,11 @@ fn lex(src: String) -> LexResult {
                     cont = false;
                 }
             }
-            let kwi = keyword_id(src, start, i);
+            var kwi = 0;
+            let klen = i - start;
+            if (klen >= 2 && klen <= 6) {
+                kwi = keyword_id(src, start, i);
+            }
             if (kwi == 0) {
                 let text = slice(src, start, i);
                 push(out, Token {

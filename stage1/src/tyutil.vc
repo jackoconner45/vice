@@ -267,6 +267,9 @@ fn ty_key(ty: Ty) -> String {
             return "v_" + n;
         }
         Ty::Named(n, a) => {
+            if (len(a) == 0) {
+                return "N_" + n + "<>";
+            }
             var ps: Vec<String> = Vec::new();
             var i = 0;
             while (i<len(a)) {
@@ -276,6 +279,9 @@ fn ty_key(ty: Ty) -> String {
             return "N_" + n + "<" + join(ps, ",") + ">";
         }
         Ty::Struct(n, a) => {
+            if (len(a) == 0) {
+                return "S_" + n + "<>";
+            }
             var ps: Vec<String> = Vec::new();
             var i = 0;
             while (i<len(a)) {
@@ -285,6 +291,9 @@ fn ty_key(ty: Ty) -> String {
             return "S_" + n + "<" + join(ps, ",") + ">";
         }
         Ty::Enum(n, a) => {
+            if (len(a) == 0) {
+                return "E_" + n + "<>";
+            }
             var ps: Vec<String> = Vec::new();
             var i = 0;
             while (i<len(a)) {
@@ -297,12 +306,31 @@ fn ty_key(ty: Ty) -> String {
             return "A" + to_string(n) + "_" + ty_key(t);
         }
         Ty::Vec(t) => {
+            match (t) {
+                Ty::I64 => {
+                    return "V_i64";
+                }
+                Ty::String => {
+                    return "V_String";
+                }
+                Ty::Bool => {
+                    return "V_bool";
+                }
+                Ty::F64 => {
+                    return "V_f64";
+                }
+                _ => {
+                }
+            }
             return "V_" + ty_key(t);
         }
         Ty::Map(k, v) => {
             return "M_" + ty_key(k) + "_" + ty_key(v);
         }
         Ty::Fn(a, r) => {
+            if (len(a) == 0) {
+                return "F_" + ty_key(r);
+            }
             var ps: Vec<String> = Vec::new();
             var i = 0;
             while (i<len(a)) {

@@ -30,6 +30,10 @@ struct Emitter {
     pid_f64: i64,
     pid_bool: i64,
     pid_unit: i64,
+    pid_vi64: i64,
+    pid_vstr: i64,
+    pid_vbool: i64,
+    pid_vf64: i64,
     closures: Map<String, ClosureInfo>,
     closure_ids: Vec<i64>,
     byte_parts: Vec<String>,
@@ -82,7 +86,7 @@ fn e_new(prog: IrProgram, src: String) -> Emitter {
         bp_i = bp_i + 1;
     }
     var e = Emitter {
-        prog: prog, src: src, index: line_index_new(src), text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts,
+        prog: prog, src: src, index: line_index_new(src), text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts,
     };
     let rr = e_register_ty(e, Ty::String);
     return rr.e;
@@ -482,6 +486,44 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
             }
             pc = 5;
         }
+        Ty::Vec(t) => {
+            match (t) {
+                Ty::I64 => {
+                    if (e.pid_vi64 >= 0) {
+                        return EId {
+                            e: e, val: e.pid_vi64
+                        };
+                    }
+                    pc = 6;
+                }
+                Ty::String => {
+                    if (e.pid_vstr >= 0) {
+                        return EId {
+                            e: e, val: e.pid_vstr
+                        };
+                    }
+                    pc = 7;
+                }
+                Ty::Bool => {
+                    if (e.pid_vbool >= 0) {
+                        return EId {
+                            e: e, val: e.pid_vbool
+                        };
+                    }
+                    pc = 8;
+                }
+                Ty::F64 => {
+                    if (e.pid_vf64 >= 0) {
+                        return EId {
+                            e: e, val: e.pid_vf64
+                        };
+                    }
+                    pc = 9;
+                }
+                _ => {
+                }
+            }
+        }
         _ => {
         }
     }
@@ -503,6 +545,14 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
         e.pid_bool = id;
     } else if (pc == 5) {
         e.pid_unit = id;
+    } else if (pc == 6) {
+        e.pid_vi64 = id;
+    } else if (pc == 7) {
+        e.pid_vstr = id;
+    } else if (pc == 8) {
+        e.pid_vbool = id;
+    } else if (pc == 9) {
+        e.pid_vf64 = id;
     }
     e = e_push_type(e, ty);
     e = e_set_tyid(e, key, id);
