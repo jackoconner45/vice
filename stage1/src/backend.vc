@@ -1226,7 +1226,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
             let __k20007_val = dr.val;
             e = dr.e;
             let done_lbl = __k20007_val;
-            e = e_push_text(e, ".byte 72,133,210;je " + err_lbl + ";movabsq $0x8000000000000000, %rcx;.byte 72,57,200;jne " + ok_lbl + ";.long 0xfffa8348;je " + err_lbl + "\n" + ok_lbl + ":;.byte 72,137,209;.byte 72,153;.byte 72,247,249\n");
+            e = e_push_text(e, ".byte 72,133,210;je " + err_lbl + ";.byte 72,185;.quad 0x8000000000000000;.byte 72,57,200;jne " + ok_lbl + ";.long 0xfffa8348;je " + err_lbl + "\n" + ok_lbl + ":;.byte 72,137,209;.byte 72,153;.byte 72,247,249\n");
             e = e_push_text(e, "jmp " + done_lbl + "\n" + err_lbl + ":;call " + stub + "\n" + done_lbl + ":\n");
         }
         BinOp::Rem => {
@@ -1246,7 +1246,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
             let __k20010_val = dr.val;
             e = dr.e;
             let done_lbl = __k20010_val;
-            e = e_push_text(e, ".byte 72,133,210;je " + err_lbl + ";movabsq $0x8000000000000000, %rcx;.byte 72,57,200;jne " + ok_lbl + ";.long 0xfffa8348;je " + err_lbl + "\n" + ok_lbl + ":;.byte 72,137,209;.byte 72,153;.byte 72,247,249\n");
+            e = e_push_text(e, ".byte 72,133,210;je " + err_lbl + ";.byte 72,185;.quad 0x8000000000000000;.byte 72,57,200;jne " + ok_lbl + ";.long 0xfffa8348;je " + err_lbl + "\n" + ok_lbl + ":;.byte 72,137,209;.byte 72,153;.byte 72,247,249\n");
             e = e_push_text(e, ".byte 72,137,208\n");
             e = e_push_text(e, "jmp " + done_lbl + "\n" + err_lbl + ":;call " + stub + "\n" + done_lbl + ":\n");
         }
@@ -1284,7 +1284,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
     let fgs = e.off_frags;
     match (inst) {
         Inst::ConstInt(c) => {
-            e = e_push_text(e, "movabsq $" + to_string(c.val) + ", %rax\n" + fgs[c.dst * 10 + 1] + "\n");
+            e = e_push_text(e, ".byte 72,184;.quad " + to_string(c.val) + "\n" + fgs[c.dst * 10 + 1] + "\n");
         }
         Inst::ConstFloat(c) => {
             let fl = e_intern_float(e, to_string(c.val));
@@ -1294,11 +1294,11 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             e = e_store_slot(e, f, c.dst);
         }
         Inst::ConstBool(c) => {
-            var v = "0";
+            var v = 0;
             if (c.val) {
-                v = "1";
+                v = 1;
             }
-            e = e_push_text(e, "movq $" + v + ", %rax\n" + fgs[c.dst * 10 + 1] + "\n");
+            e = e_push_text(e, imm_frag(e, v, 2) + "\n" + fgs[c.dst * 10 + 1] + "\n");
         }
         Inst::ConstUnit(dst) => {
             e = e_push_text(e, ".byte 49,192\n" + fgs[dst * 10 + 1] + "\n");
@@ -1327,7 +1327,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             match (u.op) {
                 UnOp::Neg => {
                     if (u.operand_ty == Ty::F64) {
-                        e = e_push_text(e, "movabsq $0x8000000000000000, %rdx;.byte 102,72,15,110,202;.long 0xc1570f66\n");
+                        e = e_push_text(e, ".byte 72,186;.quad 0x8000000000000000;.byte 102,72,15,110,202;.long 0xc1570f66\n");
                     } else {
                         e = e_push_text(e, ".byte 72,247,216\n");
                     }
