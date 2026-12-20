@@ -1817,7 +1817,7 @@ fn alloc_temp(f_in: IrFunc, ty: Ty) -> FSlot {
     };
 }
 struct FArgs {
-    f: IrFunc, args: Vec<i64>, dups: Vec<Inst>,
+    f: IrFunc, args: Vec<i64>, out: Vec<Inst>,
 }
 fn args_repeated_later(args: Vec<i64>, from: i64, slot: i64) -> bool {
     var i = from;
@@ -1829,10 +1829,10 @@ fn args_repeated_later(args: Vec<i64>, from: i64, slot: i64) -> bool {
     }
     return false;
 }
-fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start: i64, la_len: i64, dups_in: Vec<Inst>) -> FArgs {
+fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start: i64, la_len: i64, out_in: Vec<Inst>) -> FArgs {
     var f = f_in;
     var args = args_in;
-    var dups = dups_in;
+    var out = out_in;
     var k = 0;
     while (k<len(args)) {
         let slot = args[k];
@@ -1842,7 +1842,7 @@ fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start:
                 let ty = f.slots[slot];
                 let tr = alloc_temp(f, ty);
                 f = tr.f;
-                push(dups, Inst::Dup(IrDup {
+                push(out, Inst::Dup(IrDup {
                     dst: tr.slot, src: slot
                 }));
                 args[k] = tr.slot;
@@ -1851,25 +1851,8 @@ fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start:
         k = k + 1;
     }
     return FArgs {
-        f: f, args: args, dups: dups
+        f: f, args: args, out: out
     };
-}
-fn drops_has_slot(drops: Vec<Inst>, slot: i64) -> bool {
-    var i = 0;
-    while (i<len(drops)) {
-        let d = drops[i];
-        match (d) {
-            Inst::Drop(s) => {
-                if (s == slot) {
-                    return true;
-                }
-            }
-            _ => {
-            }
-        }
-        i = i + 1;
-    }
-    return false;
 }
 struct TransRes {
     f: IrFunc, out: Vec<Inst>,
@@ -1877,93 +1860,135 @@ struct TransRes {
 fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i64, la_len: i64, out_in: Vec<Inst>) -> TransRes {
     var f = f_in;
     var out = out_in;
-    var dups: Vec<Inst> = Vec::new();
-    var drops: Vec<Inst> = Vec::new();
-    var def_drops: Vec<Inst> = Vec::new();
     var inst = inst_in;
     match (inst_in) {
+        Inst::ConstStr(c) => {
+            push(out, inst);
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
+                push(out, Inst::Drop(c.dst));
+            }
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::VecNew(c) => {
+            push(out, inst);
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
+                push(out, Inst::Drop(c.dst));
+            }
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::VecWithCapacity(c) => {
+            push(out, inst);
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
+                push(out, Inst::Drop(c.dst));
+            }
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::MapNew(c) => {
+            push(out, inst);
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
+                push(out, Inst::Drop(c.dst));
+            }
+            return TransRes {
+                f: f, out: out
+            };
+        }
         Inst::Mov(m) => {
             if (is_owned(f.slots[m.dst])) {
                 if (m.dst == m.src) {
+                    push(out, inst);
                     if (!la_has(live_after, la_start, la_len, m.dst)) {
-                        push(drops, Inst::Drop(m.dst));
+                        push(out, Inst::Drop(m.dst));
                     }
-                } else {
-                    var src = m.src;
-                    if (la_has(live_after, la_start, la_len, src)) {
-                        let ty = f.slots[src];
-                        let tr = alloc_temp(f, ty);
-                        f = tr.f;
-                        push(dups, Inst::Dup(IrDup {
-                            dst: tr.slot, src: src
-                        }));
-                        src = tr.slot;
-                    }
-                    inst = Inst::Mov(IrMov {
-                        dst: m.dst, src: src
-                    });
-                    if (!la_has(live_after, la_start, la_len, m.dst)) {
-                        push(def_drops, Inst::Drop(m.dst));
-                    }
+                    return TransRes {
+                        f: f, out: out
+                    };
                 }
-            }
-        }
-        Inst::ConstStr(c) => {
-            if (!la_has(live_after, la_start, la_len, c.dst)) {
-                push(def_drops, Inst::Drop(c.dst));
-            }
-        }
-        Inst::VecNew(c) => {
-            if (!la_has(live_after, la_start, la_len, c.dst)) {
-                push(def_drops, Inst::Drop(c.dst));
-            }
-        }
-        Inst::VecWithCapacity(c) => {
-            if (!la_has(live_after, la_start, la_len, c.dst)) {
-                push(def_drops, Inst::Drop(c.dst));
-            }
-        }
-        Inst::MapNew(c) => {
-            if (!la_has(live_after, la_start, la_len, c.dst)) {
-                push(def_drops, Inst::Drop(c.dst));
+                var src = m.src;
+                if (la_has(live_after, la_start, la_len, src)) {
+                    let ty = f.slots[src];
+                    let tr = alloc_temp(f, ty);
+                    f = tr.f;
+                    push(out, Inst::Dup(IrDup {
+                        dst: tr.slot, src: src
+                    }));
+                    src = tr.slot;
+                }
+                inst = Inst::Mov(IrMov {
+                    dst: m.dst, src: src
+                });
+                push(out, inst);
+                if (!la_has(live_after, la_start, la_len, m.dst)) {
+                    push(out, Inst::Drop(m.dst));
+                }
+                return TransRes {
+                    f: f, out: out
+                };
             }
         }
         Inst::Dup(d) => {
             let b1_slot = d.src;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                push(drops, Inst::Drop(b1_slot));
-            }
+            let drop_src = is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot);
             let d1_slot = d.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
+            let drop_dst = is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot);
+            push(out, inst);
+            if (drop_src) {
+                push(out, Inst::Drop(b1_slot));
             }
+            if (drop_dst) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::Call(c) => {
             var args = c.args;
-            if (call_borrows(c.callee)) {
+            let borrows = call_borrows(c.callee);
+            if (!borrows) {
+                let ca = consume_args(f, args, live_after, la_start, la_len, out);
+                f = ca.f;
+                args = ca.args;
+                out = ca.out;
+                inst = Inst::Call(IrCall {
+                    dst: c.dst, callee: c.callee, args: args, ret_ty: c.ret_ty, span: c.span
+                });
+                push(out, inst);
+            } else {
+                push(out, inst);
                 var i = 0;
                 while (i<len(args)) {
                     let b1_slot = args[i];
-                    if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                        push(drops, Inst::Drop(b1_slot));
+                    if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                        var first = i;
+                        var j = 0;
+                        while (j<i) {
+                            if (args[j] == b1_slot) {
+                                first = j;
+                            }
+                            j = j + 1;
+                        }
+                        if (first == i) {
+                            push(out, Inst::Drop(b1_slot));
+                        }
                     }
                     i = i + 1;
                 }
-            } else {
-                let ca = consume_args(f, args, live_after, la_start, la_len, dups);
-                f = ca.f;
-                args = ca.args;
-                dups = ca.dups;
             }
             if (is_owned(c.ret_ty)) {
                 let d1_slot = c.dst;
                 if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(def_drops, Inst::Drop(d1_slot));
+                    push(out, Inst::Drop(d1_slot));
                 }
             }
-            inst = Inst::Call(IrCall {
-                dst: c.dst, callee: c.callee, args: args, ret_ty: c.ret_ty, span: c.span
-            });
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::MutCall(c) => {
             var new_recv = c.recv_in;
@@ -1971,99 +1996,127 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 let new_recv_ty = f.slots[new_recv];
                 let new_recv_tr = alloc_temp(f, new_recv_ty);
                 f = new_recv_tr.f;
-                push(dups, Inst::Dup(IrDup {
+                push(out, Inst::Dup(IrDup {
                     dst: new_recv_tr.slot, src: new_recv
                 }));
                 new_recv = new_recv_tr.slot;
             }
             var args = c.args;
-            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, out);
             f = ca.f;
             args = ca.args;
-            dups = ca.dups;
+            out = ca.out;
+            inst = Inst::MutCall(IrMutCall {
+                dst: c.dst, recv_in: new_recv, recv_out: c.recv_out, op: c.op, args: args, recv_ty: c.recv_ty, ret_ty: c.ret_ty, span: c.span
+            });
+            push(out, inst);
             if (is_owned(c.recv_ty)) {
                 let d1_slot = c.recv_out;
                 if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(def_drops, Inst::Drop(d1_slot));
+                    push(out, Inst::Drop(d1_slot));
                 }
             }
             if (is_owned(c.ret_ty)) {
                 let d2_slot = c.dst;
                 if (is_owned(f.slots[d2_slot]) && !la_has(live_after, la_start, la_len, d2_slot)) {
-                    push(def_drops, Inst::Drop(d2_slot));
+                    push(out, Inst::Drop(d2_slot));
                 }
             }
-            inst = Inst::MutCall(IrMutCall {
-                dst: c.dst, recv_in: new_recv, recv_out: c.recv_out, op: c.op, args: args, recv_ty: c.recv_ty, ret_ty: c.ret_ty, span: c.span
-            });
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::Print(p) => {
+            push(out, inst);
             let b1_slot = p.arg;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                push(drops, Inst::Drop(b1_slot));
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
             }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::LoadTag(c) => {
+            push(out, inst);
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                push(drops, Inst::Drop(b1_slot));
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
             }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::LoadField(c) => {
+            push(out, inst);
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                push(drops, Inst::Drop(b1_slot));
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
             }
             if (is_owned(c.ty)) {
                 let d1_slot = c.dst;
                 if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(def_drops, Inst::Drop(d1_slot));
+                    push(out, Inst::Drop(d1_slot));
                 }
             }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::LoadIndex(c) => {
+            push(out, inst);
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                push(drops, Inst::Drop(b1_slot));
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
             }
             if (is_owned(c.elem_ty)) {
                 let d1_slot = c.dst;
                 if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(def_drops, Inst::Drop(d1_slot));
+                    push(out, Inst::Drop(d1_slot));
                 }
             }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::StoreField(c) => {
             var vals: Vec<i64> = Vec::new();
             push(vals, c.obj);
             push(vals, c.value);
-            let ca = consume_args(f, vals, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, vals, live_after, la_start, la_len, out);
             f = ca.f;
             vals = ca.args;
-            dups = ca.dups;
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
+            out = ca.out;
             inst = Inst::StoreField(IrStoreField {
                 dst: c.dst, obj: vals[0], offset: c.offset, field_ty: c.field_ty, value: vals[1]
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::StoreIndex(c) => {
             var vals: Vec<i64> = Vec::new();
             push(vals, c.obj);
             push(vals, c.value);
-            let ca = consume_args(f, vals, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, vals, live_after, la_start, la_len, out);
             f = ca.f;
             vals = ca.args;
-            dups = ca.dups;
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
+            out = ca.out;
             inst = Inst::StoreIndex(IrStoreIndex {
                 dst: c.dst, obj: vals[0], index: c.index, elem_ty: c.elem_ty, is_vec: c.is_vec, value: vals[1], span: c.span
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::MakeClosure(c) => {
             var caps = c.captures;
@@ -2076,7 +2129,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                         let ty = f.slots[slot];
                         let tr = alloc_temp(f, ty);
                         f = tr.f;
-                        push(dups, Inst::Dup(IrDup {
+                        push(out, Inst::Dup(IrDup {
                             dst: tr.slot, src: slot
                         }));
                         caps[k] = tr.slot;
@@ -2084,75 +2137,95 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 }
                 k = k + 1;
             }
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
             inst = Inst::MakeClosure(IrMakeClosure {
                 dst: c.dst, lambda_name: c.lambda_name, lambda_id: c.lambda_id, capture_tys: c.capture_tys, captures: caps
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::CallClosure(c) => {
             var args = c.args;
-            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, out);
             f = ca.f;
             args = ca.args;
-            dups = ca.dups;
+            out = ca.out;
+            inst = Inst::CallClosure(IrCallClosure {
+                dst: c.dst, closure: c.closure, args: args, ret_ty: c.ret_ty, span: c.span
+            });
+            push(out, inst);
             let b1_slot = c.closure;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                push(drops, Inst::Drop(b1_slot));
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
             }
             if (is_owned(f.slots[c.dst])) {
                 let d1_slot = c.dst;
                 if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(def_drops, Inst::Drop(d1_slot));
+                    push(out, Inst::Drop(d1_slot));
                 }
             }
-            inst = Inst::CallClosure(IrCallClosure {
-                dst: c.dst, closure: c.closure, args: args, ret_ty: c.ret_ty, span: c.span
-            });
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::MakeStruct(c) => {
             var args = c.args;
-            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, out);
             f = ca.f;
             args = ca.args;
-            dups = ca.dups;
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
+            out = ca.out;
             inst = Inst::MakeStruct(IrMakeStruct {
                 dst: c.dst, name: c.name, args: args
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::MakeEnum(c) => {
             var args = c.args;
-            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, out);
             f = ca.f;
             args = ca.args;
-            dups = ca.dups;
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
+            out = ca.out;
             inst = Inst::MakeEnum(IrMakeEnum {
                 dst: c.dst, enum_name: c.enum_name, type_args: c.type_args, variant_idx: c.variant_idx, args: args
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::MakeArray(c) => {
             var elems = c.elems;
-            let ca = consume_args(f, elems, live_after, la_start, la_len, dups);
+            let ca = consume_args(f, elems, live_after, la_start, la_len, out);
             f = ca.f;
             elems = ca.args;
-            dups = ca.dups;
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
+            out = ca.out;
             inst = Inst::MakeArray(IrMakeArray {
                 dst: c.dst, elem_ty: c.elem_ty, elems: elems
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::ArrayRepeat(c) => {
             var ne = c.elem;
@@ -2160,66 +2233,63 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 let ne_ty = f.slots[ne];
                 let ne_tr = alloc_temp(f, ne_ty);
                 f = ne_tr.f;
-                push(dups, Inst::Dup(IrDup {
+                push(out, Inst::Dup(IrDup {
                     dst: ne_tr.slot, src: ne
                 }));
                 ne = ne_tr.slot;
             }
-            let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                push(def_drops, Inst::Drop(d1_slot));
-            }
             inst = Inst::ArrayRepeat(IrArrayRepeat {
                 dst: c.dst, elem_ty: c.elem_ty, count: c.count, elem: ne
             });
+            push(out, inst);
+            let d1_slot = c.dst;
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
+            }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::Unary(u) => {
+            push(out, inst);
             if (is_owned(u.operand_ty)) {
                 let b1_slot = u.src;
-                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                    push(drops, Inst::Drop(b1_slot));
+                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                    push(out, Inst::Drop(b1_slot));
                 }
             }
+            return TransRes {
+                f: f, out: out
+            };
         }
         Inst::Binary(b) => {
+            push(out, inst);
             if (is_owned(b.operand_ty)) {
                 let b1_slot = b.lhs;
-                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
-                    push(drops, Inst::Drop(b1_slot));
+                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                    push(out, Inst::Drop(b1_slot));
                 }
                 if (b.rhs != b.lhs) {
                     let b2_slot = b.rhs;
-                    if (is_owned(f.slots[b2_slot]) && !la_has(live_after, la_start, la_len, b2_slot) && !drops_has_slot(drops, b2_slot)) {
-                        push(drops, Inst::Drop(b2_slot));
+                    if (is_owned(f.slots[b2_slot]) && !la_has(live_after, la_start, la_len, b2_slot)) {
+                        push(out, Inst::Drop(b2_slot));
                     }
                 }
             }
             if (is_owned(f.slots[b.dst])) {
                 let d1_slot = b.dst;
                 if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(def_drops, Inst::Drop(d1_slot));
+                    push(out, Inst::Drop(d1_slot));
                 }
             }
+            return TransRes {
+                f: f, out: out
+            };
         }
         _ => {
         }
     }
-    var oi = 0;
-    while (oi<len(dups)) {
-        push(out, dups[oi]);
-        oi = oi + 1;
-    }
     push(out, inst);
-    oi = 0;
-    while (oi<len(drops)) {
-        push(out, drops[oi]);
-        oi = oi + 1;
-    }
-    oi = 0;
-    while (oi<len(def_drops)) {
-        push(out, def_drops[oi]);
-        oi = oi + 1;
-    }
     return TransRes {
         f: f, out: out
     };
