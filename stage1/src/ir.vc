@@ -500,9 +500,6 @@ fn sort_i64(v: Vec<i64>) -> Vec<i64> {
     }
     return out;
 }
-struct UsesDefs {
-    uses: Vec<i64>, defs: Vec<i64>,
-}
 struct Liveness {
     live_in: Vec<Vec<i64>>, live_out: Vec<Vec<i64>>,
 }
@@ -657,150 +654,16 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
     }
     return live;
 }
-fn inst_defs_add(f: IrFunc, inst: Inst, defs_in: Vec<i64>) -> Vec<i64> {
-    var defs = defs_in;
-    let owned = f.owned;
-    match (inst) {
-        Inst::ConstStr(c) => {
-            if (owned[c.dst] != 0) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::VecNew(c) => {
-            if (owned[c.dst] != 0) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::MapNew(c) => {
-            if (owned[c.dst] != 0) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::VecWithCapacity(c) => {
-            if (owned[c.dst] != 0) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::Mov(m) => {
-            if (owned[m.dst] != 0 && m.dst != m.src) {
-                defs = set_add(defs, m.dst);
-            }
-        }
-        Inst::Dup(d) => {
-            defs = set_add(defs, d.dst);
-        }
-        Inst::Call(c) => {
-            if (is_owned(c.ret_ty)) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::MutCall(c) => {
-            if (is_owned(c.recv_ty)) {
-                defs = set_add(defs, c.recv_out);
-            }
-            if (is_owned(c.ret_ty)) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::LoadField(c) => {
-            if (is_owned(c.ty)) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::LoadIndex(c) => {
-            if (is_owned(c.elem_ty)) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::StoreField(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::StoreIndex(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::MakeClosure(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::CallClosure(c) => {
-            if (is_owned(c.ret_ty)) {
-                defs = set_add(defs, c.dst);
-            }
-        }
-        Inst::MakeStruct(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::MakeEnum(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::MakeArray(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::ArrayRepeat(c) => {
-            defs = set_add(defs, c.dst);
-        }
-        Inst::Binary(b) => {
-            if (owned[b.dst] != 0) {
-                defs = set_add(defs, b.dst);
-            }
-        }
-        _ => {
-        }
-    }
-    return defs;
-}
-fn compute_block_summary(f: IrFunc, b: BasicBlock) -> UsesDefs {
-    var defs: Vec<i64> = Vec::new();
-    var ii = 0;
-    while (ii<len(b.instructions)) {
-        defs = inst_defs_add(f, b.instructions[ii], defs);
-        ii = ii + 1;
-    }
-    var uses: Vec<i64> = Vec::new();
-    match (b.terminator) {
-        Option::Some(t) => {
-            match (t) {
-                Terminator::Ret(rt) => {
-                    match (rt.value) {
-                        Option::Some(v) => {
-                            if (f.owned[v] != 0) {
-                                uses = set_add(uses, v);
-                            }
-                        }
-                        Option::None => {
-                        }
-                    }
-                }
-                _ => {
-                }
-            }
-        }
-        Option::None => {
-        }
-    }
-    var ri = len(b.instructions) - 1;
-    while (ri >= 0) {
-        uses = live_update(f, b.instructions[ri], uses);
-        ri = ri - 1;
-    }
-    return UsesDefs {
-        uses: uses, defs: defs
-    };
-}
 fn compute_liveness(f: IrFunc) -> Liveness {
     let n = len(f.blocks);
     var live_in: Vec<Vec<i64>> = Vec::new();
     var live_out: Vec<Vec<i64>> = Vec::new();
-    var sum_uses: Vec<Vec<i64>> = Vec::new();
-    var sum_defs: Vec<Vec<i64>> = Vec::new();
     var zi = 0;
     while (zi<n) {
         var e: Vec<i64> = Vec::new();
         push(live_in, e);
         var e2: Vec<i64> = Vec::new();
         push(live_out, e2);
-        let sm = compute_block_summary(f, f.blocks[zi]);
-        push(sum_uses, sm.uses);
-        push(sum_defs, sm.defs);
         zi = zi + 1;
     }
     var preds: Vec<Vec<i64>> = Vec::new();
@@ -881,7 +744,18 @@ fn compute_liveness(f: IrFunc) -> Liveness {
                                 out = set_union(l1, l2);
                             }
                         }
-                        _ => {
+                        Terminator::Ret(rt) => {
+                            match (rt.value) {
+                                Option::Some(v) => {
+                                    if (f.owned[v] != 0) {
+                                        out = set_add(out, v);
+                                    }
+                                }
+                                Option::None => {
+                                }
+                            }
+                        }
+                        Terminator::Unreachable => {
                         }
                     }
                 }
@@ -889,17 +763,10 @@ fn compute_liveness(f: IrFunc) -> Liveness {
                 }
             }
             var live = out;
-            let defs = sum_defs[bi];
-            var di = 0;
-            while (di<len(defs)) {
-                live = set_remove(live, defs[di]);
-                di = di + 1;
-            }
-            let uses = sum_uses[bi];
-            var ui = 0;
-            while (ui<len(uses)) {
-                live = set_add(live, uses[ui]);
-                ui = ui + 1;
+            var ri = len(b.instructions) - 1;
+            while (ri >= 0) {
+                live = live_update(f, b.instructions[ri], live);
+                ri = ri - 1;
             }
             if (live != live_in[bi] || out != live_out[bi]) {
                 let in_changed = live != live_in[bi];
