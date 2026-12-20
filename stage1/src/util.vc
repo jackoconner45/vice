@@ -1,22 +1,4 @@
 // Small string/path helpers for the Vice stage1 compiler.
-fn str_contains(s: String, needle: String) -> bool {
-    let n = len(s);
-    let m = len(needle);
-    if (m == 0) {
-        return true;
-    }
-    if (m > n) {
-        return false;
-    }
-    var i = 0;
-    while (i + m <= n) {
-        if (slice(s, i, i + m) == needle) {
-            return true;
-        }
-        i = i + 1;
-    }
-    return false;
-}
 fn str_index_of(s: String, needle: String) -> i64 {
     let n = len(s);
     let m = len(needle);
@@ -159,14 +141,6 @@ fn path_stem(p: String) -> String {
         return base;
     }
     return slice(base, 0, idx);
-}
-fn path_ext(p: String) -> String {
-    let base = path_basename(p);
-    let idx = str_last_index_of(base, ".");
-    if (idx <= 0) {
-        return "";
-    }
-    return slice(base, idx + 1, len(base));
 }
 fn path_parent_opt(p: String) -> Option<String> {
     if (len(p) == 0 || p == "." || p == "/") {

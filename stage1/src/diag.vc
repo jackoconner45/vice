@@ -97,11 +97,6 @@ fn diag_warning(code: String, message: String, span: Span) -> Diag {
     d.severity = "warning";
     return d;
 }
-fn diag_with_notes(d: Diag, notes: Vec<String>) -> Diag {
-    var out = d;
-    out.notes = notes;
-    return out;
-}
 fn diag_with_label(d: Diag, l: Label) -> Diag {
     var out = d;
     var labels = out.labels;
