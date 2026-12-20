@@ -1,7 +1,7 @@
 // Stage1 x86-64 native backend: IR -> assembly, assemble with `as`, link with `cc`.
 use diag::{Span, span_new, LineIndex, line_index_new, line_col};
 use ast::{Ty, UnOp, BinOp, ty_name};
-use tyutil::{is_builtin_fn, ty_key};
+use tyutil::{is_builtin_fn, ty_key, fnv1a_string, hex16};
 use ir::{is_owned, IrProgram, IrFunc, BasicBlock, Inst, Terminator, Layouts, IrConstInt, IrConstFloat, IrConstBool, IrConstStr, IrMov, IrDup, IrUnary, IrBinary, IrCall, IrMutCall, IrPrint, IrMakeClosure, IrCallClosure, IrMakeStruct, IrMakeEnum, IrMakeArray, IrArrayRepeat, IrVecNew, IrVecWithCapacity, IrMapNew, IrLoadField, IrLoadTag, IrStoreField, IrLoadIndex, IrStoreIndex};
 use util::{str_index_of, str_trim};
 struct ClosureInfo {
@@ -751,8 +751,9 @@ fn layouts_tagless_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> TaglessB 
         has: false, unit_idx: 0, payload_idx: 0, fields: none2
     };
 }
-fn e_finish(e: Emitter) -> String {
+fn e_finish(e: Emitter, file_name: String) -> String {
     var parts: Vec<String> = Vec::new();
+    push(parts, ".file \"" + file_name + "\"\n");
     push(parts, ".text\n");
     push(parts, join(e.text, ""));
     push(parts, join(e.stubs, ""));
@@ -762,10 +763,10 @@ fn e_finish(e: Emitter) -> String {
     push(parts, "\n.section .note.GNU-stack,\"\",@progbits\n");
     return join(parts, "");
 }
-fn emit_asm(prog: IrProgram, src: String) -> String {
+fn emit_asm(prog: IrProgram, src: String, file_name: String) -> String {
     var e = e_new(prog, src);
     e = emit_program(e);
-    return e_finish(e);
+    return e_finish(e, file_name);
 }
 fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     var e = e_in;
@@ -2688,43 +2689,21 @@ fn extract_self_obj_name() -> String {
         }
     }
 }
-fn remove_dir(dir: String) {
-    remove_file(dir);
-}
-fn make_obj_dir() -> String {
-    var margs: Vec<String> = Vec::new();
-    push(margs, "-d");
-    push(margs, "/tmp/vice-XXXXXX");
-    match (run_process("mktemp", margs)) {
-        Result::Ok(r) => {
-            if (r.code != 0) {
-                return "";
-            }
-            return str_trim(r.stdout);
-        }
-        Result::Err(_) => {
-            return "";
-        }
-    }
+fn temp_base(output: String) -> String {
+    return "/tmp/vice-stage1-" + hex16(fnv1a_string(output));
 }
 fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
-    let asm = emit_asm(prog, src);
     var obj_base = extract_self_obj_name();
     if (len(obj_base) == 0) {
         obj_base = "vice-obj.o";
     }
-    let obj_dir = make_obj_dir();
-    if (len(obj_dir) == 0) {
-        return BuildOk {
-            ok: false, err: "create temp dir: mktemp -d failed"
-        };
-    }
-    let asm_path = obj_dir + "/code.s";
-    let obj_path = obj_dir + "/" + obj_base;
+    let asm = emit_asm(prog, src, obj_base);
+    let base = temp_base(output);
+    let asm_path = base + ".s";
+    let obj_path = base + ".o";
     match (write_file(asm_path, asm)) {
         Result::Err(e) => {
             let ig = remove_file(asm_path);
-            remove_dir(obj_dir);
             return BuildOk {
                 ok: false, err: "write assembly: " + e
             };
@@ -2740,7 +2719,6 @@ fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
     match (run_process("as", aargs)) {
         Result::Err(e) => {
             let ig = remove_file(asm_path);
-            remove_dir(obj_dir);
             return BuildOk {
                 ok: false, err: "run assembler `as`: " + e
             };
@@ -2749,7 +2727,6 @@ fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
             let ig = remove_file(asm_path);
             if (r.code != 0) {
                 let ig2 = remove_file(obj_path);
-                remove_dir(obj_dir);
                 return BuildOk {
                     ok: false, err: "assembler failed:\n" + r.stderr
                 };
@@ -2763,14 +2740,12 @@ fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
     match (run_process("cc", cargs)) {
         Result::Err(e) => {
             let ig = remove_file(obj_path);
-            remove_dir(obj_dir);
             return BuildOk {
                 ok: false, err: "run linker `cc`: " + e
             };
         }
         Result::Ok(r) => {
             let ig = remove_file(obj_path);
-            remove_dir(obj_dir);
             if (r.code != 0) {
                 return BuildOk {
                     ok: false, err: "linker failed:\n" + r.stderr
