@@ -656,21 +656,19 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
 }
 fn compute_liveness(f: IrFunc) -> Liveness {
     let n = len(f.blocks);
+    var empty: Vec<i64> = Vec::new();
     var live_in: Vec<Vec<i64>> = Vec::new();
     var live_out: Vec<Vec<i64>> = Vec::new();
     var zi = 0;
     while (zi<n) {
-        var e: Vec<i64> = Vec::new();
-        push(live_in, e);
-        var e2: Vec<i64> = Vec::new();
-        push(live_out, e2);
+        push(live_in, empty);
+        push(live_out, empty);
         zi = zi + 1;
     }
     var preds: Vec<Vec<i64>> = Vec::new();
     var pj = 0;
     while (pj<n) {
-        var pv: Vec<i64> = Vec::new();
-        push(preds, pv);
+        push(preds, empty);
         pj = pj + 1;
     }
     var pb = 0;
@@ -680,18 +678,18 @@ fn compute_liveness(f: IrFunc) -> Liveness {
                 match (t) {
                     Terminator::Jmp(target) => {
                         var pv1 = preds[target];
-                        preds[target] = Vec::new();
+                        preds[target] = empty;
                         push(pv1, pb);
                         preds[target] = pv1;
                     }
                     Terminator::Br(br) => {
                         var pv2 = preds[br.then_block];
-                        preds[br.then_block] = Vec::new();
+                        preds[br.then_block] = empty;
                         push(pv2, pb);
                         preds[br.then_block] = pv2;
                         if (br.else_block != br.then_block) {
                             var pv3 = preds[br.else_block];
-                            preds[br.else_block] = Vec::new();
+                            preds[br.else_block] = empty;
                             push(pv3, pb);
                             preds[br.else_block] = pv3;
                         }
@@ -725,7 +723,7 @@ fn compute_liveness(f: IrFunc) -> Liveness {
         }
         if (bi >= 0) {
             in_work[bi] = 0;
-            var out: Vec<i64> = Vec::new();
+            var out = empty;
             let b = f.blocks[bi];
             match (b.terminator) {
                 Option::Some(t) => {
@@ -827,7 +825,7 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
         zi = zi + 1;
     }
     var flat: Vec<i64> = Vec::new();
-    var prev: Vec<i64> = Vec::new();
+    var prev = live_out0;
     var has_prev = false;
     var prev_start = 0;
     var i = m - 1;
@@ -852,17 +850,19 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
     };
 }
 fn la_has(v: Vec<i64>, start: i64, n: i64, slot: i64) -> bool {
-    var i = start;
-    let e = start + n;
-    while (i<e) {
-        let x = v[i];
+    var lo = start;
+    var hi = start + n - 1;
+    while (lo <= hi) {
+        let mid =(lo + hi) / 2;
+        let x = v[mid];
         if (x == slot) {
             return true;
         }
-        if (x> slot) {
-            return false;
+        if (x<slot) {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
         }
-        i = i + 1;
     }
     return false;
 }
@@ -1570,7 +1570,7 @@ struct BindingIR {
     name: String, slot: i64,
 }
 struct Lowerer {
-    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, blocks: Vec<BasicBlock>, current: i64, scopes: Vec<Vec<BindingIR>>,
+    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, current: i64, scopes: Vec<Vec<BindingIR>>, flat: Vec<Inst>, block_starts: Vec<i64>, block_lens: Vec<i64>, block_terms: Vec<Option<Terminator>>, cur_started: i64, cur_len: i64, r_val: i64,
 }
 struct LSlot {
     l: Lowerer, slot: i64,
@@ -1596,36 +1596,68 @@ struct LFuncAll {
 struct TestEntry {
     callee: String, display: String,
 }
-fn l_alloc_slot(l_in: Lowerer, ty: Ty) -> LSlot {
+fn l_alloc_slot(l_in: Lowerer, ty: Ty) -> Lowerer {
     var l = l_in;
     var slots = l.slots;
     l.slots = Vec::new();
     let slot = len(slots);
     push(slots, ty);
     l.slots = slots;
-    return LSlot {
-        l: l, slot: slot
-    };
+    l.r_val = slot;
+    return l;
 }
 fn l_slot_ty(l: Lowerer, slot: i64) -> Ty {
     return l.slots[slot];
 }
-fn l_new_block(l_in: Lowerer) -> LId {
+fn l_new_block(l_in: Lowerer) -> Lowerer {
     var l = l_in;
-    var bs = l.blocks;
-    l.blocks = Vec::new();
-    let id = len(bs);
-    var insts: Vec<Inst> = Vec::new();
-    push(bs, BasicBlock {
-        instructions: insts, terminator: Option::None
-    });
-    l.blocks = bs;
-    return LId {
-        l: l, id: id
-    };
+    var starts = l.block_starts;
+    l.block_starts = Vec::new();
+    push(starts, 0);
+    l.block_starts = starts;
+    var lens = l.block_lens;
+    l.block_lens = Vec::new();
+    push(lens, 0);
+    l.block_lens = lens;
+    var terms = l.block_terms;
+    l.block_terms = Vec::new();
+    push(terms, Option::None);
+    l.block_terms = terms;
+    let id = len(starts) - 1;
+    l.r_val = id;
+    return l;
+}
+fn l_build_blocks(l_in: Lowerer) -> Vec<BasicBlock> {
+    var l = l_in;
+    if (l.cur_started >= 0) {
+        var lens = l.block_lens;
+        l.block_lens = Vec::new();
+        lens[l.cur_started] = l.cur_len;
+        l.block_lens = lens;
+    }
+    var cs = l.block_starts;
+    var cl = l.block_lens;
+    var blocks: Vec<BasicBlock> = Vec::new();
+    var n = len(cs);
+    var bi = 0;
+    while (bi<n) {
+        var insts: Vec<Inst> = Vec::new();
+        let st = cs[bi];
+        let ln = cl[bi];
+        var k = 0;
+        while (k<ln) {
+            push(insts, l.flat[st + k]);
+            k = k + 1;
+        }
+        push(blocks, BasicBlock {
+            instructions: insts, terminator: l.block_terms[bi]
+        });
+        bi = bi + 1;
+    }
+    return blocks;
 }
 fn l_terminated(l: Lowerer) -> bool {
-    match (l.blocks[l.current].terminator) {
+    match (l.block_terms[l.current]) {
         Option::Some(_) => {
             return true;
         }
@@ -1636,27 +1668,33 @@ fn l_terminated(l: Lowerer) -> bool {
 }
 fn l_emit(l_in: Lowerer, inst: Inst) -> Lowerer {
     var l = l_in;
-    var bs = l.blocks;
-    l.blocks = Vec::new();
-    let cur = l.current;
-    var b = bs[cur];
-    var insts = b.instructions;
-    b.instructions = Vec::new();
-    push(insts, inst);
-    b.instructions = insts;
-    bs[cur] = b;
-    l.blocks = bs;
+    if (l.cur_started != l.current) {
+        if (l.cur_started >= 0) {
+            var lens = l.block_lens;
+            l.block_lens = Vec::new();
+            lens[l.cur_started] = l.cur_len;
+            l.block_lens = lens;
+        }
+        var starts = l.block_starts;
+        l.block_starts = Vec::new();
+        starts[l.current] = len(l.flat);
+        l.block_starts = starts;
+        l.cur_started = l.current;
+        l.cur_len = 0;
+    }
+    var flat = l.flat;
+    l.flat = Vec::new();
+    push(flat, inst);
+    l.flat = flat;
+    l.cur_len = l.cur_len + 1;
     return l;
 }
 fn l_terminate(l_in: Lowerer, term: Terminator) -> Lowerer {
     var l = l_in;
-    var bs = l.blocks;
-    l.blocks = Vec::new();
-    let cur = l.current;
-    var b = bs[cur];
-    b.terminator = Option::Some(term);
-    bs[cur] = b;
-    l.blocks = bs;
+    var ts = l.block_terms;
+    l.block_terms = Vec::new();
+    ts[l.current] = Option::Some(term);
+    l.block_terms = ts;
     return l;
 }
 fn l_push_scope_empty(l_in: Lowerer) -> Lowerer {
@@ -1695,24 +1733,20 @@ fn l_bind(l_in: Lowerer, name: String, slot: i64) -> Lowerer {
     l.scopes = ss;
     return l;
 }
-fn l_try_lookup(l: Lowerer, name: String) -> LSlotLookup {
+fn l_try_lookup(l: Lowerer, name: String) -> i64 {
     var si = len(l.scopes) - 1;
     while (si >= 0) {
         let sc = l.scopes[si];
         var bi = len(sc) - 1;
         while (bi >= 0) {
             if (sc[bi].name == name) {
-                return LSlotLookup {
-                    found: true, slot: sc[bi].slot
-                };
+                return sc[bi].slot;
             }
             bi = bi - 1;
         }
         si = si - 1;
     }
-    return LSlotLookup {
-        found: false, slot: 0
-    };
+    return- 1;
 }
 fn l_bind_scope(l_in: Lowerer, scope: Vec<BindingIR>) -> Lowerer {
     var l = l_in;
@@ -1769,12 +1803,10 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
     match (s) {
         Stmt::Let(st) => {
             let init_ty = st.init.ty;
-            let tr = lower_expr(l, st.init);
-            let __h0_slot = tr.slot;
-            l = tr.l;
-            let sr = l_alloc_slot(l, init_ty);
-            let __k9000_slot = sr.slot;
-            l = sr.l;
+            l = lower_expr(l, st.init);
+            let __h0_slot = l.r_val;
+            l = l_alloc_slot(l, init_ty);
+            let __k9000_slot = l.r_val;
             l = l_emit(l, Inst::Mov(IrMov {
                 dst: __k9000_slot, src: __h0_slot
             }));
@@ -1788,37 +1820,31 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             let __h1_steps = pr.steps;
             let __h1_slot = pr.slot;
             l = pr.l;
-            let vr = lower_expr(l, st.value);
-            let __k9001_slot = vr.slot;
-            l = vr.l;
+            l = lower_expr(l, st.value);
+            let __k9001_slot = l.r_val;
             if (len(__h1_steps) == 0) {
                 l = l_emit(l, Inst::Mov(IrMov {
                     dst: __h1_slot, src: __k9001_slot
                 }));
             } else {
-                let ur = apply_update(l, __h1_slot, __h1_steps, __k9001_slot);
-                let __k9002_slot = ur.slot;
-                l = ur.l;
+                l = apply_update(l, __h1_slot, __h1_steps, __k9001_slot);
+                let __k9002_slot = l.r_val;
                 l = l_emit(l, Inst::Mov(IrMov {
                     dst: __h1_slot, src: __k9002_slot
                 }));
             }
         }
         Stmt::If(st) => {
-            let cr = lower_expr(l, st.cond);
-            let __h2_slot = cr.slot;
-            l = cr.l;
-            let tb = l_new_block(l);
-            let __k9003_id = tb.id;
-            l = tb.l;
+            l = lower_expr(l, st.cond);
+            let __h2_slot = l.r_val;
+            l = l_new_block(l);
+            let __k9003_id = l.r_val;
             let then_b = __k9003_id;
-            let eb = l_new_block(l);
-            let __k9004_id = eb.id;
-            l = eb.l;
+            l = l_new_block(l);
+            let __k9004_id = l.r_val;
             let else_b = __k9004_id;
-            let en = l_new_block(l);
-            let __k9005_id = en.id;
-            l = en.l;
+            l = l_new_block(l);
+            let __k9005_id = l.r_val;
             let end_b = __k9005_id;
             l = l_terminate(l, Terminator::Br(IrBr {
                 cond: __h2_slot, then_block: then_b, else_block: else_b
@@ -1847,23 +1873,19 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             }
         }
         Stmt::While(st) => {
-            let lb = l_new_block(l);
-            let __h3_id = lb.id;
-            l = lb.l;
+            l = l_new_block(l);
+            let __h3_id = l.r_val;
             let loop_b = __h3_id;
-            let bb = l_new_block(l);
-            let __k9006_id = bb.id;
-            l = bb.l;
+            l = l_new_block(l);
+            let __k9006_id = l.r_val;
             let body_b = __k9006_id;
-            let eb = l_new_block(l);
-            let __k9007_id = eb.id;
-            l = eb.l;
+            l = l_new_block(l);
+            let __k9007_id = l.r_val;
             let end_b = __k9007_id;
             l = l_terminate(l, Terminator::Jmp(loop_b));
             l.current = loop_b;
-            let cr = lower_expr(l, st.cond);
-            let __k9008_slot = cr.slot;
-            l = cr.l;
+            l = lower_expr(l, st.cond);
+            let __k9008_slot = l.r_val;
             l = l_terminate(l, Terminator::Br(IrBr {
                 cond: __k9008_slot, then_block: body_b, else_block: end_b
             }));
@@ -1875,14 +1897,12 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             l.current = end_b;
         }
         Stmt::Match(st) => {
-            let sr = lower_expr(l, st.scrutinee);
-            let __h4_slot = sr.slot;
-            l = sr.l;
+            l = lower_expr(l, st.scrutinee);
+            let __h4_slot = l.r_val;
             let scrut = __h4_slot;
             let sty = st.scrutinee.ty;
-            let eb = l_new_block(l);
-            let __k9009_id = eb.id;
-            l = eb.l;
+            l = l_new_block(l);
+            let __k9009_id = l.r_val;
             let end_b = __k9009_id;
             var fell_through = false;
             var test_start = l.current;
@@ -1892,20 +1912,17 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
                 let arm = st.arms[ai];
                 l.current = test_start;
                 if (l_terminated(l)) {
-                    let nb = l_new_block(l);
-                    let __k9010_id = nb.id;
-                    l = nb.l;
+                    l = l_new_block(l);
+                    let __k9010_id = l.r_val;
                     l.current = __k9010_id;
                     l = l_terminate(l, Terminator::Unreachable);
                     arms_loop = false;
                 } else {
-                    let bbr = l_new_block(l);
-                    let __k9011_id = bbr.id;
-                    l = bbr.l;
+                    l = l_new_block(l);
+                    let __k9011_id = l.r_val;
                     let body_b = __k9011_id;
-                    let nbr = l_new_block(l);
-                    let __k9012_id = nbr.id;
-                    l = nbr.l;
+                    l = l_new_block(l);
+                    let __k9012_id = l.r_val;
                     let next_b = __k9012_id;
                     l = l_push_scope_empty(l);
                     l = lower_pattern_test(l, arm.pattern, scrut, sty, next_b);
@@ -1932,9 +1949,8 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
                 }
             }
             if (len(st.arms) == 0) {
-                let nb2 = l_new_block(l);
-                let __k9013_id = nb2.id;
-                l = nb2.l;
+                l = l_new_block(l);
+                let __k9013_id = l.r_val;
                 l.current = __k9013_id;
                 l = l_terminate(l, Terminator::Unreachable);
             }
@@ -1947,9 +1963,8 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             var val: Option<i64> = Option::None;
             match (st.value) {
                 Option::Some(e) => {
-                    let er = lower_expr(l, e);
-                    let __h5_slot = er.slot;
-                    l = er.l;
+                    l = lower_expr(l, e);
+                    let __h5_slot = l.r_val;
                     val = Option::Some(__h5_slot);
                 }
                 Option::None => {
@@ -1961,8 +1976,7 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             }));
         }
         Stmt::Expr(e) => {
-            let er = lower_expr(l, e);
-            l = er.l;
+            l = lower_expr(l, e);
         }
     }
     return l;
@@ -1976,7 +1990,7 @@ fn collect_place(l_in: Lowerer, target: Expr) -> LSteps {
             let lk = l_try_lookup(l, name);
             var steps: Vec<Step> = Vec::new();
             return LSteps {
-                l: l, slot: lk.slot, steps: steps
+                l: l, slot: lk, steps: steps
             };
         }
         ExprKind::Field(f) => {
@@ -2019,9 +2033,8 @@ fn collect_place(l_in: Lowerer, target: Expr) -> LSteps {
             let __h7_slot = rr.slot;
             l = rr.l;
             var steps = __h7_steps;
-            let ir = lower_expr(l, ix.index);
-            let __k9014_slot = ir.slot;
-            l = ir.l;
+            l = lower_expr(l, ix.index);
+            let __k9014_slot = l.r_val;
             var is_vec = false;
             match (bty) {
                 Ty::Vec(_) => {
@@ -2045,14 +2058,13 @@ fn collect_place(l_in: Lowerer, target: Expr) -> LSteps {
         }
     }
 }
-fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> LSlot {
+fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> Lowerer {
     var l = l_in;
     let step = steps[0];
     if (len(steps) == 1) {
         let obj_ty = l_slot_ty(l, obj);
-        let dr = l_alloc_slot(l, obj_ty);
-        let __h8_slot = dr.slot;
-        l = dr.l;
+        l = l_alloc_slot(l, obj_ty);
+        let __h8_slot = l.r_val;
         let dst = __h8_slot;
         match (step) {
             Step::Field(sf) => {
@@ -2066,9 +2078,8 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> LSlot 
                 }));
             }
         }
-        return LSlot {
-            l: l, slot: dst
-        };
+        l.r_val = dst;
+        return l;
     }
     var is_field = false;
     var foff = 0;
@@ -2094,9 +2105,8 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> LSlot 
     if (is_field) {
         child_ty = fty;
     }
-    let cr = l_alloc_slot(l, child_ty);
-    let __h9_slot = cr.slot;
-    l = cr.l;
+    l = l_alloc_slot(l, child_ty);
+    let __h9_slot = l.r_val;
     let child = __h9_slot;
     if (is_field) {
         l = l_emit(l, Inst::LoadField(IrLoadField {
@@ -2113,14 +2123,12 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> LSlot 
         push(rest, steps[ri]);
         ri = ri + 1;
     }
-    let ur = apply_update(l, child, rest, value);
-    let __k9015_slot = ur.slot;
-    l = ur.l;
+    l = apply_update(l, child, rest, value);
+    let __k9015_slot = l.r_val;
     let updated_child = __k9015_slot;
     let obj_ty = l_slot_ty(l, obj);
-    let dr2 = l_alloc_slot(l, obj_ty);
-    let __k9016_slot = dr2.slot;
-    l = dr2.l;
+    l = l_alloc_slot(l, obj_ty);
+    let __k9016_slot = l.r_val;
     let dst = __k9016_slot;
     if (is_field) {
         l = l_emit(l, Inst::StoreField(IrStoreField {
@@ -2131,9 +2139,8 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> LSlot 
             dst: dst, obj: obj, index: iidx, elem_ty: iety, is_vec: ivec, value: updated_child, span: isp
         }));
     }
-    return LSlot {
-        l: l, slot: dst
-    };
+    l.r_val = dst;
+    return l;
 }
 fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_b: i64) -> Lowerer {
     var l = l_in;
@@ -2141,45 +2148,40 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
         Pattern::Wild(_) => {
         }
         Pattern::Binding(name, _) => {
-            let sr = l_alloc_slot(l, val_ty);
-            let __h10_slot = sr.slot;
-            l = sr.l;
+            l = l_alloc_slot(l, val_ty);
+            let __h10_slot = l.r_val;
             l = l_emit(l, Inst::Mov(IrMov {
                 dst: __h10_slot, src: value
             }));
             l = l_bind(l, name, __h10_slot);
         }
         Pattern::Int(v, sp) => {
-            let cr = l_alloc_slot(l, Ty::I64);
-            let __h11_slot = cr.slot;
-            l = cr.l;
+            l = l_alloc_slot(l, Ty::I64);
+            let __h11_slot = l.r_val;
             l = l_emit(l, Inst::ConstInt(IrConstInt {
                 dst: __h11_slot, val: v
             }));
             l = branch_eq(l, value, __h11_slot, Ty::I64, sp, fail_b);
         }
         Pattern::Float(v, sp) => {
-            let cr = l_alloc_slot(l, Ty::F64);
-            let __h12_slot = cr.slot;
-            l = cr.l;
+            l = l_alloc_slot(l, Ty::F64);
+            let __h12_slot = l.r_val;
             l = l_emit(l, Inst::ConstFloat(IrConstFloat {
                 dst: __h12_slot, val: v
             }));
             l = branch_eq(l, value, __h12_slot, Ty::F64, sp, fail_b);
         }
         Pattern::Bool(v, sp) => {
-            let cr = l_alloc_slot(l, Ty::Bool);
-            let __h13_slot = cr.slot;
-            l = cr.l;
+            l = l_alloc_slot(l, Ty::Bool);
+            let __h13_slot = l.r_val;
             l = l_emit(l, Inst::ConstBool(IrConstBool {
                 dst: __h13_slot, val: v
             }));
             l = branch_eq(l, value, __h13_slot, Ty::Bool, sp, fail_b);
         }
         Pattern::Str(v, sp) => {
-            let cr = l_alloc_slot(l, Ty::String);
-            let __h14_slot = cr.slot;
-            l = cr.l;
+            l = l_alloc_slot(l, Ty::String);
+            let __h14_slot = l.r_val;
             l = l_emit(l, Inst::ConstStr(IrConstStr {
                 dst: __h14_slot, bytes: v
             }));
@@ -2197,15 +2199,13 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
                 }
             }
             let vi = l_enum_variant_index(l, ename, eargs, ep.variant);
-            let tgr = l_alloc_slot(l, Ty::I64);
-            let __h15_slot = tgr.slot;
-            l = tgr.l;
+            l = l_alloc_slot(l, Ty::I64);
+            let __h15_slot = l.r_val;
             l = l_emit(l, Inst::LoadTag(IrLoadTag {
                 dst: __h15_slot, obj: value
             }));
-            let ixr = l_alloc_slot(l, Ty::I64);
-            let __k9017_slot = ixr.slot;
-            l = ixr.l;
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9017_slot = l.r_val;
             l = l_emit(l, Inst::ConstInt(IrConstInt {
                 dst: __k9017_slot, val: vi.idx
             }));
@@ -2214,9 +2214,8 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
             var i = 0;
             while (i<len(ep.subs)) {
                 let fty = vi.fields[i];
-                let ftr = l_alloc_slot(l, fty);
-                let __k9018_slot = ftr.slot;
-                l = ftr.l;
+                l = l_alloc_slot(l, fty);
+                let __k9018_slot = l.r_val;
                 l = l_emit(l, Inst::LoadField(IrLoadField {
                     dst: __k9018_slot, obj: value, offset: base_off + 8 * i, ty: fty
                 }));
@@ -2229,15 +2228,13 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
 }
 fn branch_eq(l_in: Lowerer, value: i64, constant: i64, ty: Ty, span: Span, fail_b: i64) -> Lowerer {
     var l = l_in;
-    let cr = l_alloc_slot(l, Ty::Bool);
-    let __h16_slot = cr.slot;
-    l = cr.l;
+    l = l_alloc_slot(l, Ty::Bool);
+    let __h16_slot = l.r_val;
     l = l_emit(l, Inst::Binary(IrBinary {
         dst: __h16_slot, op: BinOp::Eq, lhs: value, rhs: constant, operand_ty: ty, span: span
     }));
-    let nr = l_new_block(l);
-    let __k9019_id = nr.id;
-    l = nr.l;
+    l = l_new_block(l);
+    let __k9019_id = l.r_val;
     l = l_terminate(l, Terminator::Br(IrBr {
         cond: __h16_slot, then_block: __k9019_id, else_block: fail_b
     }));
@@ -2269,23 +2266,20 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
     var empty_blocks: Vec<BasicBlock> = Vec::new();
     var empty_scopes: Vec<Vec<BindingIR>> = Vec::new();
     var nl = Lowerer {
-        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), blocks: Vec::new(), current: 0, scopes: Vec::new(),
+        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, cur_len: 0, r_val: 0,
     };
-    let en = l_new_block(nl);
-    let __h17_id = en.id;
-    nl = en.l;
+    nl = l_new_block(nl);
+    let __h17_id = nl.r_val;
     nl.current = __h17_id;
-    let hr = l_alloc_slot(nl, Ty::I64);
-    let __k9020_slot = hr.slot;
-    nl = hr.l;
+    nl = l_alloc_slot(nl, Ty::I64);
+    let __k9020_slot = nl.r_val;
     nl = l_push_param(nl, __k9020_slot);
     var scope: Vec<BindingIR> = Vec::new();
     var pi = 0;
     while (pi<len(params)) {
         let p = params[pi];
-        let sr = l_alloc_slot(nl, p.ty);
-        let __k9021_slot = sr.slot;
-        nl = sr.l;
+        nl = l_alloc_slot(nl, p.ty);
+        let __k9021_slot = nl.r_val;
         nl = l_push_param(nl, __k9021_slot);
         push(scope, BindingIR {
             name: p.name, slot: __k9021_slot
@@ -2295,9 +2289,8 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
     var ci = 0;
     while (ci<len(captures)) {
         let c = captures[ci];
-        let sr = l_alloc_slot(nl, c.ty);
-        let __k9022_slot = sr.slot;
-        nl = sr.l;
+        nl = l_alloc_slot(nl, c.ty);
+        let __k9022_slot = nl.r_val;
         nl = l_emit(nl, Inst::LoadField(IrLoadField {
             dst: __k9022_slot, obj: __k9020_slot, offset: 24 + 8 * ci, ty: c.ty
         }));
@@ -2314,7 +2307,7 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
         }));
     }
     let irf = IrFunc {
-        name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), blocks: nl.blocks, entry: __h17_id
+        name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), blocks: l_build_blocks(nl), entry: __h17_id
     };
     let irf2 = ownership_pass(irf);
     l.lambda_counter = nl.lambda_counter;
@@ -2324,26 +2317,21 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
         l: l, lid: lid, lname: lname
     };
 }
-fn lower_short_circuit(l_in: Lowerer, op: BinOp, lexpr: Expr, rexpr: Expr) -> LSlot {
+fn lower_short_circuit(l_in: Lowerer, op: BinOp, lexpr: Expr, rexpr: Expr) -> Lowerer {
     var l = l_in;
-    let lr = lower_expr(l, lexpr);
-    let __h18_slot = lr.slot;
-    l = lr.l;
-    let rr = l_alloc_slot(l, Ty::Bool);
-    let __k9023_slot = rr.slot;
-    l = rr.l;
+    l = lower_expr(l, lexpr);
+    let __h18_slot = l.r_val;
+    l = l_alloc_slot(l, Ty::Bool);
+    let __k9023_slot = l.r_val;
     let res = __k9023_slot;
-    let rb = l_new_block(l);
-    let __k9024_id = rb.id;
-    l = rb.l;
+    l = l_new_block(l);
+    let __k9024_id = l.r_val;
     let rhs_b = __k9024_id;
-    let sb = l_new_block(l);
-    let __k9025_id = sb.id;
-    l = sb.l;
+    l = l_new_block(l);
+    let __k9025_id = l.r_val;
     let short_b = __k9025_id;
-    let eb = l_new_block(l);
-    let __k9026_id = eb.id;
-    l = eb.l;
+    l = l_new_block(l);
+    let __k9026_id = l.r_val;
     let end_b = __k9026_id;
     var then_b = rhs_b;
     var else_b = short_b;
@@ -2355,9 +2343,8 @@ fn lower_short_circuit(l_in: Lowerer, op: BinOp, lexpr: Expr, rexpr: Expr) -> LS
         cond: __h18_slot, then_block: then_b, else_block: else_b
     }));
     l.current = short_b;
-    let cr = l_alloc_slot(l, Ty::Bool);
-    let __k9027_slot = cr.slot;
-    l = cr.l;
+    l = l_alloc_slot(l, Ty::Bool);
+    let __k9027_slot = l.r_val;
     var cval = false;
     if (op == BinOp::Or) {
         cval = true;
@@ -2370,9 +2357,8 @@ fn lower_short_circuit(l_in: Lowerer, op: BinOp, lexpr: Expr, rexpr: Expr) -> LS
     }));
     l = l_terminate(l, Terminator::Jmp(end_b));
     l.current = rhs_b;
-    let rr2 = lower_expr(l, rexpr);
-    let __k9028_slot = rr2.slot;
-    l = rr2.l;
+    l = lower_expr(l, rexpr);
+    let __k9028_slot = l.r_val;
     l = l_emit(l, Inst::Mov(IrMov {
         dst: res, src: __k9028_slot
     }));
@@ -2380,63 +2366,53 @@ fn lower_short_circuit(l_in: Lowerer, op: BinOp, lexpr: Expr, rexpr: Expr) -> LS
         l = l_terminate(l, Terminator::Jmp(end_b));
     }
     l.current = end_b;
-    return LSlot {
-        l: l, slot: res
-    };
+    l.r_val = res;
+    return l;
 }
-fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
+fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
     var l = l_in;
     let ety = e.ty;
     match (e.kind) {
         ExprKind::Int(v) => {
-            let dr = l_alloc_slot(l, Ty::I64);
-            let __h19_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, Ty::I64);
+            let __h19_slot = l.r_val;
             l = l_emit(l, Inst::ConstInt(IrConstInt {
                 dst: __h19_slot, val: v
             }));
-            return LSlot {
-                l: l, slot: __h19_slot
-            };
+            l.r_val = __h19_slot;
+            return l;
         }
         ExprKind::Float(v) => {
-            let dr = l_alloc_slot(l, Ty::F64);
-            let __h20_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, Ty::F64);
+            let __h20_slot = l.r_val;
             l = l_emit(l, Inst::ConstFloat(IrConstFloat {
                 dst: __h20_slot, val: v
             }));
-            return LSlot {
-                l: l, slot: __h20_slot
-            };
+            l.r_val = __h20_slot;
+            return l;
         }
         ExprKind::Bool(v) => {
-            let dr = l_alloc_slot(l, Ty::Bool);
-            let __h21_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, Ty::Bool);
+            let __h21_slot = l.r_val;
             l = l_emit(l, Inst::ConstBool(IrConstBool {
                 dst: __h21_slot, val: v
             }));
-            return LSlot {
-                l: l, slot: __h21_slot
-            };
+            l.r_val = __h21_slot;
+            return l;
         }
         ExprKind::Str(s) => {
-            let dr = l_alloc_slot(l, Ty::String);
-            let __h22_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, Ty::String);
+            let __h22_slot = l.r_val;
             l = l_emit(l, Inst::ConstStr(IrConstStr {
                 dst: __h22_slot, bytes: s
             }));
-            return LSlot {
-                l: l, slot: __h22_slot
-            };
+            l.r_val = __h22_slot;
+            return l;
         }
         ExprKind::Var(name) => {
             let lk = l_try_lookup(l, name);
-            return LSlot {
-                l: l, slot: lk.slot
-            };
+            l.r_val = lk;
+            return l;
         }
         ExprKind::Path(path) => {
             var ename = "";
@@ -2451,61 +2427,51 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
             }
             let variant = path[len(path) - 1];
             let vi = l_enum_variant_index(l, ename, eargs, variant);
-            let dr = l_alloc_slot(l, ety);
-            let __h23_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __h23_slot = l.r_val;
             var empty_args: Vec<i64> = Vec::new();
             l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
                 dst: __h23_slot, enum_name: ename, type_args: eargs, variant_idx: vi.idx, args: empty_args
             }));
-            return LSlot {
-                l: l, slot: __h23_slot
-            };
+            l.r_val = __h23_slot;
+            return l;
         }
         ExprKind::Unary(op, inner) => {
             let ity = inner.ty;
-            let ir = lower_expr(l, inner);
-            let __h24_slot = ir.slot;
-            l = ir.l;
-            let dr = l_alloc_slot(l, ety);
-            let __k9029_slot = dr.slot;
-            l = dr.l;
+            l = lower_expr(l, inner);
+            let __h24_slot = l.r_val;
+            l = l_alloc_slot(l, ety);
+            let __k9029_slot = l.r_val;
             l = l_emit(l, Inst::Unary(IrUnary {
                 dst: __k9029_slot, op: op, src: __h24_slot, operand_ty: ity
             }));
-            return LSlot {
-                l: l, slot: __k9029_slot
-            };
+            l.r_val = __k9029_slot;
+            return l;
         }
         ExprKind::Binary(op, lhs_e, rhs_e) => {
             if (op == BinOp::And || op == BinOp::Or) {
                 return lower_short_circuit(l, op, lhs_e, rhs_e);
             }
             let lty = lhs_e.ty;
-            let lr = lower_expr(l, lhs_e);
-            let __h25_slot = lr.slot;
-            l = lr.l;
-            let rr = lower_expr(l, rhs_e);
-            let __k9030_slot = rr.slot;
-            l = rr.l;
-            let dr = l_alloc_slot(l, ety);
-            let __k9031_slot = dr.slot;
-            l = dr.l;
+            l = lower_expr(l, lhs_e);
+            let __h25_slot = l.r_val;
+            l = lower_expr(l, rhs_e);
+            let __k9030_slot = l.r_val;
+            l = l_alloc_slot(l, ety);
+            let __k9031_slot = l.r_val;
             l = l_emit(l, Inst::Binary(IrBinary {
                 dst: __k9031_slot, op: op, lhs: __h25_slot, rhs: __k9030_slot, operand_ty: lty, span: e.span
             }));
-            return LSlot {
-                l: l, slot: __k9031_slot
-            };
+            l.r_val = __k9031_slot;
+            return l;
         }
         ExprKind::Call(c) => {
             return lower_call(l, c.path, c.args, ety, e.span);
         }
         ExprKind::Field(f) => {
             let bty = f.base.ty;
-            let br = lower_expr(l, f.base);
-            let __h26_slot = br.slot;
-            l = br.l;
+            l = lower_expr(l, f.base);
+            let __h26_slot = l.r_val;
             var sname = "";
             match (bty) {
                 Ty::Struct(sn, _) => {
@@ -2523,24 +2489,20 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 }
                 i = i + 1;
             }
-            let dr = l_alloc_slot(l, ety);
-            let __k9032_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __k9032_slot = l.r_val;
             l = l_emit(l, Inst::LoadField(IrLoadField {
                 dst: __k9032_slot, obj: __h26_slot, offset: 16 + 8 * idx, ty: ety
             }));
-            return LSlot {
-                l: l, slot: __k9032_slot
-            };
+            l.r_val = __k9032_slot;
+            return l;
         }
         ExprKind::Index(ix) => {
             let bty = ix.base.ty;
-            let br = lower_expr(l, ix.base);
-            let __h27_slot = br.slot;
-            l = br.l;
-            let ir = lower_expr(l, ix.index);
-            let __k9033_slot = ir.slot;
-            l = ir.l;
+            l = lower_expr(l, ix.base);
+            let __h27_slot = l.r_val;
+            l = lower_expr(l, ix.index);
+            let __k9033_slot = l.r_val;
             var is_vec = false;
             match (bty) {
                 Ty::Vec(_) => {
@@ -2549,21 +2511,18 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 _ => {
                 }
             }
-            let dr = l_alloc_slot(l, ety);
-            let __k9034_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __k9034_slot = l.r_val;
             l = l_emit(l, Inst::LoadIndex(IrLoadIndex {
                 dst: __k9034_slot, obj: __h27_slot, index: __k9033_slot, elem_ty: ety, is_vec: is_vec, span: e.span
             }));
-            return LSlot {
-                l: l, slot: __k9034_slot
-            };
+            l.r_val = __k9034_slot;
+            return l;
         }
         ExprKind::Try(inner) => {
             let ity = inner.ty;
-            let ir = lower_expr(l, inner);
-            let __h28_slot = ir.slot;
-            l = ir.l;
+            l = lower_expr(l, inner);
+            let __h28_slot = l.r_val;
             let r = __h28_slot;
             var ok_ty = Ty::Error;
             var err_ty = Ty::Error;
@@ -2575,43 +2534,36 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 _ => {
                 }
             }
-            let tgr = l_alloc_slot(l, Ty::I64);
-            let __k9035_slot = tgr.slot;
-            l = tgr.l;
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9035_slot = l.r_val;
             l = l_emit(l, Inst::LoadTag(IrLoadTag {
                 dst: __k9035_slot, obj: r
             }));
-            let oir = l_alloc_slot(l, Ty::I64);
-            let __k9036_slot = oir.slot;
-            l = oir.l;
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9036_slot = l.r_val;
             l = l_emit(l, Inst::ConstInt(IrConstInt {
                 dst: __k9036_slot, val: 0
             }));
-            let iokr = l_alloc_slot(l, Ty::Bool);
-            let __k9037_slot = iokr.slot;
-            l = iokr.l;
+            l = l_alloc_slot(l, Ty::Bool);
+            let __k9037_slot = l.r_val;
             l = l_emit(l, Inst::Binary(IrBinary {
                 dst: __k9037_slot, op: BinOp::Eq, lhs: __k9035_slot, rhs: __k9036_slot, operand_ty: Ty::I64, span: e.span
             }));
-            let ob = l_new_block(l);
-            let __k9038_id = ob.id;
-            l = ob.l;
+            l = l_new_block(l);
+            let __k9038_id = l.r_val;
             let ok_b = __k9038_id;
-            let eb = l_new_block(l);
-            let __k9039_id = eb.id;
-            l = eb.l;
+            l = l_new_block(l);
+            let __k9039_id = l.r_val;
             let err_b = __k9039_id;
-            let cb = l_new_block(l);
-            let __k9040_id = cb.id;
-            l = cb.l;
+            l = l_new_block(l);
+            let __k9040_id = l.r_val;
             let cont_b = __k9040_id;
             l = l_terminate(l, Terminator::Br(IrBr {
                 cond: __k9037_slot, then_block: ok_b, else_block: err_b
             }));
             l.current = err_b;
-            let evr = l_alloc_slot(l, err_ty);
-            let __k9041_slot = evr.slot;
-            l = evr.l;
+            l = l_alloc_slot(l, err_ty);
+            let __k9041_slot = l.r_val;
             l = l_emit(l, Inst::LoadField(IrLoadField {
                 dst: __k9041_slot, obj: r, offset: 24, ty: err_ty
             }));
@@ -2626,9 +2578,8 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 _ => {
                 }
             }
-            let rrr = l_alloc_slot(l, ret_ty_self);
-            let __k9042_slot = rrr.slot;
-            l = rrr.l;
+            l = l_alloc_slot(l, ret_ty_self);
+            let __k9042_slot = l.r_val;
             let evi = l_enum_variant_index(l, ret_name, ret_args, "Err");
             var err_args: Vec<i64> = Vec::new();
             push(err_args, __k9041_slot);
@@ -2639,17 +2590,15 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 value: Option::Some(__k9042_slot), ty: ret_ty_self
             }));
             l.current = ok_b;
-            let ovr = l_alloc_slot(l, ok_ty);
-            let __k9043_slot = ovr.slot;
-            l = ovr.l;
+            l = l_alloc_slot(l, ok_ty);
+            let __k9043_slot = l.r_val;
             l = l_emit(l, Inst::LoadField(IrLoadField {
                 dst: __k9043_slot, obj: r, offset: 24, ty: ok_ty
             }));
             l = l_terminate(l, Terminator::Jmp(cont_b));
             l.current = cont_b;
-            return LSlot {
-                l: l, slot: __k9043_slot
-            };
+            l.r_val = __k9043_slot;
+            return l;
         }
         ExprKind::StructLit(sl) => {
             let defs = layouts_struct_fields(l.ctx.layouts, sl.name);
@@ -2658,9 +2607,8 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
             var i = 0;
             while (i<len(sl.fields)) {
                 let f = sl.fields[i];
-                let sr = lower_expr(l, f.value);
-                let __h29_slot = sr.slot;
-                l = sr.l;
+                l = lower_expr(l, f.value);
+                let __h29_slot = l.r_val;
                 push(lowered, BindingIR {
                     name: f.name, slot: __h29_slot
                 });
@@ -2680,23 +2628,20 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 push(args, got);
                 i = i + 1;
             }
-            let dr = l_alloc_slot(l, ety);
-            let __h30_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __h30_slot = l.r_val;
             l = l_emit(l, Inst::MakeStruct(IrMakeStruct {
                 dst: __h30_slot, name: sl.name, args: args
             }));
-            return LSlot {
-                l: l, slot: __h30_slot
-            };
+            l.r_val = __h30_slot;
+            return l;
         }
         ExprKind::ArrayLit(elems) => {
             var slots: Vec<i64> = Vec::new();
             var i = 0;
             while (i<len(elems)) {
-                let sr = lower_expr(l, elems[i]);
-                let __h31_slot = sr.slot;
-                l = sr.l;
+                l = lower_expr(l, elems[i]);
+                let __h31_slot = l.r_val;
                 push(slots, __h31_slot);
                 i = i + 1;
             }
@@ -2708,20 +2653,17 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 _ => {
                 }
             }
-            let dr = l_alloc_slot(l, ety);
-            let __h32_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __h32_slot = l.r_val;
             l = l_emit(l, Inst::MakeArray(IrMakeArray {
                 dst: __h32_slot, elem_ty: elem_ty, elems: slots
             }));
-            return LSlot {
-                l: l, slot: __h32_slot
-            };
+            l.r_val = __h32_slot;
+            return l;
         }
         ExprKind::ArrayRepeat(elem, count) => {
-            let er = lower_expr(l, elem);
-            let __h33_slot = er.slot;
-            l = er.l;
+            l = lower_expr(l, elem);
+            let __h33_slot = l.r_val;
             var elem_ty = Ty::Error;
             match (ety) {
                 Ty::Array(t, _) => {
@@ -2730,15 +2672,13 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
                 _ => {
                 }
             }
-            let dr = l_alloc_slot(l, ety);
-            let __k9044_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __k9044_slot = l.r_val;
             l = l_emit(l, Inst::ArrayRepeat(IrArrayRepeat {
                 dst: __k9044_slot, elem_ty: elem_ty, count: count, elem: __h33_slot
             }));
-            return LSlot {
-                l: l, slot: __k9044_slot
-            };
+            l.r_val = __k9044_slot;
+            return l;
         }
         ExprKind::Closure(cl) => {
             let lr = lower_lambda(l, cl.params, cl.ret, cl.body, cl.captures);
@@ -2751,23 +2691,21 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> LSlot {
             while (i<len(cl.captures)) {
                 let c = cl.captures[i];
                 let lk = l_try_lookup(l, c.name);
-                push(cap_slots, lk.slot);
+                push(cap_slots, lk);
                 push(cap_tys, c.ty);
                 i = i + 1;
             }
-            let dr = l_alloc_slot(l, ety);
-            let __k9045_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ety);
+            let __k9045_slot = l.r_val;
             l = l_emit(l, Inst::MakeClosure(IrMakeClosure {
                 dst: __k9045_slot, lambda_name: __h34_lname, lambda_id: __h34_lid, capture_tys: cap_tys, captures: cap_slots
             }));
-            return LSlot {
-                l: l, slot: __k9045_slot
-            };
+            l.r_val = __k9045_slot;
+            return l;
         }
     }
 }
-fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, span: Span) -> LSlot {
+fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, span: Span) -> Lowerer {
     var l = l_in;
     if (len(path) == 2) {
         let first = path[0];
@@ -2781,15 +2719,13 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
                 _ => {
                 }
             }
-            let dr = l_alloc_slot(l, ret_ty);
-            let __h35_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ret_ty);
+            let __h35_slot = l.r_val;
             l = l_emit(l, Inst::VecNew(IrVecNew {
                 dst: __h35_slot, elem_ty: elem_ty
             }));
-            return LSlot {
-                l: l, slot: __h35_slot
-            };
+            l.r_val = __h35_slot;
+            return l;
         }
         if (first == "Vec" && second == "with_capacity") {
             var elem_ty = Ty::Error;
@@ -2800,18 +2736,15 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
                 _ => {
                 }
             }
-            let cr = lower_expr(l, args[0]);
-            let __h36_slot = cr.slot;
-            l = cr.l;
-            let dr = l_alloc_slot(l, ret_ty);
-            let __k9046_slot = dr.slot;
-            l = dr.l;
+            l = lower_expr(l, args[0]);
+            let __h36_slot = l.r_val;
+            l = l_alloc_slot(l, ret_ty);
+            let __k9046_slot = l.r_val;
             l = l_emit(l, Inst::VecWithCapacity(IrVecWithCapacity {
                 dst: __k9046_slot, elem_ty: elem_ty, cap: __h36_slot, span: span
             }));
-            return LSlot {
-                l: l, slot: __k9046_slot
-            };
+            l.r_val = __k9046_slot;
+            return l;
         }
         if (first == "Map" && second == "new") {
             var key_ty = Ty::Error;
@@ -2824,15 +2757,13 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
                 _ => {
                 }
             }
-            let dr = l_alloc_slot(l, ret_ty);
-            let __h37_slot = dr.slot;
-            l = dr.l;
+            l = l_alloc_slot(l, ret_ty);
+            let __h37_slot = l.r_val;
             l = l_emit(l, Inst::MapNew(IrMapNew {
                 dst: __h37_slot, key_ty: key_ty, val_ty: val_ty
             }));
-            return LSlot {
-                l: l, slot: __h37_slot
-            };
+            l.r_val = __h37_slot;
+            return l;
         }
         var ename = "";
         var eargs: Vec<Ty> = Vec::new();
@@ -2847,22 +2778,19 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
         var slots: Vec<i64> = Vec::new();
         var i = 0;
         while (i<len(args)) {
-            let sr = lower_expr(l, args[i]);
-            let __h38_slot = sr.slot;
-            l = sr.l;
+            l = lower_expr(l, args[i]);
+            let __h38_slot = l.r_val;
             push(slots, __h38_slot);
             i = i + 1;
         }
         let vi = l_enum_variant_index(l, ename, eargs, second);
-        let dr = l_alloc_slot(l, ret_ty);
-        let __h39_slot = dr.slot;
-        l = dr.l;
+        l = l_alloc_slot(l, ret_ty);
+        let __h39_slot = l.r_val;
         l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
             dst: __h39_slot, enum_name: ename, type_args: eargs, variant_idx: vi.idx, args: slots
         }));
-        return LSlot {
-            l: l, slot: __h39_slot
-        };
+        l.r_val = __h39_slot;
+        return l;
     }
     let name = path[0];
     if (is_mutating_builtin(name)) {
@@ -2875,38 +2803,33 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
             }
         }
         let lk = l_try_lookup(l, recv_name);
-        let recv_in = lk.slot;
+        let recv_in = lk;
         let recv_ty = args[0].ty;
         var arg_slots: Vec<i64> = Vec::new();
         var i = 1;
         while (i<len(args)) {
-            let sr = lower_expr(l, args[i]);
-            let __h40_slot = sr.slot;
-            l = sr.l;
+            l = lower_expr(l, args[i]);
+            let __h40_slot = l.r_val;
             push(arg_slots, __h40_slot);
             i = i + 1;
         }
-        let dr = l_alloc_slot(l, ret_ty);
-        let __h41_slot = dr.slot;
-        l = dr.l;
-        let ror = l_alloc_slot(l, recv_ty);
-        let __k9047_slot = ror.slot;
-        l = ror.l;
+        l = l_alloc_slot(l, ret_ty);
+        let __h41_slot = l.r_val;
+        l = l_alloc_slot(l, recv_ty);
+        let __k9047_slot = l.r_val;
         l = l_emit(l, Inst::MutCall(IrMutCall {
             dst: __h41_slot, recv_in: recv_in, recv_out: __k9047_slot, op: name, args: arg_slots, recv_ty: recv_ty, ret_ty: ret_ty, span: span
         }));
         l = l_emit(l, Inst::Mov(IrMov {
             dst: recv_in, src: __k9047_slot
         }));
-        return LSlot {
-            l: l, slot: __h41_slot
-        };
+        l.r_val = __h41_slot;
+        return l;
     }
     if (name == "print" || name == "eprint") {
         let arg_ty = args[0].ty;
-        let ar = lower_expr(l, args[0]);
-        let __h42_slot = ar.slot;
-        l = ar.l;
+        l = lower_expr(l, args[0]);
+        let __h42_slot = l.r_val;
         var is_err = false;
         if (name == "eprint") {
             is_err = true;
@@ -2914,36 +2837,31 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
         l = l_emit(l, Inst::Print(IrPrint {
             arg: __h42_slot, ty: arg_ty, stderr: is_err
         }));
-        let dr = l_alloc_slot(l, Ty::Unit);
-        let __k9048_slot = dr.slot;
-        l = dr.l;
+        l = l_alloc_slot(l, Ty::Unit);
+        let __k9048_slot = l.r_val;
         l = l_emit(l, Inst::ConstUnit(__k9048_slot));
-        return LSlot {
-            l: l, slot: __k9048_slot
-        };
+        l.r_val = __k9048_slot;
+        return l;
     }
     let lk = l_try_lookup(l, name);
-    if (lk.found) {
-        match (l.slots[lk.slot]) {
+    if (lk >= 0) {
+        match (l.slots[lk]) {
             Ty::Fn(_, _) => {
                 var arg_slots: Vec<i64> = Vec::new();
                 var i = 0;
                 while (i<len(args)) {
-                    let sr = lower_expr(l, args[i]);
-                    let __h43_slot = sr.slot;
-                    l = sr.l;
+                    l = lower_expr(l, args[i]);
+                    let __h43_slot = l.r_val;
                     push(arg_slots, __h43_slot);
                     i = i + 1;
                 }
-                let dr = l_alloc_slot(l, ret_ty);
-                let __h44_slot = dr.slot;
-                l = dr.l;
+                l = l_alloc_slot(l, ret_ty);
+                let __h44_slot = l.r_val;
                 l = l_emit(l, Inst::CallClosure(IrCallClosure {
-                    dst: __h44_slot, closure: lk.slot, args: arg_slots, ret_ty: ret_ty, span: span
+                    dst: __h44_slot, closure: lk, args: arg_slots, ret_ty: ret_ty, span: span
                 }));
-                return LSlot {
-                    l: l, slot: __h44_slot
-                };
+                l.r_val = __h44_slot;
+                return l;
             }
             _ => {
             }
@@ -2952,38 +2870,33 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
     var arg_slots2: Vec<i64> = Vec::new();
     var i2 = 0;
     while (i2<len(args)) {
-        let sr = lower_expr(l, args[i2]);
-        let __h45_slot = sr.slot;
-        l = sr.l;
+        l = lower_expr(l, args[i2]);
+        let __h45_slot = l.r_val;
         push(arg_slots2, __h45_slot);
         i2 = i2 + 1;
     }
-    let dr2 = l_alloc_slot(l, ret_ty);
-    let __h46_slot = dr2.slot;
-    l = dr2.l;
+    l = l_alloc_slot(l, ret_ty);
+    let __h46_slot = l.r_val;
     l = l_emit(l, Inst::Call(IrCall {
         dst: __h46_slot, callee: name, args: arg_slots2, ret_ty: ret_ty, span: span
     }));
-    return LSlot {
-        l: l, slot: __h46_slot
-    };
+    l.r_val = __h46_slot;
+    return l;
 }
 fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) -> LFuncAll {
     var ret_ty = f.ret;
     var l = Lowerer {
-        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), blocks: Vec::new(), current: 0, scopes: Vec::new(),
+        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, cur_len: 0, r_val: 0,
     };
-    let en = l_new_block(l);
-    let __h47_id = en.id;
-    l = en.l;
+    l = l_new_block(l);
+    let __h47_id = l.r_val;
     l.current = __h47_id;
     var param_scope: Vec<BindingIR> = Vec::new();
     var i = 0;
     while (i<len(f.params)) {
         let p1 = f.params[i];
-        let sr = l_alloc_slot(l, p1.ty);
-        let __k9049_slot = sr.slot;
-        l = sr.l;
+        l = l_alloc_slot(l, p1.ty);
+        let __k9049_slot = l.r_val;
         l = l_push_param(l, __k9049_slot);
         push(param_scope, BindingIR {
             name: p1.name, slot: __k9049_slot
@@ -2998,7 +2911,7 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
         }));
     }
     let irf = IrFunc {
-        name: f.name, params: l.params, ret: ret_ty, slots: l.slots, owned: owned_flags(l.slots), blocks: l.blocks, entry: __h47_id
+        name: f.name, params: l.params, ret: ret_ty, slots: l.slots, owned: owned_flags(l.slots), blocks: l_build_blocks(l), entry: __h47_id
     };
     let irf2 = ownership_pass(irf);
     return LFuncAll {

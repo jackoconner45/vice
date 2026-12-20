@@ -48,6 +48,7 @@ struct PendingBound {
 struct Checker {
     require_main: bool,
     diags: Vec<Diag>,
+    diag_count: i64,
     sig_keys: Vec<String>,
     sig_vals: Vec<Sig>,
     sig_hashes: Vec<i64>,
@@ -83,6 +84,7 @@ struct Checker {
     out_funcs: Vec<Func>,
     ret: Ty,
     scopes: Vec<Map<String, VarInfo>>,
+    scope_count: i64,
 }
 struct CheckOutput {
     ok: bool,
@@ -488,16 +490,17 @@ fn ck_new(require_main: bool) -> Checker {
     var out_funcs: Vec<Func> = Vec::new();
     var scopes: Vec<Map<String, VarInfo>> = Vec::new();
     return Checker {
-        require_main: require_main, diags: diags, sig_keys: sig_keys, sig_vals: sig_vals, sig_hashes: sig_hashes, sig_buckets: sig_buckets, structs: structs, enums: enums, generic_funcs: generic_funcs, generic_structs: generic_structs, generic_enums: generic_enums, trait_defs: trait_defs, impls_keys: impls_keys, impls_methods: impls_methods, pending_bounds: pending_bounds, mono_cache: mono_cache, mono_rev: mono_rev, mono_total: 0, mono_per_def: mono_per_def, un_keys: un_keys, un_hashes: un_hashes, un_buckets: un_buckets, raw_keys: raw_keys, raw_vals: raw_vals, raw_hashes: raw_hashes, raw_buckets: raw_buckets, concrete_order: concrete_order, q_keys: q_keys, q_hashes: q_hashes, q_buckets: q_buckets, pending_funcs: pending_funcs, pending_head: 0, out_structs: out_structs, out_enums: out_enums, out_funcs: out_funcs, ret: Ty::Unit, scopes: scopes,
+        require_main: require_main, diags: diags, diag_count: 0, sig_keys: sig_keys, sig_vals: sig_vals, sig_hashes: sig_hashes, sig_buckets: sig_buckets, structs: structs, enums: enums, generic_funcs: generic_funcs, generic_structs: generic_structs, generic_enums: generic_enums, trait_defs: trait_defs, impls_keys: impls_keys, impls_methods: impls_methods, pending_bounds: pending_bounds, mono_cache: mono_cache, mono_rev: mono_rev, mono_total: 0, mono_per_def: mono_per_def, un_keys: un_keys, un_hashes: un_hashes, un_buckets: un_buckets, raw_keys: raw_keys, raw_vals: raw_vals, raw_hashes: raw_hashes, raw_buckets: raw_buckets, concrete_order: concrete_order, q_keys: q_keys, q_hashes: q_hashes, q_buckets: q_buckets, pending_funcs: pending_funcs, pending_head: 0, out_structs: out_structs, out_enums: out_enums, out_funcs: out_funcs, ret: Ty::Unit, scopes: scopes, scope_count: 0,
     };
 }
 fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {
     var c = ck_in;
-    if (len(c.diags)<20) {
+    if (c.diag_count<20) {
         var ds = c.diags;
         c.diags = Vec::new();
         push(ds, d);
         c.diags = ds;
+        c.diag_count = c.diag_count + 1;
     }
     return c;
 }
@@ -762,6 +765,7 @@ fn ck_push_scope_empty(ck_in: Checker) -> Checker {
     var m: Map<String, VarInfo> = Map::new();
     push(ss, m);
     c.scopes = ss;
+    c.scope_count = c.scope_count + 1;
     return c;
 }
 fn ck_push_scope_map(ck_in: Checker, m: Map<String, VarInfo>) -> Checker {
@@ -770,6 +774,7 @@ fn ck_push_scope_map(ck_in: Checker, m: Map<String, VarInfo>) -> Checker {
     c.scopes = Vec::new();
     push(ss, m);
     c.scopes = ss;
+    c.scope_count = c.scope_count + 1;
     return c;
 }
 fn ck_pop_scope(ck_in: Checker) -> Checker {
@@ -778,6 +783,9 @@ fn ck_pop_scope(ck_in: Checker) -> Checker {
     c.scopes = Vec::new();
     let ignored = pop(ss);
     c.scopes = ss;
+    if (c.scope_count> 0) {
+        c.scope_count = c.scope_count - 1;
+    }
     return c;
 }
 fn ck_scope_insert(ck_in: Checker, name: String, v: VarInfo) -> Checker {
@@ -798,14 +806,14 @@ fn ck_scope_insert(ck_in: Checker, name: String, v: VarInfo) -> Checker {
     return c;
 }
 fn ck_scope_last_has(ck: Checker, name: String) -> bool {
-    if (len(ck.scopes) == 0) {
+    if (ck.scope_count == 0) {
         return false;
     }
-    let top = ck.scopes[len(ck.scopes) - 1];
+    let top = ck.scopes[ck.scope_count - 1];
     return contains_key(top, name);
 }
 fn ck_lookup(ck: Checker, name: String) -> VarLookup {
-    var i = len(ck.scopes) - 1;
+    var i = ck.scope_count - 1;
     while (i >= 0) {
         let sm = ck.scopes[i];
         match (get(sm, name)) {
@@ -819,7 +827,7 @@ fn ck_lookup(ck: Checker, name: String) -> VarLookup {
         }
         i = i - 1;
     }
-    if (len(ck.scopes) == 0) {
+    if (ck.scope_count == 0) {
         return VarLookup {
             found: false, v: VarInfo {
                 ty: Ty::Unit, mutable: false
@@ -882,7 +890,7 @@ fn ck_push_out_func(ck_in: Checker, f: Func) -> Checker {
 }
 fn ck_has_errors_since(ck: Checker, before: i64) -> bool {
     var i = before;
-    while (i<len(ck.diags)) {
+    while (i<ck.diag_count) {
         if (!diag_is_warning(ck.diags[i])) {
             return true;
         }
@@ -2437,7 +2445,7 @@ fn block(ck_in: Checker, b_in: Block) -> BlockRes {
                 }
             }
         }
-        if (len(c.diags) >= 20) {
+        if (c.diag_count >= 20) {
             push(stmts, s);
         } else if (diverged) {
             c = ck_push_diag(c, diag_warning("E0313", "unreachable statement after a diverging statement", stmt_span(s)));
@@ -2671,66 +2679,77 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
         }
     }
 }
-fn expr(ck_in: Checker, e_in: Expr, expected: Option<Ty>) -> ExprRes {
-    var ir = expr_inner(ck_in, e_in, expected);
-    ir.expr.ty = ir.ty;
-    return ir;
-}
-fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
+fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
     var c = ck_in;
-    if (len(c.diags) >= 20) {
-        return ExprRes {
+    if (c.diag_count >= 20) {
+        var __er = ExprRes {
             ck: c, expr: e, ty: Ty::Error
         };
+        __er.expr.ty = __er.ty;
+        return __er;
     }
     let span = e.span;
     let ety = e.ty;
     let k = e.kind;
     match (k) {
         ExprKind::Int(v) => {
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: e, ty: Ty::I64
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Float(v) => {
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: e, ty: Ty::F64
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Bool(v) => {
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: e, ty: Ty::Bool
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Str(v) => {
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: e, ty: Ty::String
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Var(name) => {
             let lk = ck_lookup(c, name);
             if (!lk.found) {
                 c = ck_push_diag(c, diag_new("E0201", "undefined variable `" + name + "`", span));
-                return ExprRes {
+                var __er = ExprRes {
                     ck: c, expr: Expr {
                         kind: ExprKind::Var(name), span: span, ty: ety
                     }, ty: Ty::Error
                 };
+                __er.expr.ty = __er.ty;
+                return __er;
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: e, ty: lk.v.ty
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Path(path) => {
             let pr = check_enum_unit_path(c, path, expected, span);
             let __h25_path = pr.path;
             let __h25_ty = pr.ty;
             c = pr.ck;
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Path(__h25_path), span: span, ty: ety
                 }, ty: __h25_ty
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Unary(op, inner) => {
             let ir = expr(c, inner, Option::None);
@@ -2759,11 +2778,13 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
                     }
                 }
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Unary(op, __h26_expr), span: span, ty: ety
                 }, ty: ty
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Binary(op, l, r) => {
             let lr = expr(c, l, Option::None);
@@ -2877,11 +2898,13 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
                 }
                 ty = Ty::Error;
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Binary(op, __h27_expr, __k20017_expr), span: span, ty: ety
                 }, ty: ty
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Call(call) => {
             let cr = check_call(c, call.path, call.args, expected, span);
@@ -2889,13 +2912,15 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
             let __h28_args = cr.args;
             let __h28_ty = cr.ty;
             c = cr.ck;
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Call(CallExpr {
                         path: __h28_path, args: __h28_args
                     }), span: span, ty: ety
                 }, ty: __h28_ty,
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Field(f) => {
             let br = expr(c, f.base, Option::None);
@@ -2930,13 +2955,15 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
                     }
                 }
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Field(FieldExpr {
                         base: __h29_expr, field: f.field
                     }), span: span, ty: ety
                 }, ty: ty,
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Index(ix) => {
             let br = expr(c, ix.base, Option::None);
@@ -2969,13 +2996,15 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
                     ty = Ty::Error;
                 }
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Index(IndexExpr {
                         base: __h30_expr, index: __k20019_expr
                     }), span: span, ty: ety
                 }, ty: ty,
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Try(inner) => {
             let ir = expr(c, inner, Option::None);
@@ -3021,11 +3050,13 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
                     }
                 }
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Try(__h31_expr), span: span, ty: ety
                 }, ty: ty
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::StructLit(sl) => {
             let sr = check_struct_lit(c, sl.name, sl.fields, expected, span);
@@ -3033,13 +3064,15 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
             let __h32_fields = sr.fields;
             let __h32_ty = sr.ty;
             c = sr.ck;
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::StructLit(StructLit {
                         name: __h32_name, fields: __h32_fields
                     }), span: span, ty: ety
                 }, ty: __h32_ty,
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::ArrayLit(elems) => {
             var exp_elem: Option<Ty> = Option::None;
@@ -3109,11 +3142,13 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
             if (ty_is_error(t2) && len(elems) == 0) {
                 c = ck_push_diag(c, diag_new("E0403", "cannot infer element type of empty array; add a type annotation", span));
             }
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::ArrayLit(ne), span: span, ty: ety
                 }, ty: Ty::Array(t2, len(elems)),
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::ArrayRepeat(elem, n) => {
             var exp_elem2: Option<Ty> = Option::None;
@@ -3128,11 +3163,13 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
             let __h34_expr = er.expr;
             let __h34_ty = er.ty;
             c = er.ck;
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::ArrayRepeat(__h34_expr, n), span: span, ty: ety
                 }, ty: Ty::Array(__h34_ty, n),
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
         ExprKind::Closure(cl) => {
             let cr = check_closure(c, cl.params, cl.ret, cl.body, cl.captures, span);
@@ -3142,13 +3179,15 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
             let __h35_captures = cr.captures;
             let __h35_ty = cr.ty;
             c = cr.ck;
-            return ExprRes {
+            var __er = ExprRes {
                 ck: c, expr: Expr {
                     kind: ExprKind::Closure(ClosureExpr {
                         params: __h35_params, ret: __h35_ret, body: __h35_body, captures: __h35_captures
                     }), span: span, ty: ety,
                 }, ty: __h35_ty,
             };
+            __er.expr.ty = __er.ty;
+            return __er;
         }
     }
 }
@@ -3228,7 +3267,7 @@ fn check_closure(ck_in: Checker, params_in: Vec<Param>, ret_in: Ty, body_in: Blo
     let saved_ret = c.ret;
     c.ret = ret_ty;
     c = ck_push_scope_map(c, scope);
-    let before = len(c.diags);
+    let before = c.diag_count;
     let br = block(c, body_in);
     let __k20020_block = br.block;
     c = br.ck;
@@ -5944,13 +5983,16 @@ fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
     }
     let saved_ret = c.ret;
     let saved_scopes = c.scopes;
+    let saved_scope_count = c.scope_count;
     c.ret = f.ret;
     c.scopes = Vec::new();
+    c.scope_count = 0;
     c = ck_push_scope_map(c, params);
     let br = block(c, f.body);
     let __h100_block = br.block;
     c = br.ck;
     c.scopes = saved_scopes;
+    c.scope_count = saved_scope_count;
     c.ret = saved_ret;
     return FuncRes {
         ck: c, func: Func {
@@ -6402,10 +6444,10 @@ fn check_full(items_in: Vec<Item>, require_main: bool) -> CheckOutput {
             i = i + 1;
         }
     }
-    while (c.pending_head<len(c.pending_funcs) && len(c.diags)<20) {
+    while (c.pending_head<len(c.pending_funcs) && c.diag_count<20) {
         let f = c.pending_funcs[c.pending_head];
         c.pending_head = c.pending_head + 1;
-        let before = len(c.diags);
+        let before = c.diag_count;
         let fr = check_func_body(c, f);
         let __h105_func = fr.func;
         c = fr.ck;

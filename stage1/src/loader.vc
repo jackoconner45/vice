@@ -213,7 +213,14 @@ fn rewrite_path(path: Vec<String>, bindings: Map<String, String>, kind: i64) -> 
     if (kind == 0 &&(first == "Option" || first == "Result")) {
         return path;
     }
-    let nm = bind_lookup(bindings, first);
+    var nm = first;
+    match (get(bindings, first)) {
+        Option::Some(c) => {
+            nm = c;
+        }
+        Option::None => {
+        }
+    }
     if (nm == first) {
         return path;
     }
@@ -245,7 +252,14 @@ fn rewrite_ty(ty: Ty, bindings: Map<String, String>) -> Ty {
             return Ty::Var(n);
         }
         Ty::Named(name, args) => {
-            let nm = bind_lookup(bindings, name);
+            var nm = name;
+            match (get(bindings, name)) {
+                Option::Some(c) => {
+                    nm = c;
+                }
+                Option::None => {
+                }
+            }
             if (len(args) == 0 && nm == name) {
                 return ty;
             }
@@ -374,7 +388,14 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
         ExprKind::Call(c) => {
             var path = c.path;
             if (len(path) == 1) {
-                path[0] = bind_lookup(bindings, path[0]);
+                let f0 = path[0];
+                match (get(bindings, f0)) {
+                    Option::Some(c) => {
+                        path[0] = c;
+                    }
+                    Option::None => {
+                    }
+                }
             } else if (len(path) >= 2) {
                 path = rewrite_path(path, bindings, 1);
             }
@@ -516,7 +537,14 @@ fn rewrite_pattern(p: Pattern, bindings: Map<String, String>, base: i64) -> Patt
         Pattern::Enum(ep) => {
             var path = ep.enum_path;
             if (len(path)> 0) {
-                path[0] = bind_lookup(bindings, path[0]);
+                let f0 = path[0];
+                match (get(bindings, f0)) {
+                    Option::Some(c) => {
+                        path[0] = c;
+                    }
+                    Option::None => {
+                    }
+                }
             }
             var subs: Vec<Pattern> = Vec::new();
             var i = 0;
@@ -629,7 +657,15 @@ fn rewrite_tps(tps: Vec<TypeParam>, bindings: Map<String, String>, base: i64) ->
         var nb: Vec<String> = Vec::new();
         var bi = 0;
         while (bi<len(tp.bounds)) {
-            push(nb, bind_lookup(bindings, tp.bounds[bi]));
+            let bnm = tp.bounds[bi];
+            match (get(bindings, bnm)) {
+                Option::Some(c) => {
+                    push(nb, c);
+                }
+                Option::None => {
+                    push(nb, bnm);
+                }
+            }
             bi = bi + 1;
         }
         push(out, TypeParam {
@@ -719,7 +755,14 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
             });
         }
         Item::Impl(im) => {
-            let ntrait = bind_lookup(bindings, im.trait_name);
+            var ntrait = im.trait_name;
+            match (get(bindings, im.trait_name)) {
+                Option::Some(c) => {
+                    ntrait = c;
+                }
+                Option::None => {
+                }
+            }
             let ntarget = rewrite_ty(im.target_ty, bindings);
             var methods: Vec<Func> = Vec::new();
             var i = 0;

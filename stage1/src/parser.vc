@@ -194,13 +194,11 @@ fn p_peek(p: Parser) -> Token {
 }
 fn p_bump(p_in: Parser) -> PToken {
     var p = p_in;
-    let toks = p.toks;
-    let tags = p.tags;
     let pos = p.pos;
-    let t = toks[pos];
+    let t = p.toks[pos];
     if (pos + 1 < p.ntoks) {
         p.pos = pos + 1;
-        p.cur = tags[pos + 1];
+        p.cur = p.tags[pos + 1];
     }
     return PToken {
         p: p,
@@ -209,11 +207,10 @@ fn p_bump(p_in: Parser) -> PToken {
 }
 fn p_skip(p_in: Parser) -> Parser {
     var p = p_in;
-    let tags = p.tags;
     let pos = p.pos;
     if (pos + 1 < p.ntoks) {
         p.pos = pos + 1;
-        p.cur = tags[pos + 1];
+        p.cur = p.tags[pos + 1];
     }
     return p;
 }
@@ -361,9 +358,8 @@ fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
             p: p_set_fail(p_in, d), val: "", span: span_new(0, 0)
         };
     }
-    let toks = p_in.toks;
     let pos = p_in.pos;
-    let tk = toks[pos];
+    let tk = p_in.toks[pos];
     return PIdentSpan {
         p: p_skip(p_in), val: tk.sval, span: span_new(tk.start, tk.end)
     };
@@ -820,7 +816,6 @@ fn parse_path(p_in: Parser, what: String) -> PPath {
 }
 fn parse_type(p_in: Parser) -> PTy {
     var p = p_in;
-    let tags = p.tags;
     if ((p.cur == 5)) {
         p = p_skip(p);
         p = p_require(p, 22, "`(` in function type");
@@ -933,7 +928,7 @@ fn parse_type(p_in: Parser) -> PTy {
     var path_len = 1;
     var name = "";
     var pspan = span_new(0, 0);
-    if (p.cur == 4 && tags[p.pos + 1] != 30) {
+    if (p.cur == 4 && p.tags[p.pos + 1] != 30) {
         let tk = p.toks[p.pos];
         name = tk.sval;
         pspan = span_new(tk.start, tk.end);
@@ -1832,10 +1827,6 @@ fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
         return PExpr {
             p: p, val: dummy_expr()
         };
-    }
-    let first = bin_op_of(p.cur);
-    if (!first.found || first.prec<min_prec) {
-        return lr;
     }
     var lhs = lr.val;
     var looping = true;

@@ -3,7 +3,7 @@ use diag::{Span, span_new, LineIndex, line_index_new, line_col};
 use ast::{Ty, UnOp, BinOp, ty_name};
 use tyutil::{is_builtin_fn, ty_key, fnv1a_string, hex16};
 use ir::{is_owned, IrProgram, IrFunc, BasicBlock, Inst, Terminator, Layouts, IrConstInt, IrConstFloat, IrConstBool, IrConstStr, IrMov, IrDup, IrUnary, IrBinary, IrCall, IrMutCall, IrPrint, IrMakeClosure, IrCallClosure, IrMakeStruct, IrMakeEnum, IrMakeArray, IrArrayRepeat, IrVecNew, IrVecWithCapacity, IrMapNew, IrLoadField, IrLoadTag, IrStoreField, IrLoadIndex, IrStoreIndex, IrVariant, LayoutsOpt, LayoutsVariants, TaglessInfo, layouts_struct_fields, layouts_enum_variants, layouts_tagless_info, sort_i64};
-use util::{str_index_of, str_trim};
+use util::{str_index_of, str_trim, str_starts_with, str_ends_with};
 struct ClosureInfo {
     name: String,
     caps: Vec<Ty>,
@@ -41,6 +41,15 @@ struct Emitter {
     off_frags: Vec<String>,
     fld_frags: Vec<String>,
     imm_frags: Vec<String>,
+    dec_small: Vec<String>,
+    str_count: i64,
+    str_cap: i64,
+    ty_count: i64,
+    ty_cap: i64,
+    type_count: i64,
+    cur_owned: Vec<i64>,
+    cur_slots: Vec<Ty>,
+    cur_tids: Vec<i64>,
 }
 struct EStr {
     e: Emitter,
@@ -57,6 +66,13 @@ struct ErrStub {
 struct BuildOk {
     ok: bool,
     err: String,
+}
+fn dec_str(e: Emitter, v: i64) -> String {
+    if (v >= 0 && v < 512) {
+        let arr = e.dec_small;
+        return arr[v];
+    }
+    return to_string(v);
 }
 fn e_new(prog: IrProgram, src: String) -> Emitter {
     var text: Vec<String> = Vec::new();
@@ -111,8 +127,17 @@ fn e_new(prog: IrProgram, src: String) -> Emitter {
     var off_frags: Vec<String> = Vec::new();
     var fld_frags: Vec<String> = Vec::new();
     var imm_frags: Vec<String> = Vec::new();
+    var co0: Vec<i64> = Vec::new();
+    var cs0: Vec<Ty> = Vec::new();
+    var ct0: Vec<i64> = Vec::new();
+    var dec0: Vec<String> = Vec::new();
+    var d0 = 0;
+    while (d0<512) {
+        push(dec0, to_string(d0));
+        d0 = d0 + 1;
+    }
     var e = Emitter {
-        prog: prog, src: src, index: line_index_new(src), text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, fld_frags: fld_frags, imm_frags: imm_frags,
+        prog: prog, src: src, index: line_index_new(src), text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, fld_frags: fld_frags, imm_frags: imm_frags, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0,
     };
     let rr = e_register_ty(e, Ty::String);
     return rr.e;
@@ -147,6 +172,7 @@ fn e_push_type(e_in: Emitter, ty: Ty) -> Emitter {
     e.types = Vec::new();
     push(v, ty);
     e.types = v;
+    e.type_count = e.type_count + 1;
     return e;
 }
 fn str_hash(s: String) -> i64 {
@@ -160,19 +186,21 @@ fn str_hash(s: String) -> i64 {
     return h;
 }
 fn strtab_find_h(e: Emitter, s: String, h: i64) -> i64 {
-    let cap = len(e.str_buckets);
+    let buckets = e.str_buckets;
+    let keys = e.str_keys;
+    let cap = e.str_cap;
     var pos = h % cap;
     if (pos<0) {
         pos = pos + cap;
     }
     var steps = 0;
     while (steps<cap) {
-        let slot = e.str_buckets[pos];
+        let slot = buckets[pos];
         if (slot == 0) {
             return- 1;
         }
         let idx = slot - 1;
-        if (e.str_keys[idx] == s) {
+        if (keys[idx] == s) {
             return idx;
         }
         pos = pos + 1;
@@ -185,7 +213,7 @@ fn strtab_find_h(e: Emitter, s: String, h: i64) -> i64 {
 }
 fn strtab_grow(e_in: Emitter) -> Emitter {
     var e = e_in;
-    let old_cap = len(e.str_buckets);
+    let old_cap = e.str_cap;
     let new_cap = old_cap * 2;
     var nb: Vec<i64> = Vec::new();
     var zi = 0;
@@ -216,14 +244,15 @@ fn strtab_grow(e_in: Emitter) -> Emitter {
         i = i + 1;
     }
     e.str_buckets = nb;
+    e.str_cap = new_cap;
     return e;
 }
 fn e_set_string(e_in: Emitter, k: String, v: String, h: i64) -> Emitter {
     var e = e_in;
-    if (len(e.str_keys) * 2 >= len(e.str_buckets)) {
+    if (e.str_count * 2 >= e.str_cap) {
         e = strtab_grow(e);
     }
-    let idx = len(e.str_keys);
+    let idx = e.str_count;
     var keys = e.str_keys;
     e.str_keys = Vec::new();
     push(keys, k);
@@ -256,23 +285,27 @@ fn e_set_string(e_in: Emitter, k: String, v: String, h: i64) -> Emitter {
         }
     }
     e.str_buckets = bs;
+    e.str_count = idx + 1;
     return e;
 }
 fn tytab_find_h(e: Emitter, k: String, h: i64) -> i64 {
-    let cap = len(e.ty_buckets);
+    let buckets = e.ty_buckets;
+    let keys = e.ty_keys;
+    let cap = e.ty_cap;
     var pos = h % cap;
     if (pos<0) {
         pos = pos + cap;
     }
     var steps = 0;
     while (steps<cap) {
-        let slot = e.ty_buckets[pos];
+        let slot = buckets[pos];
         if (slot == 0) {
             return- 1;
         }
         let idx = slot - 1;
-        if (e.ty_keys[idx] == k) {
-            return e.ty_vals[idx];
+        if (keys[idx] == k) {
+            let vals = e.ty_vals;
+            return vals[idx];
         }
         pos = pos + 1;
         if (pos >= cap) {
@@ -284,7 +317,7 @@ fn tytab_find_h(e: Emitter, k: String, h: i64) -> i64 {
 }
 fn tytab_grow(e_in: Emitter) -> Emitter {
     var e = e_in;
-    let new_cap = len(e.ty_buckets) * 2;
+    let new_cap = e.ty_cap * 2;
     var nb: Vec<i64> = Vec::new();
     var zi = 0;
     while (zi<new_cap) {
@@ -314,14 +347,15 @@ fn tytab_grow(e_in: Emitter) -> Emitter {
         i = i + 1;
     }
     e.ty_buckets = nb;
+    e.ty_cap = new_cap;
     return e;
 }
 fn e_set_tyid(e_in: Emitter, k: String, v: i64, h: i64) -> Emitter {
     var e = e_in;
-    if (len(e.ty_keys) * 2 >= len(e.ty_buckets)) {
+    if (e.ty_count * 2 >= e.ty_cap) {
         e = tytab_grow(e);
     }
-    let idx = len(e.ty_keys);
+    let idx = e.ty_count;
     var keys = e.ty_keys;
     e.ty_keys = Vec::new();
     push(keys, k);
@@ -354,11 +388,12 @@ fn e_set_tyid(e_in: Emitter, k: String, v: i64, h: i64) -> Emitter {
         }
     }
     e.ty_buckets = bs;
+    e.ty_count = idx + 1;
     return e;
 }
 fn e_set_closure(e_in: Emitter, lid: i64, info: ClosureInfo) -> Emitter {
     var e = e_in;
-    var key = to_string(lid);
+    var key = dec_str(e, lid);
     var first = !contains_key(e.closures, key);
     var m = e.closures;
     e.closures = Map::new();
@@ -410,7 +445,7 @@ fn e_next_label(e_in: Emitter, kind: String) -> EStr {
     let n = e.label_counter;
     e.label_counter = n + 1;
     return EStr {
-        e: e, val: ".L" + to_string(n)
+        e: e, val: ".L" + dec_str(e, n)
     };
 }
 fn e_intern(e_in: Emitter, s: String) -> EStr {
@@ -418,7 +453,8 @@ fn e_intern(e_in: Emitter, s: String) -> EStr {
     let sh = str_hash(s);
     let found = strtab_find_h(e, s, sh);
     if (found >= 0) {
-        let lbl = e.str_vals[found];
+        let vals = e.str_vals;
+        let lbl = vals[found];
         return EStr {
             e: e, val: lbl
         };
@@ -560,7 +596,7 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
             e: e, val: existing
         };
     }
-    let id = len(e.types);
+    let id = e.type_count;
     if (pc == 1) {
         e.pid_string = id;
     } else if (pc == 2) {
@@ -653,7 +689,7 @@ fn e_tid(e_in: Emitter, ty: Ty) -> EId {
 fn e_ops_label(e_in: Emitter, ty: Ty) -> EStr {
     let r = e_tid(e_in, ty);
     return EStr {
-        e: r.e, val: "vops_t" + to_string(r.val)
+        e: r.e, val: "vops_t" + dec_str(e_in, r.val)
     };
 }
 fn e_add_closure(e_in: Emitter, lid: i64, lname: String, caps: Vec<Ty>) -> Emitter {
@@ -689,11 +725,11 @@ fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     if (scalar) {
         drop = "0";
     }
-    var clone = "vtype_t" + to_string(id) + "_clone";
+    var clone = "vtype_t" + dec_str(e, id) + "_clone";
     if (scalar) {
         clone = "vice_scalar_dup";
     }
-    var eq = "vtype_t" + to_string(id) + "_eq";
+    var eq = "vtype_t" + dec_str(e, id) + "_eq";
     match (ty) {
         Ty::String => {
             eq = "vice_str_eq";
@@ -701,7 +737,7 @@ fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
         _ => {
         }
     }
-    var payload_drop = "vtype_t" + to_string(id) + "_drop";
+    var payload_drop = "vtype_t" + dec_str(e, id) + "_drop";
     if (scalar) {
         payload_drop = "vice_scalar_drop";
     }
@@ -709,13 +745,13 @@ fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     match (ty) {
         Ty::Enum(n, a) => {
             if (layouts_tagless_info(e.prog.layouts, n, a).has) {
-                singleton = "vsingle_t" + to_string(id);
+                singleton = "vsingle_t" + dec_str(e, id);
             }
         }
         _ => {
         }
     }
-    let s = ".section .data\n.align 8\nvops_t" + to_string(id) + ":;.quad " + dup + ";.quad " + drop + ";.quad " + clone + ";.quad " + eq + ";.quad " + payload_drop + ";.quad " + singleton + "\n.section .rodata\n";
+    let s = ".section .data\n.align 8\nvops_t" + dec_str(e, id) + ":;.quad " + dup + ";.quad " + drop + ";.quad " + clone + ";.quad " + eq + ";.quad " + payload_drop + ";.quad " + singleton + "\n.section .rodata\n";
     return e_push_rod(e, s);
 }
 fn fld_frag(e: Emitter, off: i64, kind: i64) -> String {
@@ -724,21 +760,21 @@ fn fld_frag(e: Emitter, off: i64, kind: i64) -> String {
         return arr[(off / 8 - 1) * 6 + kind];
     }
     if (kind == 0) {
-        return "movq " + to_string(off) + "(%rax), %rcx";
+        return "movq " + dec_str(e, off) + "(%rax), %rcx";
     }
     if (kind == 1) {
-        return "movq " + to_string(off) + "(%rax), %rdi";
+        return "movq " + dec_str(e, off) + "(%rax), %rdi";
     }
     if (kind == 2) {
-        return "movq " + to_string(off) + "(%rax), %rsi";
+        return "movq " + dec_str(e, off) + "(%rax), %rsi";
     }
     if (kind == 3) {
-        return "movq " + to_string(off) + "(%rax), %rdx";
+        return "movq " + dec_str(e, off) + "(%rax), %rdx";
     }
     if (kind == 4) {
-        return "movq %rax, " + to_string(off) + "(%rcx)";
+        return "movq %rax, " + dec_str(e, off) + "(%rcx)";
     }
-    return "movq %rdx, " + to_string(off) + "(%rax)";
+    return "movq %rdx, " + dec_str(e, off) + "(%rax)";
 }
 fn imm_frag(e: Emitter, val: i64, kind: i64) -> String {
     let arr = e.imm_frags;
@@ -757,7 +793,7 @@ fn imm_frag(e: Emitter, val: i64, kind: i64) -> String {
     } else if (kind == 5) {
         reg = "r8";
     }
-    return "movq $" + to_string(val) + ", %" + reg;
+    return "movq $" + dec_str(e, val) + ", %" + reg;
 }
 fn emit_program(e_in: Emitter) -> Emitter {
     var e = e_in;
@@ -767,30 +803,37 @@ fn emit_program(e_in: Emitter) -> Emitter {
     var ftids: Vec<Vec<i64>> = Vec::new();
     while (fi<len(funcs)) {
         let f = funcs[fi];
-        if (len(f.slots)> max_slots) {
-            max_slots = len(f.slots);
+        let fslots = f.slots;
+        let nf_slots = len(fslots);
+        if (nf_slots> max_slots) {
+            max_slots = nf_slots;
         }
         var tids: Vec<i64> = Vec::new();
         var si = 0;
-        while (si<len(f.slots)) {
-            let r = e_register_ty(e, f.slots[si]);
+        while (si<nf_slots) {
+            let r = e_register_ty(e, fslots[si]);
             e = r.e;
             push(tids, r.val);
             si = si + 1;
         }
         push(ftids, tids);
+        let fblocks = f.blocks;
+        let nf_blocks = len(fblocks);
         var bi = 0;
-        while (bi<len(f.blocks)) {
-            let b = f.blocks[bi];
+        while (bi<nf_blocks) {
+            let b = fblocks[bi];
+            let insts = b.instructions;
+            let ninsts = len(insts);
             var ii = 0;
-            while (ii<len(b.instructions)) {
-                let inst = b.instructions[ii];
+            while (ii<ninsts) {
+                let inst = insts[ii];
                 match (inst) {
                     Inst::MakeClosure(mc) => {
                         e = e_add_closure(e, mc.lambda_id, mc.lambda_name, mc.capture_tys);
+                        let cap_tys = mc.capture_tys;
                         var ci = 0;
-                        while (ci<len(mc.capture_tys)) {
-                            let r = e_register_ty(e, mc.capture_tys[ci]);
+                        while (ci<len(cap_tys)) {
+                            let r = e_register_ty(e, cap_tys[ci]);
                             e = r.e;
                             ci = ci + 1;
                         }
@@ -807,7 +850,7 @@ fn emit_program(e_in: Emitter) -> Emitter {
     var ofs_list: Vec<String> = Vec::new();
     var ofs_i = 0;
     while (ofs_i<max_slots) {
-        push(ofs_list, to_string(- 8 *(ofs_i + 1)));
+        push(ofs_list, dec_str(e, - 8 *(ofs_i + 1)));
         ofs_i = ofs_i + 1;
     }
     e.off_strs = ofs_list;
@@ -816,7 +859,7 @@ fn emit_program(e_in: Emitter) -> Emitter {
     var hi = 0;
     while (hi<256) {
         push(hexs, hex2(hi));
-        push(decs, to_string(hi));
+        push(decs, dec_str(e, hi));
         hi = hi + 1;
     }
     var fgs: Vec<String> = Vec::new();
@@ -893,7 +936,7 @@ fn emit_program(e_in: Emitter) -> Emitter {
     }
     e.imm_frags = imm;
     var id = 0;
-    while (id<len(e.types)) {
+    while (id<e.type_count) {
         let ty = e.types[id];
         let rr = e_register_ty(e, ty);
         e = rr.e;
@@ -908,7 +951,7 @@ fn emit_program(e_in: Emitter) -> Emitter {
     }
     e = emit_runtime(e);
     id = 0;
-    while (id<len(e.types)) {
+    while (id<e.type_count) {
         let ty = e.types[id];
         let rr = e_register_ty(e, ty);
         e = rr.e;
@@ -921,33 +964,43 @@ fn emit_program(e_in: Emitter) -> Emitter {
 fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     var e = e_in;
     let fgs = e.off_frags;
-    let frame =((len(f.slots) * 8 + 15) / 16) * 16;
+    let slots = f.slots;
+    let owned = f.owned;
+    e.cur_owned = owned;
+    e.cur_slots = slots;
+    e.cur_tids = tids;
+    let frame =((len(slots) * 8 + 15) / 16) * 16;
     let label = mangle_fn(f.name);
-    let slab = to_string(fid);
+    let slab = dec_str(e, fid);
     e = e_push_text(e, label + ":;.long 0xe5894855\n");
     if (frame> 0) {
-        e = e_push_text(e, "subq $" + to_string(frame) + ", %rsp\n");
+        e = e_push_text(e, "subq $" + dec_str(e, frame) + ", %rsp\n");
     }
-    let n = len(f.params);
+    let params = f.params;
+    let n = len(params);
     var i = 0;
     while (i<n) {
-        let slot = f.params[i];
+        let slot = params[i];
         let src_off = 16 + 8 *(n - 1 - i);
-        e = e_push_text(e, "movq " + to_string(src_off) + "(%rbp), %rax;" + fgs[slot * 10 + 1] + "\n");
+        e = e_push_text(e, "movq " + dec_str(e, src_off) + "(%rbp), %rax;" + fgs[slot * 10 + 1] + "\n");
         i = i + 1;
     }
+    let blocks = f.blocks;
+    let nblocks = len(blocks);
     var bi = 0;
-    while (bi<len(f.blocks)) {
-        let b = f.blocks[bi];
-        e = e_push_text(e, ".L" + slab + "_b" + to_string(bi) + ":\n");
+    while (bi<nblocks) {
+        let b = blocks[bi];
+        e = e_push_text(e, ".L" + slab + "_b" + dec_str(e, bi) + ":\n");
+        let insts = b.instructions;
+        let ninsts = len(insts);
         var ii = 0;
-        while (ii<len(b.instructions)) {
-            e = emit_inst(e, f, b.instructions[ii], tids);
+        while (ii<ninsts) {
+            e = emit_inst(e, insts[ii]);
             ii = ii + 1;
         }
         match (b.terminator) {
             Option::Some(t) => {
-                e = emit_term(e, slab, f, t);
+                e = emit_term(e, slab, t);
             }
             Option::None => {
             }
@@ -961,9 +1014,9 @@ fn e_store_rax(e_in: Emitter, slot: i64) -> Emitter {
     let fgs = e_in.off_frags;
     return e_push_text(e_in, fgs[slot * 10 + 1] + "\n");
 }
-fn e_store_slot(e_in: Emitter, f: IrFunc, dst: i64) -> Emitter {
+fn e_store_slot(e_in: Emitter, dst: i64) -> Emitter {
     let offs = e_in.off_strs;
-    if (f.slots[dst] == Ty::F64) {
+    if (e_in.cur_slots[dst] == Ty::F64) {
         return e_push_text(e_in, "movsd %xmm0, " + offs[dst] + "(%rbp)\n");
     }
     return e_store_rax(e_in, dst);
@@ -1000,7 +1053,7 @@ fn emit_user_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, ret_t
         bytes = bytes + 8;
     }
     if (bytes> 0) {
-        e = e_push_text(e, "addq $" + to_string(bytes) + ", %rsp\n");
+        e = e_push_text(e, "addq $" + dec_str(e, bytes) + ", %rsp\n");
     }
     if (ret_ty == Ty::F64) {
         e = e_push_text(e, "movsd %xmm0, " + offs[dst] + "(%rbp)\n");
@@ -1035,17 +1088,17 @@ fn emit_print(e_in: Emitter, arg: i64, ty: Ty, stderr: bool) -> Emitter {
     }
     return e_in;
 }
-fn emit_term(e_in: Emitter, label: String, f: IrFunc, term: Terminator) -> Emitter {
+fn emit_term(e_in: Emitter, label: String, term: Terminator) -> Emitter {
     var e = e_in;
     let offs = e.off_strs;
     let fgs = e.off_frags;
     let lab = label;
     match (term) {
         Terminator::Jmp(t) => {
-            e = e_push_text(e, "jmp .L" + lab + "_b" + to_string(t) + "\n");
+            e = e_push_text(e, "jmp .L" + lab + "_b" + dec_str(e, t) + "\n");
         }
         Terminator::Br(br) => {
-            e = e_push_text(e, fgs[br.cond * 10 + 0] + ";.byte 72,133,192;jne .L" + lab + "_b" + to_string(br.then_block) + ";jmp .L" + lab + "_b" + to_string(br.else_block) + "\n");
+            e = e_push_text(e, fgs[br.cond * 10 + 0] + ";.byte 72,133,192;jne .L" + lab + "_b" + dec_str(e, br.then_block) + ";jmp .L" + lab + "_b" + dec_str(e, br.else_block) + "\n");
         }
         Terminator::Ret(rt) => {
             match (rt.value) {
@@ -1083,8 +1136,8 @@ fn make_error_stub(e_in: Emitter, code: String, message: String, json_message: S
     var e = e_in;
     let lc = line_col(e.index, e.src, span.start);
     let ec = line_col(e.index, e.src, span.end);
-    let human = "error[" + code + "]: " + message + " (at line " + to_string(lc.line) + ", col " + to_string(lc.col) + ")\n";
-    let json = "{\"severity\":\"error\",\"code\":\"" + code + "\",\"message\":\"" + json_message + "\",\"line\":" + to_string(lc.line) + ",\"col\":" + to_string(lc.col) + ",\"end_line\":" + to_string(ec.line) + ",\"end_col\":" + to_string(ec.col) + ",\"notes\":[]}\n";
+    let human = "error[" + code + "]: " + message + " (at line " + dec_str(e, lc.line) + ", col " + dec_str(e, lc.col) + ")\n";
+    let json = "{\"severity\":\"error\",\"code\":\"" + code + "\",\"message\":\"" + json_message + "\",\"line\":" + dec_str(e, lc.line) + ",\"col\":" + dec_str(e, lc.col) + ",\"end_line\":" + dec_str(e, ec.line) + ",\"end_col\":" + dec_str(e, ec.col) + ",\"notes\":[]}\n";
     let hr = e_intern(e, human);
     let __h2_val = hr.val;
     e = hr.e;
@@ -1191,7 +1244,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
     }
     if (is_owned(operand_ty)) {
         let id = lhs_tid;
-        e = e_push_text(e, fgs[lhs * 10 + 2] + ";" + fgs[rhs * 10 + 6] + ";call vtype_t" + to_string(id) + "_eq\n");
+        e = e_push_text(e, fgs[lhs * 10 + 2] + ";" + fgs[rhs * 10 + 6] + ";call vtype_t" + dec_str(e, id) + "_eq\n");
         if (op == BinOp::Ne) {
             e = e_push_text(e, ".byte 131,240,1\n");
         }
@@ -1278,20 +1331,20 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
     e = e_store_rax(e, dst);
     return e;
 }
-fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
+fn emit_inst(e_in: Emitter, inst: Inst) -> Emitter {
     var e = e_in;
     let offs = e.off_strs;
     let fgs = e.off_frags;
     match (inst) {
         Inst::ConstInt(c) => {
-            e = e_push_text(e, ".byte 72,184;.quad " + to_string(c.val) + "\n" + fgs[c.dst * 10 + 1] + "\n");
+            e = e_push_text(e, ".byte 72,184;.quad " + dec_str(e, c.val) + "\n" + fgs[c.dst * 10 + 1] + "\n");
         }
         Inst::ConstFloat(c) => {
             let fl = e_intern_float(e, to_string(c.val));
             let __h6_val = fl.val;
             e = fl.e;
             e = e_push_text(e, "movsd " + __h6_val + "(%rip), %xmm0\n");
-            e = e_store_slot(e, f, c.dst);
+            e = e_store_slot(e, c.dst);
         }
         Inst::ConstBool(c) => {
             var v = 0;
@@ -1336,27 +1389,27 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
                     e = e_push_text(e, ".long 0x1f08348\n");
                 }
             }
-            e = e_store_slot(e, f, u.dst);
+            e = e_store_slot(e, u.dst);
         }
         Inst::Binary(b) => {
-            e = emit_binary(e, b.dst, b.op, b.lhs, b.rhs, b.operand_ty, b.span, tids[b.lhs]);
+            e = emit_binary(e, b.dst, b.op, b.lhs, b.rhs, b.operand_ty, b.span, e.cur_tids[b.lhs]);
         }
         Inst::Call(c) => {
             if (is_builtin_fn(c.callee)) {
-                e = emit_builtin_call(e, f, c.dst, c.callee, c.args, c.ret_ty, c.span, tids[c.dst]);
+                e = emit_builtin_call(e, c.dst, c.callee, c.args, c.ret_ty, c.span, e.cur_tids[c.dst]);
             } else {
                 e = emit_user_call(e, c.dst, c.callee, c.args, c.ret_ty);
             }
         }
         Inst::MutCall(c) => {
-            e = emit_mut_call(e, f, c.dst, c.recv_in, c.recv_out, c.op, c.args, c.recv_ty, c.ret_ty, c.span, tids[c.dst]);
+            e = emit_mut_call(e, c.dst, c.recv_in, c.recv_out, c.op, c.args, c.recv_ty, c.ret_ty, c.span, e.cur_tids[c.dst]);
         }
         Inst::Print(p) => {
             e = emit_print(e, p.arg, p.ty, p.stderr);
         }
         Inst::MakeClosure(c) => {
             let size = 24 + 8 * len(c.captures);
-            let ops = "vops_lambda_" + to_string(c.lambda_id);
+            let ops = "vops_lambda_" + dec_str(e, c.lambda_id);
             let fn_label = mangle_fn(c.lambda_name);
             e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1] + "\n");
             e = e_push_text(e, "leaq " + fn_label + "(%rip), %rax;" + fgs[c.dst * 10 + 4] + ";.long 0x10418948\n");
@@ -1387,7 +1440,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
                 total = total + 8;
             }
             if (total> 0) {
-                e = e_push_text(e, "addq $" + to_string(total) + ", %rsp\n");
+                e = e_push_text(e, "addq $" + dec_str(e, total) + ", %rsp\n");
             }
             if (c.ret_ty == Ty::F64) {
                 e = e_push_text(e, "movsd %xmm0, " + offs[c.dst] + "(%rbp)\n");
@@ -1396,7 +1449,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             }
         }
         Inst::MakeStruct(c) => {
-            let ops = "vops_t" + to_string(tids[c.dst]);
+            let ops = "vops_t" + dec_str(e, e.cur_tids[c.dst]);
             let size = 16 + 8 * len(c.args);
             e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1] + "\n");
             var i = 0;
@@ -1406,17 +1459,17 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             }
         }
         Inst::MakeEnum(c) => {
-            let id = tids[c.dst];
+            let id = e.cur_tids[c.dst];
             let vr = layouts_enum_variants(e.prog.layouts, c.enum_name, c.type_args);
             let tl = layouts_tagless_info(e.prog.layouts, c.enum_name, c.type_args);
             if (len(c.args) == 0) {
-                var label = "vsingle_t" + to_string(id) + "_v" + to_string(c.variant_idx);
+                var label = "vsingle_t" + dec_str(e, id) + "_v" + dec_str(e, c.variant_idx);
                 if (tl.has) {
-                    label = "vsingle_t" + to_string(id);
+                    label = "vsingle_t" + dec_str(e, id);
                 }
                 e = e_push_text(e, "leaq " + label + "(%rip), %rax\n" + fgs[c.dst * 10 + 1] + "\n");
             } else {
-                let ops = "vops_t" + to_string(id);
+                let ops = "vops_t" + dec_str(e, id);
                 if (tl.has) {
                     let size = 16 + 8 * len(c.args);
                     e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1] + "\n");
@@ -1436,7 +1489,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
                     }
                     let size = 24 + 8 * max_fields;
                     e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1] + "\n");
-                    e = e_push_text(e, fgs[c.dst * 10 + 4] + ";movq $" + to_string(c.variant_idx) + ", 16(%rcx)\n");
+                    e = e_push_text(e, fgs[c.dst * 10 + 4] + ";movq $" + dec_str(e, c.variant_idx) + ", 16(%rcx)\n");
                     var i = 0;
                     while (i<len(c.args)) {
                         e = e_push_text(e, fgs[c.args[i] * 10 + 0] + ";" + fgs[c.dst * 10 + 4] + ";" + fld_frag(e, 24 + 8 * i, 4) + "\n");
@@ -1446,10 +1499,10 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             }
         }
         Inst::MakeArray(c) => {
-            let ops = "vops_t" + to_string(tids[c.dst]);
+            let ops = "vops_t" + dec_str(e, e.cur_tids[c.dst]);
             let size = 24 + 8 * len(c.elems);
             e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1] + "\n");
-            e = e_push_text(e, fgs[c.dst * 10 + 4] + ";movq $" + to_string(len(c.elems)) + ", 16(%rcx)\n");
+            e = e_push_text(e, fgs[c.dst * 10 + 4] + ";movq $" + dec_str(e, len(c.elems)) + ", 16(%rcx)\n");
             var i = 0;
             while (i<len(c.elems)) {
                 e = e_push_text(e, fgs[c.elems[i] * 10 + 0] + ";" + fgs[c.dst * 10 + 4] + ";" + fld_frag(e, 24 + 8 * i, 4) + "\n");
@@ -1457,7 +1510,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             }
         }
         Inst::ArrayRepeat(c) => {
-            let ops = "vops_t" + to_string(tids[c.dst]);
+            let ops = "vops_t" + dec_str(e, e.cur_tids[c.dst]);
             let size = 24 + 8 * c.count;
             e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1] + "\n");
             if (c.count == 0) {
@@ -1465,7 +1518,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
                     e = e_push_text(e, fgs[c.elem * 10 + 2] + ";call vice_drop\n");
                 }
             } else {
-                e = e_push_text(e, fgs[c.dst * 10 + 4] + ";movq $" + to_string(c.count) + ", 16(%rcx);" + fgs[c.elem * 10 + 0] + ";.long 0x18418948\n");
+                e = e_push_text(e, fgs[c.dst * 10 + 4] + ";movq $" + dec_str(e, c.count) + ", 16(%rcx);" + fgs[c.elem * 10 + 0] + ";.long 0x18418948\n");
                 var i = 1;
                 while (i<c.count) {
                     if (is_owned(c.elem_ty)) {
@@ -1478,7 +1531,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             }
         }
         Inst::VecNew(c) => {
-            let vops = "vops_t" + to_string(tids[c.dst]);
+            let vops = "vops_t" + dec_str(e, e.cur_tids[c.dst]);
             let el = e_ops_label(e, c.elem_ty);
             let __k20011_val = el.val;
             e = el.e;
@@ -1486,7 +1539,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             e = e_push_text(e, ".byte 49,255;leaq " + eops + "(%rip), %rsi;leaq " + vops + "(%rip), %rdx;call vice_vec_new\n" + fgs[c.dst * 10 + 1] + "\n");
         }
         Inst::VecWithCapacity(c) => {
-            let vops = "vops_t" + to_string(tids[c.dst]);
+            let vops = "vops_t" + dec_str(e, e.cur_tids[c.dst]);
             let el = e_ops_label(e, c.elem_ty);
             let __k20012_val = el.val;
             e = el.e;
@@ -1498,7 +1551,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             e = e_push_text(e, fgs[c.cap * 10 + 2] + ";leaq " + eops + "(%rip), %rsi;leaq " + vops + "(%rip), %rdx;leaq " + stub + "(%rip), %rcx;call vice_vec_with_capacity\n" + fgs[c.dst * 10 + 1] + "\n");
         }
         Inst::MapNew(c) => {
-            let mops = "vops_t" + to_string(tids[c.dst]);
+            let mops = "vops_t" + dec_str(e, e.cur_tids[c.dst]);
             let kl = e_ops_label(e, c.key_ty);
             let __k20014_val = kl.val;
             e = kl.e;
@@ -1511,7 +1564,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         }
         Inst::LoadField(c) => {
             e = e_push_text(e, fgs[c.obj * 10 + 0] + ";" + fld_frag(e, c.offset, 0) + "\n");
-            if (f.owned[c.dst] != 0) {
+            if (e.cur_owned[c.dst] != 0) {
                 e = e_push_text(e, ".byte 72,137,207;call vice_dup;" + fgs[c.dst * 10 + 1] + "\n");
             } else {
                 e = e_push_text(e, fgs[c.dst * 10 + 5] + "\n");
@@ -1519,7 +1572,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         }
         Inst::LoadTag(c) => {
             let doff = offs[c.dst];
-            let ety = f.slots[c.obj];
+            let ety = e.cur_slots[c.obj];
             var tl_has = false;
             var tl_unit = 0;
             var tl_payload = 0;
@@ -1536,14 +1589,14 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
                 }
             }
             if (tl_has) {
-                let id = tids[c.obj];
-                e = e_push_text(e, fgs[c.obj * 10 + 0] + ";leaq vsingle_t" + to_string(id) + "(%rip), %rcx;.byte 72,57,200;" + imm_frag(e, tl_payload, 3) + ";" + imm_frag(e, tl_unit, 5) + ";.long 0xd0440f49;movq %rdx, " + doff + "(%rbp)\n");
+                let id = e.cur_tids[c.obj];
+                e = e_push_text(e, fgs[c.obj * 10 + 0] + ";leaq vsingle_t" + dec_str(e, id) + "(%rip), %rcx;.byte 72,57,200;" + imm_frag(e, tl_payload, 3) + ";" + imm_frag(e, tl_unit, 5) + ";.long 0xd0440f49;movq %rdx, " + doff + "(%rbp)\n");
             } else {
                 e = e_push_text(e, fgs[c.obj * 10 + 0] + ";.long 0x10408b48;" + fgs[c.dst * 10 + 1] + "\n");
             }
         }
         Inst::StoreField(c) => {
-            let fops = "vops_t" + to_string(tids[c.value]);
+            let fops = "vops_t" + dec_str(e, e.cur_tids[c.value]);
             e = e_push_text(e, fgs[c.obj * 10 + 2] + ";" + imm_frag(e, c.offset, 0) + ";" + fgs[c.value * 10 + 8] + ";leaq " + fops + "(%rip), %rcx;call vice_struct_store\n" + fgs[c.dst * 10 + 1] + "\n");
         }
         Inst::LoadIndex(c) => {
@@ -1565,7 +1618,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             } else {
                 e = e_push_text(e, ".byte 72,139,76,200,24\n");
             }
-            if (f.owned[c.dst] != 0) {
+            if (e.cur_owned[c.dst] != 0) {
                 e = e_push_text(e, ".byte 72,137,207;call vice_dup;" + fgs[c.dst * 10 + 1] + "\n");
             } else {
                 e = e_push_text(e, fgs[c.dst * 10 + 5] + "\n");
@@ -1573,7 +1626,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             e = e_push_text(e, "jmp " + done + "\n" + err + ":;call " + stub + "\n" + done + ":\n");
         }
         Inst::StoreIndex(c) => {
-            let eops = "vops_t" + to_string(tids[c.value]);
+            let eops = "vops_t" + dec_str(e, e.cur_tids[c.value]);
             let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span);
             let __k20018_lbl = sr.lbl;
             e = sr.e;
@@ -1587,7 +1640,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
     }
     return e;
 }
-fn emit_len_rax(e_in: Emitter, f: IrFunc, slot: i64, ty: Ty) -> Emitter {
+fn emit_len_rax(e_in: Emitter, slot: i64, ty: Ty) -> Emitter {
     var e = e_in;
     let fgs = e.off_frags;
     match (ty) {
@@ -1608,17 +1661,18 @@ fn emit_len_rax(e_in: Emitter, f: IrFunc, slot: i64, ty: Ty) -> Emitter {
     }
     return e;
 }
-fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span, dst_tid: i64) -> Emitter {
+fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span, dst_tid: i64) -> Emitter {
     var e = e_in;
     let offs = e.off_strs;
     let fgs = e.off_frags;
+    let slots = e.cur_slots;
     if (callee == "len") {
-        let t = f.slots[args[0]];
-        e = emit_len_rax(e, f, args[0], t);
+        let t = slots[args[0]];
+        e = emit_len_rax(e, args[0], t);
         return e_store_rax(e, dst);
     }
     if (callee == "to_string") {
-        let t = f.slots[args[0]];
+        let t = slots[args[0]];
         match (t) {
             Ty::I64 => {
                 e = e_push_text(e, fgs[args[0] * 10 + 2] + ";call vice_i64_to_string\n" + fgs[dst * 10 + 1] + "\n");
@@ -1655,8 +1709,8 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";" + fgs[args[1] * 10 + 6] + ";call vice_str_join\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "get") {
-        let t = f.slots[args[0]];
-        let opt_ops = "vops_t" + to_string(dst_tid);
+        let t = slots[args[0]];
+        let opt_ops = "vops_t" + dec_str(e, dst_tid);
         match (t) {
             Ty::Vec(_) => {
                 e = e_push_text(e, fgs[args[0] * 10 + 2] + ";" + fgs[args[1] * 10 + 6] + ";leaq " + opt_ops + "(%rip), %rdx;call vice_vec_get\n");
@@ -1678,19 +1732,19 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e;
     }
     if (callee == "read_file") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_read_file\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "remove_file") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_remove_file\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "write_file") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";" + fgs[args[1] * 10 + 6] + ";leaq " + ops + "(%rip), %rdx;call vice_write_file\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "run_process") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         var rrta: Vec<Ty> = Vec::new();
         let rrty = Ty::Struct("RunResult", rrta);
         let rl = e_ops_label(e, rrty);
@@ -1707,16 +1761,16 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + stub + "(%rip), %rsi;call vice_str_from_byte\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "args") {
-        let eops = "vops_t" + to_string(e.pid_string);
-        let vops = "vops_t" + to_string(dst_tid);
+        let eops = "vops_t" + dec_str(e, e.pid_string);
+        let vops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, "leaq " + eops + "(%rip), %rdi;leaq " + vops + "(%rip), %rsi;call vice_args\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "get_env") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_get_env\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "read_line") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, "leaq " + ops + "(%rip), %rdi;call vice_read_line\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "write_stdout") {
@@ -1726,8 +1780,8 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";call vice_file_exists\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "is_empty") {
-        let t = f.slots[args[0]];
-        e = emit_len_rax(e, f, args[0], t);
+        let t = slots[args[0]];
+        e = emit_len_rax(e, args[0], t);
         return e_push_text(e, ".byte 72,133,192;.byte 15,148,192;.byte 15,182,192\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "assert") {
@@ -1747,7 +1801,7 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let __h29_lbl = sr.lbl;
         e = sr.e;
         let stub = __h29_lbl;
-        let t = f.slots[args[0]];
+        let t = slots[args[0]];
         let tr = e_tid(e, t);
         let __k20020_val = tr.val;
         e = tr.e;
@@ -1756,15 +1810,15 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let __k20021_val = okr.val;
         e = okr.e;
         let ok = __k20021_val;
-        e = e_push_text(e, fgs[args[0] * 10 + 2] + ";" + fgs[args[1] * 10 + 6] + ";call vtype_t" + to_string(eq_id) + "_eq;.byte 72,133,192;jne " + ok + ";call " + stub + "\n" + ok + ":\n");
+        e = e_push_text(e, fgs[args[0] * 10 + 2] + ";" + fgs[args[1] * 10 + 6] + ";call vtype_t" + dec_str(e, eq_id) + "_eq;.byte 72,133,192;jne " + ok + ";call " + stub + "\n" + ok + ":\n");
         return e_push_text(e, ".byte 49,192\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "to_i64") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_str_to_i64\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "to_f64") {
-        let ops = "vops_t" + to_string(dst_tid);
+        let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_str_to_f64\n" + fgs[dst * 10 + 1] + "\n");
     }
     if (callee == "time_now_ms") {
@@ -1780,7 +1834,7 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
     }
     return e;
 }
-fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span, dst_tid: i64) -> Emitter {
+fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span, dst_tid: i64) -> Emitter {
     var e = e_in;
     let offs = e.off_strs;
     let fgs = e.off_frags;
@@ -1802,7 +1856,7 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
     if (op == "pop") {
         match (recv_ty) {
             Ty::Vec(_) => {
-                let opt_ops = "vops_t" + to_string(dst_tid);
+                let opt_ops = "vops_t" + dec_str(e, dst_tid);
                 e = e_push_text(e, fgs[recv_in * 10 + 2] + ";leaq " + opt_ops + "(%rip), %rsi;call vice_vec_pop\n");
                 e = e_push_text(e, fgs[recv_out * 10 + 1] + ";" + fgs[dst * 10 + 9] + "\n");
                 return e;
@@ -1864,7 +1918,7 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
     if (op == "remove") {
         match (recv_ty) {
             Ty::Map(_, _) => {
-                let opt_ops = "vops_t" + to_string(dst_tid);
+                let opt_ops = "vops_t" + dec_str(e, dst_tid);
                 e = e_push_text(e, fgs[recv_in * 10 + 2] + ";" + fgs[args[0] * 10 + 6] + ";leaq " + opt_ops + "(%rip), %rdx;call vice_map_remove\n");
                 e = e_push_text(e, fgs[recv_out * 10 + 1] + ";" + fgs[dst * 10 + 9] + "\n");
                 return e;
@@ -1997,22 +2051,22 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     var e = e_in;
     match (ty) {
         Ty::I64 => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
         }
         Ty::Bool => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
         }
         Ty::Unit => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
         }
         Ty::Error => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 72,57,247;.byte 15,148,192;.byte 15,182,192;.byte 195\n\n");
         }
         Ty::F64 => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 102,72,15,110,199;.byte 102,72,15,110,206;.long 0xc12e0f66;.byte 15,148,192;.byte 15,155,194;.byte 32,208;.byte 15,182,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 102,72,15,110,199;.byte 102,72,15,110,206;.long 0xc12e0f66;.byte 15,148,192;.byte 15,155,194;.byte 32,208;.byte 15,182,192;.byte 195\n\n");
         }
         Ty::String => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_drop:;.long 0x10778b48;.long 0x19c68348;jmp vice_obj_free\n\nvtype_t" + to_string(id) + "_clone:;jmp vice_str_clone\n\nvtype_t" + to_string(id) + "_eq:;jmp vice_str_eq\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_drop:;.long 0x10778b48;.long 0x19c68348;jmp vice_obj_free\n\nvtype_t" + dec_str(e, id) + "_clone:;jmp vice_str_clone\n\nvtype_t" + dec_str(e, id) + "_eq:;jmp vice_str_eq\n\n");
         }
         Ty::Struct(name, _) => {
             let fo = layouts_struct_fields(e.prog.layouts, name);
@@ -2024,12 +2078,12 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
             let vr = layouts_enum_variants(e.prog.layouts, name, args);
             let tl = layouts_tagless_info(e.prog.layouts, name, args);
             if (tl.has) {
-                e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + to_string(id) + ":;.quad 0x4000000000000000;.quad vops_t" + to_string(id) + "\n.section .rodata\n");
+                e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + dec_str(e, id) + ":;.quad 0x4000000000000000;.quad vops_t" + dec_str(e, id) + "\n.section .rodata\n");
             } else {
                 var i = 0;
                 while (i<len(vr.variants)) {
                     if (len(vr.variants[i].fields) == 0) {
-                        e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + to_string(id) + "_v" + to_string(i) + ":;.quad 0x4000000000000000;.quad vops_t" + to_string(id) + ";.quad " + to_string(i) + "\n.section .rodata\n");
+                        e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + dec_str(e, id) + "_v" + dec_str(e, i) + ":;.quad 0x4000000000000000;.quad vops_t" + dec_str(e, id) + ";.quad " + dec_str(e, i) + "\n.section .rodata\n");
                     }
                     i = i + 1;
                 }
@@ -2054,13 +2108,13 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
             e = emit_map_eq(e, id, k, v);
         }
         Ty::Fn(_, _) => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_drop:;jmp free@PLT\n\nvtype_t" + to_string(id) + "_clone:;.byte 72,137,248;.byte 195\n\nvtype_t" + to_string(id) + "_eq:;.byte 49,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_drop:;jmp free@PLT\n\nvtype_t" + dec_str(e, id) + "_clone:;.byte 72,137,248;.byte 195\n\nvtype_t" + dec_str(e, id) + "_eq:;.byte 49,192;.byte 195\n\n");
         }
         Ty::Var(_) => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 49,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 49,192;.byte 195\n\n");
         }
         Ty::Named(_, _) => {
-            e = e_push_text(e, "vtype_t" + to_string(id) + "_eq:;.byte 49,192;.byte 195\n\n");
+            e = e_push_text(e, "vtype_t" + dec_str(e, id) + "_eq:;.byte 49,192;.byte 195\n\n");
         }
     }
     return e;
@@ -2068,7 +2122,7 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
 fn emit_struct_drop(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_drop:;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948\n");
+    push(parts, "vtype_t" + dec_str(e, id) + "_drop:;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948\n");
     var i = 0;
     while (i<len(fields)) {
         if (is_owned(fields[i])) {
@@ -2094,7 +2148,7 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: boo
                 vi = vi + 1;
             }
         }
-        push(parts, "vtype_t" + to_string(id) + "_drop:;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_drop:;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948\n");
         var j = 0;
         while (j<len(pfields)) {
             if (is_owned(pfields[j])) {
@@ -2105,16 +2159,16 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: boo
         let size = 16 + 8 * len(pfields);
         push(parts, ".long 0xf87d8b48;" + imm_frag(e, size, 0) + ";call vice_obj_free;.byte 201,195\n\n");
     } else {
-        push(parts, "vtype_t" + to_string(id) + "_drop:;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948;.long 0x104f8b48\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_drop:;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948;.long 0x104f8b48\n");
         var i = 0;
         while (i<len(variants)) {
-            push(parts, "cmpq $" + to_string(i) + ", %rcx;je .Ltdrop_" + to_string(id) + "_v" + to_string(i) + "\n");
+            push(parts, "cmpq $" + dec_str(e, i) + ", %rcx;je .Ltdrop_" + dec_str(e, id) + "_v" + dec_str(e, i) + "\n");
             i = i + 1;
         }
-        push(parts, "jmp .Ltdrop_" + to_string(id) + "_free\n");
+        push(parts, "jmp .Ltdrop_" + dec_str(e, id) + "_free\n");
         i = 0;
         while (i<len(variants)) {
-            push(parts, ".Ltdrop_" + to_string(id) + "_v" + to_string(i) + ":\n");
+            push(parts, ".Ltdrop_" + dec_str(e, id) + "_v" + dec_str(e, i) + ":\n");
             let fields = variants[i].fields;
             var j = 0;
             while (j<len(fields)) {
@@ -2123,7 +2177,7 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: boo
                 }
                 j = j + 1;
             }
-            push(parts, "jmp .Ltdrop_" + to_string(id) + "_free\n");
+            push(parts, "jmp .Ltdrop_" + dec_str(e, id) + "_free\n");
             i = i + 1;
         }
         var max_fields = 0;
@@ -2135,7 +2189,7 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: boo
             i = i + 1;
         }
         let size = 24 + 8 * max_fields;
-        push(parts, ".Ltdrop_" + to_string(id) + "_free:;.long 0xf87d8b48;" + imm_frag(e, size, 0) + ";call vice_obj_free;.byte 201,195\n\n");
+        push(parts, ".Ltdrop_" + dec_str(e, id) + "_free:;.long 0xf87d8b48;" + imm_frag(e, size, 0) + ";call vice_obj_free;.byte 201,195\n\n");
     }
     e = e_push_text(e, join(parts, ""));
     return e;
@@ -2144,7 +2198,7 @@ fn emit_struct_clone(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
     let size = 16 + 8 * len(fields);
-    push(parts, "vtype_t" + to_string(id) + "_clone:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_t" + to_string(id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948\n");
+    push(parts, "vtype_t" + dec_str(e, id) + "_clone:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_t" + dec_str(e, id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948\n");
     var i = 0;
     while (i<len(fields)) {
         let off = 16 + 8 * i;
@@ -2164,7 +2218,7 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
     if (tl.has) {
         let fields = tl.fields;
         let size = 16 + 8 * len(fields);
-        push(parts, "vtype_t" + to_string(id) + "_clone:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;leaq vsingle_t" + to_string(id) + "(%rip), %rax;.byte 72,57,199;jne .Ltclone_" + to_string(id) + "_alloc;.byte 72,137,248;.byte 201,195\n.Ltclone_" + to_string(id) + "_alloc:;" + imm_frag(e, size, 1) + ";leaq vops_t" + to_string(id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_clone:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;leaq vsingle_t" + dec_str(e, id) + "(%rip), %rax;.byte 72,57,199;jne .Ltclone_" + dec_str(e, id) + "_alloc;.byte 72,137,248;.byte 201,195\n.Ltclone_" + dec_str(e, id) + "_alloc:;" + imm_frag(e, size, 1) + ";leaq vops_t" + dec_str(e, id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948\n");
         var j = 0;
         while (j<len(fields)) {
             let off = 16 + 8 * j;
@@ -2186,17 +2240,17 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
             i = i + 1;
         }
         let size = 24 + 8 * max_fields;
-        push(parts, "vtype_t" + to_string(id) + "_clone:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_t" + to_string(id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0xf0458b48;.long 0x10508948\n");
-        push(parts, ".long 0xfa8348;je .Ltclone_" + to_string(id) + "_v0\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_clone:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_t" + dec_str(e, id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0xf0458b48;.long 0x10508948\n");
+        push(parts, ".long 0xfa8348;je .Ltclone_" + dec_str(e, id) + "_v0\n");
         i = 1;
         while (i<len(variants)) {
-            push(parts, "cmpq $" + to_string(i) + ", %rdx;je .Ltclone_" + to_string(id) + "_v" + to_string(i) + "\n");
+            push(parts, "cmpq $" + dec_str(e, i) + ", %rdx;je .Ltclone_" + dec_str(e, id) + "_v" + dec_str(e, i) + "\n");
             i = i + 1;
         }
-        push(parts, "jmp .Ltclone_" + to_string(id) + "_done\n");
+        push(parts, "jmp .Ltclone_" + dec_str(e, id) + "_done\n");
         i = 0;
         while (i<len(variants)) {
-            push(parts, ".Ltclone_" + to_string(id) + "_v" + to_string(i) + ":\n");
+            push(parts, ".Ltclone_" + dec_str(e, id) + "_v" + dec_str(e, i) + ":\n");
             let fields = variants[i].fields;
             var j = 0;
             while (j<len(fields)) {
@@ -2208,10 +2262,10 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
                 }
                 j = j + 1;
             }
-            push(parts, "jmp .Ltclone_" + to_string(id) + "_done\n");
+            push(parts, "jmp .Ltclone_" + dec_str(e, id) + "_done\n");
             i = i + 1;
         }
-        push(parts, ".Ltclone_" + to_string(id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
+        push(parts, ".Ltclone_" + dec_str(e, id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
     }
     e = e_push_text(e, join(parts, ""));
     return e;
@@ -2219,70 +2273,70 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
 fn emit_array_drop(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_drop:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948\n");
+    push(parts, "vtype_t" + dec_str(e, id) + "_drop:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948\n");
     if (is_owned(elem) && n> 0) {
-        push(parts, ".byte 72,199,69,240,0,0,0,0\n.Ltdrop_" + to_string(id) + "_loop:;cmpq $" + to_string(n) + ", -16(%rbp);jge .Ltdrop_" + to_string(id) + "_free;.long 0xf8458b48;.long 0xf04d8b48;.byte 72,139,124,200,24;call vice_drop;.long 0xf045ff48;jmp .Ltdrop_" + to_string(id) + "_loop\n");
+        push(parts, ".byte 72,199,69,240,0,0,0,0\n.Ltdrop_" + dec_str(e, id) + "_loop:;cmpq $" + dec_str(e, n) + ", -16(%rbp);jge .Ltdrop_" + dec_str(e, id) + "_free;.long 0xf8458b48;.long 0xf04d8b48;.byte 72,139,124,200,24;call vice_drop;.long 0xf045ff48;jmp .Ltdrop_" + dec_str(e, id) + "_loop\n");
     }
     let size = 24 + 8 * n;
-    push(parts, ".Ltdrop_" + to_string(id) + "_free:;.long 0xf87d8b48;" + imm_frag(e, size, 0) + ";call vice_obj_free;.byte 201,195\n\n");
+    push(parts, ".Ltdrop_" + dec_str(e, id) + "_free:;.long 0xf87d8b48;" + imm_frag(e, size, 0) + ";call vice_obj_free;.byte 201,195\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
 fn emit_array_clone(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
     let size = 24 + 8 * n;
-    push(parts, "vtype_t" + to_string(id) + "_clone:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_t" + to_string(id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;movq $" + to_string(n) + ", 16(%rax)\n");
+    push(parts, "vtype_t" + dec_str(e, id) + "_clone:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_t" + dec_str(e, id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;movq $" + dec_str(e, n) + ", 16(%rax)\n");
     if (n> 0) {
-        push(parts, ".byte 72,199,69,232,0,0,0,0\n.Ltclone_" + to_string(id) + "_loop:;cmpq $" + to_string(n) + ", -24(%rbp);jge .Ltclone_" + to_string(id) + "_done;.long 0xe84d8b48\n");
+        push(parts, ".byte 72,199,69,232,0,0,0,0\n.Ltclone_" + dec_str(e, id) + "_loop:;cmpq $" + dec_str(e, n) + ", -24(%rbp);jge .Ltclone_" + dec_str(e, id) + "_done;.long 0xe84d8b48\n");
         if (is_owned(elem)) {
             push(parts, ".long 0xf8458b48;.byte 72,139,124,200,24;call vice_dup;.long 0xe84d8b48;.long 0xf0558b48;.byte 72,137,68,202,24\n");
         } else {
             push(parts, ".long 0xf8458b48;.byte 72,139,84,200,24;.long 0xf0458b48;.byte 72,137,84,200,24\n");
         }
-        push(parts, ".long 0xe845ff48;jmp .Ltclone_" + to_string(id) + "_loop\n");
+        push(parts, ".long 0xe845ff48;jmp .Ltclone_" + dec_str(e, id) + "_loop\n");
     }
-    push(parts, ".Ltclone_" + to_string(id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
+    push(parts, ".Ltclone_" + dec_str(e, id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
 fn emit_vec_drop(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_drop:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0x20478b48;.long 0xe0458948\n");
+    push(parts, "vtype_t" + dec_str(e_in, id) + "_drop:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0x20478b48;.long 0xe0458948\n");
     if (is_owned(elem)) {
-        push(parts, ".byte 72,199,69,240,0,0,0,0;.long 0x10478b48;.long 0xe8458948\n.Ltdrop_" + to_string(id) + "_loop:;.long 0xf0458b48;.long 0xe8453b48;jge .Ltdrop_" + to_string(id) + "_free_data;.long 0xe0558b48;.long 0xc23c8b48;call vice_drop;.long 0xf045ff48;jmp .Ltdrop_" + to_string(id) + "_loop\n");
+        push(parts, ".byte 72,199,69,240,0,0,0,0;.long 0x10478b48;.long 0xe8458948\n.Ltdrop_" + dec_str(e_in, id) + "_loop:;.long 0xf0458b48;.long 0xe8453b48;jge .Ltdrop_" + dec_str(e_in, id) + "_free_data;.long 0xe0558b48;.long 0xc23c8b48;call vice_drop;.long 0xf045ff48;jmp .Ltdrop_" + dec_str(e_in, id) + "_loop\n");
     }
-    push(parts, ".Ltdrop_" + to_string(id) + "_free_data:;.long 0xe07d8b48;call free@PLT;.long 0xf87d8b48;.byte 72,199,198,48,0,0,0;call vice_obj_free;.byte 201,195\n\n");
+    push(parts, ".Ltdrop_" + dec_str(e_in, id) + "_free_data:;.long 0xe07d8b48;call free@PLT;.long 0xf87d8b48;.byte 72,199,198,48,0,0,0;call vice_obj_free;.byte 201,195\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
 fn emit_vec_clone(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_clone:;.long 0xe5894855;.long 0x40ec8348;.long 0xf87d8948;.byte 72,199,199,48,0,0,0;leaq vops_t" + to_string(id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0xe8558948;.long 0x10508948;.long 0x18508948;.long 0x28518b48;.long 0x28508948;.byte 72,199,64,32,0,0,0,0;.byte 72,131,125,232,0;jle .Ltclone_" + to_string(id) + "_done;.long 0xe87d8b48;.long 0x3e7c148;call malloc@PLT;.long 0xd0458948;.long 0xf04d8b48;.long 0x20418948;.byte 72,199,69,224,0,0,0,0\n.Ltclone_" + to_string(id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Ltclone_" + to_string(id) + "_done;.long 0xf84d8b48;.long 0x20518b48;.long 0xe0458b48;.long 0xc23c8b48\n");
+    push(parts, "vtype_t" + dec_str(e_in, id) + "_clone:;.long 0xe5894855;.long 0x40ec8348;.long 0xf87d8948;.byte 72,199,199,48,0,0,0;leaq vops_t" + dec_str(e_in, id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0xe8558948;.long 0x10508948;.long 0x18508948;.long 0x28518b48;.long 0x28508948;.byte 72,199,64,32,0,0,0,0;.byte 72,131,125,232,0;jle .Ltclone_" + dec_str(e_in, id) + "_done;.long 0xe87d8b48;.long 0x3e7c148;call malloc@PLT;.long 0xd0458948;.long 0xf04d8b48;.long 0x20418948;.byte 72,199,69,224,0,0,0,0\n.Ltclone_" + dec_str(e_in, id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Ltclone_" + dec_str(e_in, id) + "_done;.long 0xf84d8b48;.long 0x20518b48;.long 0xe0458b48;.long 0xc23c8b48\n");
     if (is_owned(elem)) {
         push(parts, "call vice_dup\n");
     } else {
         push(parts, ".byte 72,137,248\n");
     }
-    push(parts, ".long 0xd0558b48;.long 0xe04d8b48;.long 0xca048948;.long 0xe045ff48;jmp .Ltclone_" + to_string(id) + "_loop\n.Ltclone_" + to_string(id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
+    push(parts, ".long 0xd0558b48;.long 0xe04d8b48;.long 0xca048948;.long 0xe045ff48;jmp .Ltclone_" + dec_str(e_in, id) + "_loop\n.Ltclone_" + dec_str(e_in, id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
 fn emit_map_drop(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_drop:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0x20478b48;.long 0xe0458948\n");
+    push(parts, "vtype_t" + dec_str(e_in, id) + "_drop:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0x20478b48;.long 0xe0458948\n");
     if (is_owned(k) || is_owned(v)) {
-        push(parts, ".byte 72,199,69,240,0,0,0,0;.long 0x10478b48;.long 0xe8458948\n.Ltdrop_" + to_string(id) + "_loop:;.long 0xf0458b48;.long 0xe8453b48;jge .Ltdrop_" + to_string(id) + "_free_data;.long 0xe0558b48;.byte 72,137,193;.long 0x4e1c148;.byte 72,1,202\n");
+        push(parts, ".byte 72,199,69,240,0,0,0,0;.long 0x10478b48;.long 0xe8458948\n.Ltdrop_" + dec_str(e_in, id) + "_loop:;.long 0xf0458b48;.long 0xe8453b48;jge .Ltdrop_" + dec_str(e_in, id) + "_free_data;.long 0xe0558b48;.byte 72,137,193;.long 0x4e1c148;.byte 72,1,202\n");
         if (is_owned(k)) {
             push(parts, ".byte 72,139,58;call vice_drop;.long 0xe0558b48;.long 0xf04d8b48;.long 0x4e1c148;.byte 72,1,202\n");
         }
         if (is_owned(v)) {
             push(parts, ".long 0x87a8b48;call vice_drop\n");
         }
-        push(parts, ".long 0xf045ff48;jmp .Ltdrop_" + to_string(id) + "_loop\n");
+        push(parts, ".long 0xf045ff48;jmp .Ltdrop_" + dec_str(e_in, id) + "_loop\n");
     }
-    push(parts, ".Ltdrop_" + to_string(id) + "_free_data:;.long 0xe07d8b48;call free@PLT;.long 0xf87d8b48;.byte 72,199,198,56,0,0,0;call vice_obj_free;.byte 201,195\n\n");
+    push(parts, ".Ltdrop_" + dec_str(e_in, id) + "_free_data:;.long 0xe07d8b48;call free@PLT;.long 0xf87d8b48;.byte 72,199,198,56,0,0,0;call vice_obj_free;.byte 201,195\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
 fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_clone:;.long 0xe5894855;.long 0x40ec8348;.long 0xf87d8948;.byte 72,199,199,56,0,0,0;leaq vops_t" + to_string(id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0xe8558948;.long 0x10508948;.long 0x18508948;.long 0x28518b48;.long 0x28508948;.long 0x30518b48;.long 0x30508948;.byte 72,199,64,32,0,0,0,0;.byte 72,131,125,232,0;jle .Ltclone_" + to_string(id) + "_done;.long 0xe87d8b48;.long 0x4e7c148;call malloc@PLT;.long 0xd0458948;.long 0xf04d8b48;.long 0x20418948;.byte 72,199,69,224,0,0,0,0\n.Ltclone_" + to_string(id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Ltclone_" + to_string(id) + "_done;.long 0xf84d8b48;.long 0x20518b48;.long 0xe0458b48;.long 0x4e0c148;.byte 72,1,194;.long 0xc8558948;.long 0xd0558b48;.long 0xe0458b48;.long 0x4e0c148;.byte 72,1,194;.long 0xc0558948\n");
+    push(parts, "vtype_t" + dec_str(e_in, id) + "_clone:;.long 0xe5894855;.long 0x40ec8348;.long 0xf87d8948;.byte 72,199,199,56,0,0,0;leaq vops_t" + dec_str(e_in, id) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0xe8558948;.long 0x10508948;.long 0x18508948;.long 0x28518b48;.long 0x28508948;.long 0x30518b48;.long 0x30508948;.byte 72,199,64,32,0,0,0,0;.byte 72,131,125,232,0;jle .Ltclone_" + dec_str(e_in, id) + "_done;.long 0xe87d8b48;.long 0x4e7c148;call malloc@PLT;.long 0xd0458948;.long 0xf04d8b48;.long 0x20418948;.byte 72,199,69,224,0,0,0,0\n.Ltclone_" + dec_str(e_in, id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Ltclone_" + dec_str(e_in, id) + "_done;.long 0xf84d8b48;.long 0x20518b48;.long 0xe0458b48;.long 0x4e0c148;.byte 72,1,194;.long 0xc8558948;.long 0xd0558b48;.long 0xe0458b48;.long 0x4e0c148;.byte 72,1,194;.long 0xc0558948\n");
     push(parts, ".long 0xc8458b48;.byte 72,139,8\n");
     if (is_owned(k)) {
         push(parts, ".byte 72,137,207;call vice_dup\n");
@@ -2296,13 +2350,13 @@ fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     } else {
         push(parts, ".byte 72,137,200\n");
     }
-    push(parts, ".long 0xc0558b48;.long 0x8428948;.long 0xe045ff48;jmp .Ltclone_" + to_string(id) + "_loop\n.Ltclone_" + to_string(id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
+    push(parts, ".long 0xc0558b48;.long 0x8428948;.long 0xe045ff48;jmp .Ltclone_" + dec_str(e_in, id) + "_loop\n.Ltclone_" + dec_str(e_in, id) + "_done:;.long 0xf0458b48;.byte 201,195\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
 fn emit_struct_eq(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_eq:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;.long 0xf0758948\n");
+    push(parts, "vtype_t" + dec_str(e, id) + "_eq:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;.long 0xf0758948\n");
     var i = 0;
     while (i<len(fields)) {
         let tr = e_tid(e, fields[i]);
@@ -2310,10 +2364,10 @@ fn emit_struct_eq(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
         e = tr.e;
         let fid = __h40_val;
         let off = 16 + 8 * i;
-        push(parts, ".long 0xf8458b48;" + fld_frag(e, off, 1) + ";.long 0xf0458b48;" + fld_frag(e, off, 2) + ";call vtype_t" + to_string(fid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false\n");
+        push(parts, ".long 0xf8458b48;" + fld_frag(e, off, 1) + ";.long 0xf0458b48;" + fld_frag(e, off, 2) + ";call vtype_t" + dec_str(e, fid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false\n");
         i = i + 1;
     }
-    push(parts, ".byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + to_string(id) + "_false:;.byte 49,192;.byte 201,195\n\n");
+    push(parts, ".byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + dec_str(e, id) + "_false:;.byte 49,192;.byte 201,195\n\n");
     e = e_push_text(e, join(parts, ""));
     return e;
 }
@@ -2331,7 +2385,7 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool)
                 vi = vi + 1;
             }
         }
-        push(parts, "vtype_t" + to_string(id) + "_eq:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;.long 0xf0758948;.byte 72,57,247;je .Lteq_" + to_string(id) + "_true;leaq vsingle_t" + to_string(id) + "(%rip), %rcx;.byte 72,57,207;je .Lteq_" + to_string(id) + "_false;.byte 72,57,206;je .Lteq_" + to_string(id) + "_false\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_eq:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;.long 0xf0758948;.byte 72,57,247;je .Lteq_" + dec_str(e, id) + "_true;leaq vsingle_t" + dec_str(e, id) + "(%rip), %rcx;.byte 72,57,207;je .Lteq_" + dec_str(e, id) + "_false;.byte 72,57,206;je .Lteq_" + dec_str(e, id) + "_false\n");
         var j = 0;
         while (j<len(pfields)) {
             let tr = e_tid(e, pfields[j]);
@@ -2339,21 +2393,21 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool)
             e = tr.e;
             let fid = __h41_val;
             let off = 16 + 8 * j;
-            push(parts, ".long 0xf8458b48;" + fld_frag(e, off, 1) + ";.long 0xf0458b48;" + fld_frag(e, off, 2) + ";call vtype_t" + to_string(fid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false\n");
+            push(parts, ".long 0xf8458b48;" + fld_frag(e, off, 1) + ";.long 0xf0458b48;" + fld_frag(e, off, 2) + ";call vtype_t" + dec_str(e, fid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false\n");
             j = j + 1;
         }
-        push(parts, "jmp .Lteq_" + to_string(id) + "_true\n.Lteq_" + to_string(id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + to_string(id) + "_false:;.byte 49,192;.byte 201,195\n\n");
+        push(parts, "jmp .Lteq_" + dec_str(e, id) + "_true\n.Lteq_" + dec_str(e, id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + dec_str(e, id) + "_false:;.byte 49,192;.byte 201,195\n\n");
     } else {
-        push(parts, "vtype_t" + to_string(id) + "_eq:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;.long 0xf0758948;.long 0x10478b48;.long 0x10463b48;jne .Lteq_" + to_string(id) + "_false;.long 0xf88348;je .Lteq_" + to_string(id) + "_v0\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_eq:;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;.long 0xf0758948;.long 0x10478b48;.long 0x10463b48;jne .Lteq_" + dec_str(e, id) + "_false;.long 0xf88348;je .Lteq_" + dec_str(e, id) + "_v0\n");
         var i = 1;
         while (i<len(variants)) {
-            push(parts, "cmpq $" + to_string(i) + ", %rax;je .Lteq_" + to_string(id) + "_v" + to_string(i) + "\n");
+            push(parts, "cmpq $" + dec_str(e, i) + ", %rax;je .Lteq_" + dec_str(e, id) + "_v" + dec_str(e, i) + "\n");
             i = i + 1;
         }
-        push(parts, "jmp .Lteq_" + to_string(id) + "_false\n");
+        push(parts, "jmp .Lteq_" + dec_str(e, id) + "_false\n");
         i = 0;
         while (i<len(variants)) {
-            push(parts, ".Lteq_" + to_string(id) + "_v" + to_string(i) + ":\n");
+            push(parts, ".Lteq_" + dec_str(e, id) + "_v" + dec_str(e, i) + ":\n");
             let fields = variants[i].fields;
             var j = 0;
             while (j<len(fields)) {
@@ -2362,13 +2416,13 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool)
                 e = tr.e;
                 let fid = __h42_val;
                 let off = 24 + 8 * j;
-                push(parts, ".long 0xf8458b48;" + fld_frag(e, off, 1) + ";.long 0xf0458b48;" + fld_frag(e, off, 2) + ";call vtype_t" + to_string(fid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false\n");
+                push(parts, ".long 0xf8458b48;" + fld_frag(e, off, 1) + ";.long 0xf0458b48;" + fld_frag(e, off, 2) + ";call vtype_t" + dec_str(e, fid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false\n");
                 j = j + 1;
             }
-            push(parts, "jmp .Lteq_" + to_string(id) + "_true\n");
+            push(parts, "jmp .Lteq_" + dec_str(e, id) + "_true\n");
             i = i + 1;
         }
-        push(parts, ".Lteq_" + to_string(id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + to_string(id) + "_false:;.byte 49,192;.byte 201,195\n\n");
+        push(parts, ".Lteq_" + dec_str(e, id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + dec_str(e, id) + "_false:;.byte 49,192;.byte 201,195\n\n");
     }
     e = e_push_text(e, join(parts, ""));
     return e;
@@ -2380,11 +2434,11 @@ fn emit_array_eq(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     e = tr.e;
     let eid = __h43_val;
     var parts: Vec<String> = Vec::new();
-    push(parts, "vtype_t" + to_string(id) + "_eq:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0xf0758948\n");
+    push(parts, "vtype_t" + dec_str(e, id) + "_eq:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0xf0758948\n");
     if (n> 0) {
-        push(parts, ".byte 72,199,69,232,0,0,0,0\n.Lteq_" + to_string(id) + "_loop:;cmpq $" + to_string(n) + ", -24(%rbp);jge .Lteq_" + to_string(id) + "_true;.long 0xf8458b48;.long 0xe84d8b48;.byte 72,139,124,200,24;.long 0xf0458b48;.byte 72,139,116,200,24;call vtype_t" + to_string(eid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false;.long 0xe845ff48;jmp .Lteq_" + to_string(id) + "_loop\n");
+        push(parts, ".byte 72,199,69,232,0,0,0,0\n.Lteq_" + dec_str(e, id) + "_loop:;cmpq $" + dec_str(e, n) + ", -24(%rbp);jge .Lteq_" + dec_str(e, id) + "_true;.long 0xf8458b48;.long 0xe84d8b48;.byte 72,139,124,200,24;.long 0xf0458b48;.byte 72,139,116,200,24;call vtype_t" + dec_str(e, eid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false;.long 0xe845ff48;jmp .Lteq_" + dec_str(e, id) + "_loop\n");
     }
-    push(parts, ".Lteq_" + to_string(id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + to_string(id) + "_false:;.byte 49,192;.byte 201,195\n\n");
+    push(parts, ".Lteq_" + dec_str(e, id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + dec_str(e, id) + "_false:;.byte 49,192;.byte 201,195\n\n");
     return e_push_text(e, join(parts, ""));
 }
 fn emit_vec_eq(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
@@ -2393,7 +2447,7 @@ fn emit_vec_eq(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     let __h44_val = tr.val;
     e = tr.e;
     let eid = __h44_val;
-    let s = "vtype_t" + to_string(id) + "_eq:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0xf0758948;.long 0x10478b48;.long 0x10463b48;jne .Lteq_" + to_string(id) + "_false;.long 0xe8458948;.byte 72,199,69,224,0,0,0,0\n.Lteq_" + to_string(id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Lteq_" + to_string(id) + "_true;.long 0xf84d8b48;.long 0x20518b48;.long 0xc23c8b48;.long 0xf04d8b48;.long 0x20518b48;.long 0xc2348b48;call vtype_t" + to_string(eid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false;.long 0xe045ff48;jmp .Lteq_" + to_string(id) + "_loop\n.Lteq_" + to_string(id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + to_string(id) + "_false:;.byte 49,192;.byte 201,195\n\n";
+    let s = "vtype_t" + dec_str(e, id) + "_eq:;.long 0xe5894855;.long 0x30ec8348;.long 0xf87d8948;.long 0xf0758948;.long 0x10478b48;.long 0x10463b48;jne .Lteq_" + dec_str(e, id) + "_false;.long 0xe8458948;.byte 72,199,69,224,0,0,0,0\n.Lteq_" + dec_str(e, id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Lteq_" + dec_str(e, id) + "_true;.long 0xf84d8b48;.long 0x20518b48;.long 0xc23c8b48;.long 0xf04d8b48;.long 0x20518b48;.long 0xc2348b48;call vtype_t" + dec_str(e, eid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false;.long 0xe045ff48;jmp .Lteq_" + dec_str(e, id) + "_loop\n.Lteq_" + dec_str(e, id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + dec_str(e, id) + "_false:;.byte 49,192;.byte 201,195\n\n";
     return e_push_text(e, s);
 }
 fn emit_map_eq(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
@@ -2406,7 +2460,7 @@ fn emit_map_eq(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     let __k20036_val = vr.val;
     e = vr.e;
     let vid = __k20036_val;
-    let s = "vtype_t" + to_string(id) + "_eq:;.long 0xe5894855;.long 0x40ec8348;.long 0xf87d8948;.long 0xf0758948;.long 0x10478b48;.long 0x10463b48;jne .Lteq_" + to_string(id) + "_false;.long 0xe8458948;.byte 72,199,69,224,0,0,0,0\n.Lteq_" + to_string(id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Lteq_" + to_string(id) + "_true;.byte 72,137,193;.long 0x4e1c148;.long 0xf8558b48;.long 0x20428b4c;.byte 73,1,200;.long 0xd845894c;.long 0xf0558b48;.long 0x204a8b4c;.byte 73,1,201;.long 0xd04d894c;.long 0xd8458b48;.byte 72,139,56;.long 0xd0458b48;.byte 72,139,48;call vtype_t" + to_string(kid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false;.long 0xd8458b48;.long 0x8788b48;.long 0xd0458b48;.long 0x8708b48;call vtype_t" + to_string(vid) + "_eq;.byte 72,133,192;je .Lteq_" + to_string(id) + "_false;.long 0xe045ff48;jmp .Lteq_" + to_string(id) + "_loop\n.Lteq_" + to_string(id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + to_string(id) + "_false:;.byte 49,192;.byte 201,195\n\n";
+    let s = "vtype_t" + dec_str(e, id) + "_eq:;.long 0xe5894855;.long 0x40ec8348;.long 0xf87d8948;.long 0xf0758948;.long 0x10478b48;.long 0x10463b48;jne .Lteq_" + dec_str(e, id) + "_false;.long 0xe8458948;.byte 72,199,69,224,0,0,0,0\n.Lteq_" + dec_str(e, id) + "_loop:;.long 0xe0458b48;.long 0xe8453b48;jge .Lteq_" + dec_str(e, id) + "_true;.byte 72,137,193;.long 0x4e1c148;.long 0xf8558b48;.long 0x20428b4c;.byte 73,1,200;.long 0xd845894c;.long 0xf0558b48;.long 0x204a8b4c;.byte 73,1,201;.long 0xd04d894c;.long 0xd8458b48;.byte 72,139,56;.long 0xd0458b48;.byte 72,139,48;call vtype_t" + dec_str(e, kid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false;.long 0xd8458b48;.long 0x8788b48;.long 0xd0458b48;.long 0x8708b48;call vtype_t" + dec_str(e, vid) + "_eq;.byte 72,133,192;je .Lteq_" + dec_str(e, id) + "_false;.long 0xe045ff48;jmp .Lteq_" + dec_str(e, id) + "_loop\n.Lteq_" + dec_str(e, id) + "_true:;.byte 184,1,0,0,0;.byte 201,195\n.Lteq_" + dec_str(e, id) + "_false:;.byte 49,192;.byte 201,195\n\n";
     return e_push_text(e, s);
 }
 fn emit_closure_helpers(e_in: Emitter) -> Emitter {
@@ -2416,7 +2470,7 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
     while (ki<len(ids)) {
         let lid = ids[ki];
         var caps: Vec<Ty> = Vec::new();
-        match (get(e.closures, to_string(lid))) {
+        match (get(e.closures, dec_str(e, lid))) {
             Option::Some(ci) => {
                 caps = ci.caps;
             }
@@ -2424,9 +2478,9 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
             }
         }
         let size = 24 + 8 * len(caps);
-        e = e_push_rod(e, ".section .data\n.align 8\nvops_lambda_" + to_string(lid) + ":;.quad vice_dup;.quad vice_drop;.quad lambda_clone_" + to_string(lid) + ";.quad lambda_eq_" + to_string(lid) + ";.quad lambda_drop_" + to_string(lid) + "\n.section .rodata\n");
+        e = e_push_rod(e, ".section .data\n.align 8\nvops_lambda_" + dec_str(e, lid) + ":;.quad vice_dup;.quad vice_drop;.quad lambda_clone_" + dec_str(e, lid) + ";.quad lambda_eq_" + dec_str(e, lid) + ";.quad lambda_drop_" + dec_str(e, lid) + "\n.section .rodata\n");
         var parts: Vec<String> = Vec::new();
-        push(parts, "lambda_drop_" + to_string(lid) + ":;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948\n");
+        push(parts, "lambda_drop_" + dec_str(e, lid) + ":;.long 0xe5894855;.long 0x10ec8348;.long 0xf87d8948\n");
         var i = 0;
         while (i<len(caps)) {
             if (is_owned(caps[i])) {
@@ -2435,7 +2489,7 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
             i = i + 1;
         }
         push(parts, ".long 0xf87d8b48;" + imm_frag(e, size, 0) + ";call vice_obj_free;.byte 201,195\n\n");
-        push(parts, "lambda_clone_" + to_string(lid) + ":;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_lambda_" + to_string(lid) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0x10508948\n");
+        push(parts, "lambda_clone_" + dec_str(e, lid) + ":;.long 0xe5894855;.long 0x20ec8348;.long 0xf87d8948;" + imm_frag(e, size, 1) + ";leaq vops_lambda_" + dec_str(e, lid) + "(%rip), %rsi;call vice_obj_new;.long 0xf0458948;.long 0xf84d8b48;.long 0x10518b48;.long 0x10508948\n");
         i = 0;
         while (i<len(caps)) {
             let off = 24 + 8 * i;
@@ -2447,7 +2501,7 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
             i = i + 1;
         }
         push(parts, ".long 0xf0458b48;.byte 201,195\n\n");
-        push(parts, "lambda_eq_" + to_string(lid) + ":;.byte 49,192;.byte 195\n\n\n");
+        push(parts, "lambda_eq_" + dec_str(e, lid) + ":;.byte 49,192;.byte 195\n\n\n");
         e = e_push_text(e, join(parts, ""));
         ki = ki + 1;
     }
@@ -2460,6 +2514,16 @@ fn extract_self_obj_name() -> String {
     let av = args();
     if (len(av) == 0) {
         return "";
+    }
+    let cache_path = av[0] + ".vobj";
+    match (read_file(cache_path)) {
+        Result::Ok(cached) => {
+            if (len(cached)> 7 && str_starts_with(cached, "vice-") && str_ends_with(cached, ".o")) {
+                return cached;
+            }
+        }
+        Result::Err(_) => {
+        }
     }
     match (read_file(av[0])) {
         Result::Err(_) => {
@@ -2503,6 +2567,7 @@ fn extract_self_obj_name() -> String {
                                     k = k + 1;
                                 }
                                 found = join(parts, "");
+                                let ignored = write_file(cache_path, found);
                                 looping = false;
                             }
                         }
@@ -2555,6 +2620,7 @@ fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
                     ok: false, err: "linker failed:\n" + r.stderr
                 };
             }
+            let igc = remove_file(output + ".vobj");
         }
     }
     return BuildOk {
