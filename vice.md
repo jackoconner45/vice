@@ -1,6 +1,6 @@
 # Vice — Language Design and Roadmap
 
-This document is the working plan for Vice: goals, design decisions, the current implemented state (v0.1–v0.4 plus v0.6 optimization; v0.5 self-hosting remains out of scope), and the staged roadmap to a fast, memory-safe, self-hosted general-purpose language. Background research and prior-art comparisons live in [docs/research.md](docs/research.md); resolved decisions for v0.2–v0.6 live in [docs/decisions.md](docs/decisions.md); the pinned v0.2 surface syntax, module layout, and platform rules live in [docs/syntax.md](docs/syntax.md) (grammar in [docs/grammar.ebnf](docs/grammar.ebnf), worked sample in [examples/v02_syntax.vc](examples/v02_syntax.vc)).
+This document is the working plan for Vice: goals, design decisions, the current implemented state (v0.1–v0.6, including v0.5 self-hosting in `stage1/`), and the staged roadmap to a fast, memory-safe, self-hosted general-purpose language. Background research and prior-art comparisons live in [docs/research.md](docs/research.md); resolved decisions for v0.2–v0.6 live in [docs/decisions.md](docs/decisions.md); the pinned v0.2 surface syntax, module layout, and platform rules live in [docs/syntax.md](docs/syntax.md) (grammar in [docs/grammar.ebnf](docs/grammar.ebnf), worked sample in [examples/v02_syntax.vc](examples/v02_syntax.vc)).
 
 **Target platform:** Linux x86_64 only through v0.5 (development, CI, bootstrap). The backend emits native x86-64 code directly; macOS/Windows are untested and unsupported until after self-hosting.
 
@@ -44,7 +44,7 @@ Aimed at machine authors (and readable enough for humans):
 
 ### 3.1 Implemented state (v0.1–v0.4, v0.6 performance)
 
-The initial v0.1 subset below is kept for history; the compiler now also implements structs, enums/ADTs with exhaustive `match`, `Option`/`Result`/`?`, fixed arrays, `String`/`Vec<T>`/`Map<K,V>` with COW value semantics, flat modules and `use`, `vice fmt`, `vice test`, the bootstrap stdlib (`args`/`get_env`/`exit`/`run_process`/file IO/asserts), generic functions/structs/enums with worklist monomorphization and 4,096/256 limits, traits/impls with static dispatch and bounds, closures with value capture, `vice.toml`, warnings/multi-span labels/fix-its, and the v0.6 native/runtime optimizations (16-byte object headers, tagless two-variant enums and static unit singletons, small-object pool reuse, borrowed builtin arguments/ownership elision, uniqueness-based in-place mutation, and specialized drop helpers). Self-hosting (v0.5) is the remaining roadmap milestone and is outside this build-out.
+The initial v0.1 subset below is kept for history; the compiler now also implements structs, enums/ADTs with exhaustive `match`, `Option`/`Result`/`?`, fixed arrays, `String`/`Vec<T>`/`Map<K,V>` with COW value semantics, flat modules and `use`, `vice fmt`, `vice test`, the bootstrap stdlib (`args`/`get_env`/`exit`/`run_process`/file IO/asserts), generic functions/structs/enums with worklist monomorphization and 4,096/256 limits, traits/impls with static dispatch and bounds, closures with value capture, `vice.toml`, warnings/multi-span labels/fix-its, and the v0.6 native/runtime optimizations (16-byte object headers, tagless two-variant enums and static unit singletons, small-object pool reuse, borrowed builtin arguments/ownership elision, uniqueness-based in-place mutation, and specialized drop helpers). Self-hosting (v0.5) is implemented in `stage1/`; the frozen Rust stage0 in `src/` remains the bootstrap and semantic oracle (see `docs/self-hosting.md`).
 
 #### Historical v0.1 subset
 
@@ -185,15 +185,15 @@ Implemented in v0.4: optional multi-span `labels`, deterministic `warning` sever
 - Closures (if bootstrap allows), `vice.toml` manifest, manifest-aware `vice build`.
 - Tighten compile budgets where actuals are comfortably below ceilings; extend diagnostics with multi-span labels, warnings, and fix-its.
 
-### v0.5 — self-hosting (out of scope for this goal; not implemented)
-- Write `stage1/` compiler in Vice for the bootstrap subset, targeting the same native backend and runtime.
-- Bootstrap chain: stage0 builds stage1 → stage1 builds stage2 → fixpoint check (stage1 and stage2 produce identical output for the compiler's own source).
-- Stage0 stays in the repo as the frozen oracle.
+### v0.5 — self-hosting (implemented in `stage1/`)
+- `stage1/` is a complete Vice-written compiler targeting the same native backend and runtime, with the full v0.6 language surface and CLI.
+- Bootstrap chain verified: stage0 builds stage1 → stage1 builds stage2 → stage2 builds stage3; stage1, stage2, and stage3 are byte-identical (`scripts/bootstrap_gate.sh`).
+- Stage0 stays in the repo as the frozen oracle at tag `stage0-freeze`.
 - Keep out of bootstrap until fixpoint: traits, closures, cycle handling, macros, optimizer passes, incremental compilation, LSP.
 
 Bootstrapping feature order: primitives/IO → functions/control flow → structs + enums + match → arrays/strings → modules/imports → generics → (traits and closures probably never in the bootstrap; stage1 keeps `Map` keys to `String`/`i64` and avoids traits entirely). Pitfalls to watch: host/target integer width mismatch, relying on host map/string semantics, nondeterministic iteration order, forgetting stage1 needs good diagnostics to debug itself.
 
-### v0.6 — performance and optimization (implemented, non-self-hosting scope)
+### v0.6 — performance and optimization (implemented)
 - RC gate: run the four benchmarks (`list_sum`, `string_build`, `tree_fold`, `mut_loop`) against hand-written C at `cc -O2`, wall time + peak RSS via `bench/gate.py` (`perf_counter` wall medians and `/usr/bin/time` peak RSS); pass at ≤2.0× C. 2–3× triggers, in order: inferred borrows/ownership elision for non-escaping params and locals, Perceus reuse analysis + reuse specialization, verify the uniqueness in-place path on `mut_loop`. >3× after those (or RC >25% of samples) triggers an owner-reviewed tracing-GC design spike only ([decisions §2](docs/decisions.md)).
 - Perceus reuse and multiplicity analysis; Lobster-style ownership elision; opt-in `unique`; drop specialization; iterative drop for very deep values if needed.
 - Cranelift/QBE or custom backend only if benchmarks and the compile-time budget justify it.

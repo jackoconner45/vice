@@ -24,3 +24,5 @@ jobs:
         run: cargo test --locked --offline
       - name: Compile-time budget
         run: bash scripts/compile_budget.sh --check
+      - name: Bootstrap fixpoint gate
+        run: bash scripts/bootstrap_gate.sh
