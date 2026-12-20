@@ -129,119 +129,65 @@ fn utf8_len(b: i64) -> i64 {
     }
     return 1;
 }
-fn keyword_id(src: String, start: i64, end: i64, b0: i64) -> i64 {
-    let l = end - start;
-    if (l<2 || l> 6) {
-        return 0;
-    }
-    if (b0 == 101) {
-        if (l == 4) {
-            if (byte_at(src, start + 1) == 108 && byte_at(src, start + 2) == 115 && byte_at(src, start + 3) == 101) {
-                return 9;
-            } else if (byte_at(src, start + 1) == 110 && byte_at(src, start + 2) == 117 && byte_at(src, start + 3) == 109) {
-                return 15;
-            }
+fn keyword_code(klen: i64, code: i64) -> i64 {
+    if (klen == 2) {
+        if (code == 13166) {
+            return 5;
         }
-    } else if (b0 == 102) {
-        if (l == 2) {
-            if (byte_at(src, start + 1) == 110) {
-                return 5;
-            }
-        } else if (l == 3) {
-            if (byte_at(src, start + 1) == 111 && byte_at(src, start + 2) == 114) {
-                return 20;
-            }
-        } else if (l == 5) {
-            if (byte_at(src, start + 1) == 97 && byte_at(src, start + 2) == 108 && byte_at(src, start + 3) == 115 && byte_at(src, start + 4) == 101) {
-                return 13;
-            }
+        if (code == 13542) {
+            return 8;
         }
-    } else if (b0 == 105) {
-        if (l == 2) {
-            if (byte_at(src, start + 1) == 102) {
-                return 8;
-            }
-        } else if (l == 4) {
-            if (byte_at(src, start + 1) == 109 && byte_at(src, start + 2) == 112 && byte_at(src, start + 3) == 108) {
-                return 19;
-            }
+    } else if (klen == 3) {
+        if (code == 1782516) {
+            return 6;
         }
-    } else if (b0 == 108) {
-        if (l == 3) {
-            if (byte_at(src, start + 1) == 101 && byte_at(src, start + 2) == 116) {
-                return 6;
-            }
+        if (code == 1945842) {
+            return 7;
         }
-    } else if (b0 == 109) {
-        if (l == 5) {
-            if (byte_at(src, start + 1) == 97 && byte_at(src, start + 2) == 116 && byte_at(src, start + 3) == 99 && byte_at(src, start + 4) == 104) {
-                return 16;
-            }
+        if (code == 1931749) {
+            return 17;
         }
-    } else if (b0 == 112) {
-        if (l == 3) {
-            if (byte_at(src, start + 1) == 117 && byte_at(src, start + 2) == 98) {
-                return 21;
-            }
+        if (code == 1685490) {
+            return 20;
         }
-    } else if (b0 == 114) {
-        if (l == 6) {
-            if (byte_at(src, start + 1) == 101 && byte_at(src, start + 2) == 116 && byte_at(src, start + 3) == 117 && byte_at(src, start + 4) == 114 && byte_at(src, start + 5) == 110) {
-                return 11;
-            }
+        if (code == 1850082) {
+            return 21;
         }
-    } else if (b0 == 115) {
-        if (l == 6) {
-            if (byte_at(src, start + 1) == 116 && byte_at(src, start + 2) == 114 && byte_at(src, start + 3) == 117 && byte_at(src, start + 4) == 99 && byte_at(src, start + 5) == 116) {
-                return 14;
-            }
+    } else if (klen == 4) {
+        if (code == 213596645) {
+            return 9;
         }
-    } else if (b0 == 116) {
-        if (l == 4) {
-            if (byte_at(src, start + 1) == 114 && byte_at(src, start + 2) == 117 && byte_at(src, start + 3) == 101) {
-                return 12;
-            }
-        } else if (l == 5) {
-            if (byte_at(src, start + 1) == 114 && byte_at(src, start + 2) == 97 && byte_at(src, start + 3) == 105 && byte_at(src, start + 4) == 116) {
-                return 18;
-            }
+        if (code == 245152485) {
+            return 12;
         }
-    } else if (b0 == 117) {
-        if (l == 3) {
-            if (byte_at(src, start + 1) == 115 && byte_at(src, start + 2) == 101) {
-                return 17;
-            }
+        if (code == 213629677) {
+            return 15;
         }
-    } else if (b0 == 118) {
-        if (l == 3) {
-            if (byte_at(src, start + 1) == 97 && byte_at(src, start + 2) == 114) {
-                return 7;
-            }
+        if (code == 222001260) {
+            return 19;
         }
-    } else if (b0 == 119) {
-        if (l == 5) {
-            if (byte_at(src, start + 1) == 104 && byte_at(src, start + 2) == 105 && byte_at(src, start + 3) == 108 && byte_at(src, start + 4) == 101) {
-                return 10;
-            }
+    } else if (klen == 5) {
+        if (code == 32163657317) {
+            return 10;
+        }
+        if (code == 27585624549) {
+            return 13;
+        }
+        if (code == 29464801768) {
+            return 16;
+        }
+        if (code == 31379191028) {
+            return 18;
+        }
+    } else if (klen == 6) {
+        if (code == 3944367356270) {
+            return 11;
+        }
+        if (code == 3982749430260) {
+            return 14;
         }
     }
     return 0;
-}
-fn parse_int_range(src: String, start: i64, end: i64) -> Option<i64> {
-    var v = 0;
-    var i = start;
-    while (i<end) {
-        let d = byte_at(src, i) - 48;
-        if (v> 922337203685477580) {
-            return Option::None;
-        }
-        if (v == 922337203685477580 && d > 7) {
-            return Option::None;
-        }
-        v = v * 10 + d;
-        i = i + 1;
-    }
-    return Option::Some(v);
 }
 fn lex(src: String) -> LexResult {
     let n = len(src);
@@ -319,11 +265,15 @@ fn lex(src: String) -> LexResult {
             }
         } else if (cls == 2) {
             let start = i;
+            var kcode = b;
             i = i + 1;
             var cont = true;
             while (i<n && cont) {
                 let c = byte_at(src, i);
                 if (c<128 &&(ctab[c] == 2 || ctab[c] == 3)) {
+                    if (i - start<6) {
+                        kcode = kcode * 128 + c;
+                    }
                     i = i + 1;
                 } else {
                     cont = false;
@@ -332,7 +282,7 @@ fn lex(src: String) -> LexResult {
             var kwi = 0;
             let klen = i - start;
             if (klen >= 2 && klen <= 6) {
-                kwi = keyword_id(src, start, i, b);
+                kwi = keyword_code(klen, kcode);
             }
             if (kwi == 0) {
                 let text = slice(src, start, i);
@@ -348,18 +298,30 @@ fn lex(src: String) -> LexResult {
             }
         } else if (cls == 3) {
             let start = i;
+            var num = b - 48;
+            var overflow = false;
+            var dnext =- 1;
             i = i + 1;
             var dcont = true;
             while (i<n && dcont) {
                 let c = byte_at(src, i);
                 if (c >= 48 && c <= 57) {
+                    if (!overflow) {
+                        let d = c - 48;
+                        if (num> 922337203685477580 ||(num == 922337203685477580 && d> 7)) {
+                            overflow = true;
+                        } else {
+                            num = num * 10 + d;
+                        }
+                    }
                     i = i + 1;
                 } else {
+                    dnext = c;
                     dcont = false;
                 }
             }
             var is_float = false;
-            if (i + 1<n && byte_at(src, i) == 46) {
+            if (i + 1<n && dnext == 46) {
                 let c2 = byte_at(src, i + 1);
                 if (c2 >= 48 && c2 <= 57) {
                     is_float = true;
@@ -390,18 +352,15 @@ fn lex(src: String) -> LexResult {
                     }
                 }
             } else {
-                match (parse_int_range(src, start, i)) {
-                    Option::Some(v) => {
-                        push(out, Token {
-                            start: start, end: i, ival: v, sval: ""
-                        });
-                        push(tagv, 1);
-                    }
-                    Option::None => {
-                        let text = slice(src, start, i);
-                        push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(start, i)));
-                        ndiags = ndiags + 1;
-                    }
+                if (!overflow) {
+                    push(out, Token {
+                        start: start, end: i, ival: num, sval: ""
+                    });
+                    push(tagv, 1);
+                } else {
+                    let text = slice(src, start, i);
+                    push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(start, i)));
+                    ndiags = ndiags + 1;
                 }
             }
         } else if (cls == 5) {
