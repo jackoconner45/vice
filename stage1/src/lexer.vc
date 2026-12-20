@@ -55,7 +55,8 @@ enum Tok {
 }
 struct Token {
     tok: Tok,
-    span: Span,
+    start: i64,
+    end: i64,
 }
 struct LexResult {
     tokens: Vec<Token>,
@@ -438,11 +439,11 @@ fn lex(src: String) -> LexResult {
             if (kwi == 0) {
                 let text = slice(src, start, i);
                 push(out, Token {
-                    tok: Tok::Ident(text), span: span_new(start, i)
+                    tok: Tok::Ident(text), start: start, end: i
                 });
             } else {
                 push(out, Token {
-                    tok: keyword_from_id(kwi), span: span_new(start, i)
+                    tok: keyword_from_id(kwi), start: start, end: i
                 });
             }
         } else if (b >= 48 && b <= 57) {
@@ -474,29 +475,28 @@ fn lex(src: String) -> LexResult {
                     }
                 }
             }
-            let span = span_new(start, i);
             if (is_float) {
                 let text = slice(src, start, i);
                 match (to_f64(text)) {
                     Option::Some(v) => {
                         push(out, Token {
-                            tok: Tok::Float(v), span: span
+                            tok: Tok::Float(v), start: start, end: i
                         });
                     }
                     Option::None => {
-                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span));
+                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span_new(start, i)));
                     }
                 }
             } else {
                 match (parse_int_range(src, start, i)) {
                     Option::Some(v) => {
                         push(out, Token {
-                            tok: Tok::Int(v), span: span
+                            tok: Tok::Int(v), start: start, end: i
                         });
                     }
                     Option::None => {
                         let text = slice(src, start, i);
-                        push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span));
+                        push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(start, i)));
                     }
                 }
             }
@@ -601,7 +601,7 @@ fn lex(src: String) -> LexResult {
                         text_s = join(parts, "");
                     }
                     push(out, Token {
-                        tok: Tok::Str(text_s), span: span_new(start, i)
+                        tok: Tok::Str(text_s), start: start, end: i
                     });
                 }
             }
@@ -734,7 +734,7 @@ fn lex(src: String) -> LexResult {
             }
             if (matched) {
                 push(out, Token {
-                    tok: tok, span: span_new(start, i)
+                    tok: tok, start: start, end: i
                 });
             } else {
                 let clen = utf8_len(b);
@@ -745,7 +745,7 @@ fn lex(src: String) -> LexResult {
         }
     }
     push(out, Token {
-        tok: Tok::Eof, span: span_new(len(src), len(src))
+        tok: Tok::Eof, start: len(src), end: len(src)
     });
     return LexResult {
         tokens: out, diags: diags

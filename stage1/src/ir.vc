@@ -975,76 +975,88 @@ fn verify_ir(prog: IrProgram) -> VerifyRes {
     }
     return v_ok();
 } // --- Ownership verifier -----------------------------------------------------
-fn ow_define(state_in: Vec<i64>, slot: i64) -> Vec<i64> {
+fn ow_err(state: Vec<i64>, sentinel: i64) -> bool {
+    return len(state)> 0 && state[len(state) - 1] == sentinel;
+}
+fn ow_fail(state_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
     var state = state_in;
-    if (state[slot] != 0) {
-        state[len(state) - 1] = 1;
-    } else {
-        state[slot] = 1;
+    if (!ow_err(state, sentinel)) {
+        push(state, sentinel);
     }
     return state;
 }
-fn ow_require(state_in: Vec<i64>, slot: i64) -> Vec<i64> {
-    var state = state_in;
-    if (state[slot] == 0) {
-        state[len(state) - 1] = 1;
+fn ow_define(state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i64> {
+    if (ow_err(state_in, sentinel)) {
+        return state_in;
     }
-    return state;
+    if (set_has(state_in, slot)) {
+        return ow_fail(state_in, sentinel);
+    }
+    return set_add(state_in, slot);
 }
-fn ow_consume(f: IrFunc, state_in: Vec<i64>, slot: i64) -> Vec<i64> {
-    var state = state_in;
+fn ow_require(state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i64> {
+    if (ow_err(state_in, sentinel)) {
+        return state_in;
+    }
+    if (!set_has(state_in, slot)) {
+        return ow_fail(state_in, sentinel);
+    }
+    return state_in;
+}
+fn ow_consume(f: IrFunc, state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i64> {
+    if (ow_err(state_in, sentinel)) {
+        return state_in;
+    }
     if (is_owned(f.slots[slot])) {
-        if (state[slot] == 0) {
-            state[len(state) - 1] = 1;
-            return state;
+        if (!set_has(state_in, slot)) {
+            return ow_fail(state_in, sentinel);
         }
-        state[slot] = 0;
+        return set_remove(state_in, slot);
     }
-    return state;
+    return state_in;
 }
-fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>) -> Vec<i64> {
+fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
     var state = state_in_in;
     match (inst) {
         Inst::ConstStr(c) => {
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::VecNew(c) => {
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::MapNew(c) => {
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::VecWithCapacity(c) => {
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::Mov(m) => {
             if (is_owned(f.slots[m.dst])) {
                 if (m.dst == m.src) {
-                    return ow_require(state, m.src);
+                    return ow_require(state, m.src, sentinel);
                 }
-                state = ow_require(state, m.src);
-                if (state[len(state) - 1] != 0) {
+                state = ow_require(state, m.src, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
-                state[m.src] = 0;
-                return ow_define(state, m.dst);
+                state = set_remove(state, m.src);
+                return ow_define(state, m.dst, sentinel);
             }
             return state;
         }
         Inst::Dup(d) => {
-            state = ow_require(state, d.src);
-            if (state[len(state) - 1] != 0) {
+            state = ow_require(state, d.src, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            return ow_define(state, d.dst);
+            return ow_define(state, d.dst, sentinel);
         }
         Inst::Drop(s) => {
-            state = ow_require(state, s);
-            if (state[len(state) - 1] != 0) {
+            state = ow_require(state, s, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            state[s] = 0;
-            return state;
+            return set_remove(state, s);
         }
         Inst::Call(c) => {
             if (call_borrows(c.callee)) {
@@ -1052,8 +1064,8 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>) -> Vec<i64> {
                 while (i<len(c.args)) {
                     let a = c.args[i];
                     if (is_owned(f.slots[a])) {
-                        state = ow_require(state, a);
-                        if (state[len(state) - 1] != 0) {
+                        state = ow_require(state, a, sentinel);
+                        if (ow_err(state, sentinel)) {
                             return state;
                         }
                     }
@@ -1062,40 +1074,40 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>) -> Vec<i64> {
             } else {
                 var i = 0;
                 while (i<len(c.args)) {
-                    state = ow_consume(f, state, c.args[i]);
-                    if (state[len(state) - 1] != 0) {
+                    state = ow_consume(f, state, c.args[i], sentinel);
+                    if (ow_err(state, sentinel)) {
                         return state;
                     }
                     i = i + 1;
                 }
             }
             if (is_owned(c.ret_ty)) {
-                return ow_define(state, c.dst);
+                return ow_define(state, c.dst, sentinel);
             }
             return state;
         }
         Inst::MutCall(c) => {
-            state = ow_consume(f, state, c.recv_in);
-            if (state[len(state) - 1] != 0) {
+            state = ow_consume(f, state, c.recv_in, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
             var i = 0;
             while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i]);
-                if (state[len(state) - 1] != 0) {
+                state = ow_consume(f, state, c.args[i], sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
                 i = i + 1;
             }
             if (is_owned(c.recv_ty)) {
-                state = ow_define(state, c.recv_out);
-                if (state[len(state) - 1] != 0) {
+                state = ow_define(state, c.recv_out, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
             }
             if (is_owned(c.ret_ty)) {
-                state = ow_define(state, c.dst);
-                if (state[len(state) - 1] != 0) {
+                state = ow_define(state, c.dst, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
             }
@@ -1103,156 +1115,156 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>) -> Vec<i64> {
         }
         Inst::Print(p) => {
             if (is_owned(f.slots[p.arg])) {
-                return ow_require(state, p.arg);
+                return ow_require(state, p.arg, sentinel);
             }
             return state;
         }
         Inst::LoadTag(c) => {
             if (is_owned(f.slots[c.obj])) {
-                return ow_require(state, c.obj);
+                return ow_require(state, c.obj, sentinel);
             }
             return state;
         }
         Inst::LoadField(c) => {
             if (is_owned(f.slots[c.obj])) {
-                state = ow_require(state, c.obj);
-                if (state[len(state) - 1] != 0) {
+                state = ow_require(state, c.obj, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
             }
             if (is_owned(c.ty)) {
-                return ow_define(state, c.dst);
+                return ow_define(state, c.dst, sentinel);
             }
             return state;
         }
         Inst::LoadIndex(c) => {
             if (is_owned(f.slots[c.obj])) {
-                state = ow_require(state, c.obj);
-                if (state[len(state) - 1] != 0) {
+                state = ow_require(state, c.obj, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
             }
             if (is_owned(c.elem_ty)) {
-                return ow_define(state, c.dst);
+                return ow_define(state, c.dst, sentinel);
             }
             return state;
         }
         Inst::StoreField(c) => {
-            state = ow_consume(f, state, c.obj);
-            if (state[len(state) - 1] != 0) {
+            state = ow_consume(f, state, c.obj, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            state = ow_consume(f, state, c.value);
-            if (state[len(state) - 1] != 0) {
+            state = ow_consume(f, state, c.value, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::StoreIndex(c) => {
-            state = ow_consume(f, state, c.obj);
-            if (state[len(state) - 1] != 0) {
+            state = ow_consume(f, state, c.obj, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            state = ow_consume(f, state, c.value);
-            if (state[len(state) - 1] != 0) {
+            state = ow_consume(f, state, c.value, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::MakeClosure(c) => {
             var i = 0;
             while (i<len(c.captures)) {
                 if (is_owned(c.capture_tys[i])) {
-                    state = ow_consume(f, state, c.captures[i]);
-                    if (state[len(state) - 1] != 0) {
+                    state = ow_consume(f, state, c.captures[i], sentinel);
+                    if (ow_err(state, sentinel)) {
                         return state;
                     }
                 }
                 i = i + 1;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::CallClosure(c) => {
             if (is_owned(f.slots[c.closure])) {
-                state = ow_require(state, c.closure);
-                if (state[len(state) - 1] != 0) {
+                state = ow_require(state, c.closure, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
             }
             var i = 0;
             while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i]);
-                if (state[len(state) - 1] != 0) {
+                state = ow_consume(f, state, c.args[i], sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
                 i = i + 1;
             }
             if (is_owned(c.ret_ty)) {
-                return ow_define(state, c.dst);
+                return ow_define(state, c.dst, sentinel);
             }
             return state;
         }
         Inst::MakeStruct(c) => {
             var i = 0;
             while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i]);
-                if (state[len(state) - 1] != 0) {
+                state = ow_consume(f, state, c.args[i], sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
                 i = i + 1;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::MakeEnum(c) => {
             var i = 0;
             while (i<len(c.args)) {
-                state = ow_consume(f, state, c.args[i]);
-                if (state[len(state) - 1] != 0) {
+                state = ow_consume(f, state, c.args[i], sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
                 i = i + 1;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::MakeArray(c) => {
             var i = 0;
             while (i<len(c.elems)) {
-                state = ow_consume(f, state, c.elems[i]);
-                if (state[len(state) - 1] != 0) {
+                state = ow_consume(f, state, c.elems[i], sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
                 i = i + 1;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::ArrayRepeat(c) => {
-            state = ow_consume(f, state, c.elem);
-            if (state[len(state) - 1] != 0) {
+            state = ow_consume(f, state, c.elem, sentinel);
+            if (ow_err(state, sentinel)) {
                 return state;
             }
-            return ow_define(state, c.dst);
+            return ow_define(state, c.dst, sentinel);
         }
         Inst::Unary(u) => {
             if (is_owned(u.operand_ty)) {
-                return ow_require(state, u.src);
+                return ow_require(state, u.src, sentinel);
             }
             return state;
         }
         Inst::Binary(b) => {
             if (is_owned(b.operand_ty)) {
-                state = ow_require(state, b.lhs);
-                if (state[len(state) - 1] != 0) {
+                state = ow_require(state, b.lhs, sentinel);
+                if (ow_err(state, sentinel)) {
                     return state;
                 }
                 if (b.rhs != b.lhs) {
-                    state = ow_require(state, b.rhs);
-                    if (state[len(state) - 1] != 0) {
+                    state = ow_require(state, b.rhs, sentinel);
+                    if (ow_err(state, sentinel)) {
                         return state;
                     }
                 }
             }
             if (is_owned(f.slots[b.dst])) {
-                return ow_define(state, b.dst);
+                return ow_define(state, b.dst, sentinel);
             }
             return state;
         }
@@ -1279,14 +1291,21 @@ fn merge_state(target: i64, state: Vec<i64>, in_states: Vec<Vec<i64>>, in_has: V
     let prev = in_states[target];
     if (prev != state) {
         var slot = 0;
+        var lim = len(prev);
+        if (len(state)<lim) {
+            lim = len(state);
+        }
         var i = 0;
-        while (i<len(prev)) {
+        while (i<lim) {
             if (prev[i] != state[i]) {
-                slot = i;
-                i = len(prev);
+                slot = prev[i];
+                i = lim;
             } else {
                 i = i + 1;
             }
+        }
+        if (i == lim && len(prev) != len(state)) {
+            slot = len(prev);
         }
         return MergeRes {
             ok: false, msg: "ownership state mismatch at block " + to_string(target) + " slot " + to_string(slot), in_states: in_states, in_has: in_has, work: work
@@ -1298,18 +1317,13 @@ fn merge_state(target: i64, state: Vec<i64>, in_states: Vec<Vec<i64>>, in_has: V
 }
 fn verify_ownership(f: IrFunc) -> VerifyRes {
     let n = len(f.blocks);
+    let sentinel = len(f.slots);
     var initial: Vec<i64> = Vec::new();
-    var zi = 0;
-    while (zi<len(f.slots)) {
-        push(initial, 0);
-        zi = zi + 1;
-    }
-    push(initial, 0);
     var pi = 0;
     while (pi<len(f.params)) {
         let p = f.params[pi];
         if (is_owned(f.slots[p])) {
-            initial[p] = 1;
+            push(initial, p);
         }
         pi = pi + 1;
     }
@@ -1334,8 +1348,8 @@ fn verify_ownership(f: IrFunc) -> VerifyRes {
         let block = f.blocks[bi];
         var ii = 0;
         while (ii<len(block.instructions)) {
-            state = apply_ownership(f, block.instructions[ii], state);
-            if (state[len(state) - 1] != 0) {
+            state = apply_ownership(f, block.instructions[ii], state, sentinel);
+            if (ow_err(state, sentinel)) {
                 return v_err("block " + to_string(bi) + " instruction " + to_string(ii) + ": ownership violation");
             }
             ii = ii + 1;
@@ -1372,11 +1386,11 @@ fn verify_ownership(f: IrFunc) -> VerifyRes {
                         if (is_owned(rt.ty)) {
                             match (rt.value) {
                                 Option::Some(v) => {
-                                    state = ow_require(state, v);
-                                    if (state[len(state) - 1] != 0) {
+                                    state = ow_require(state, v, sentinel);
+                                    if (ow_err(state, sentinel)) {
                                         return v_err("block " + to_string(bi) + " return: ownership violation");
                                     }
-                                    state[v] = 0;
+                                    state = set_remove(state, v);
                                 }
                                 Option::None => {
                                     return v_err("block " + to_string(bi) + ": owned return without value");
@@ -1393,12 +1407,8 @@ fn verify_ownership(f: IrFunc) -> VerifyRes {
                                 }
                             }
                         }
-                        var si = 0;
-                        while (si<len(f.slots)) {
-                            if (state[si] != 0) {
-                                return v_err("block " + to_string(bi) + ": return leaks owned slot " + to_string(si));
-                            }
-                            si = si + 1;
+                        if (len(state)> 0) {
+                            return v_err("block " + to_string(bi) + ": return leaks owned slot " + to_string(state[0]));
                         }
                     }
                     Terminator::Unreachable => {

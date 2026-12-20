@@ -160,7 +160,8 @@ fn dummy_item() -> Item {
 fn dummy_token() -> Token {
     return Token {
         tok: Tok::Eof,
-        span: span_new(0, 0)
+        start: 0,
+        end: 0
     };
 }
 fn dummy_pattern() -> Pattern {
@@ -202,7 +203,8 @@ fn p_cur_desc(p: Parser) -> String {
     return tok_describe(p.toks[p.pos].tok);
 }
 fn p_err_now(p: Parser, msg: String) -> Diag {
-    return diag_new("E0010", msg, p.toks[p.pos].span);
+    let tk = p.toks[p.pos];
+    return diag_new("E0010", msg, span_new(tk.start, tk.end));
 }
 fn p_set_fail(p_in: Parser, d: Diag) -> Parser {
     var p = p_in;
@@ -337,9 +339,9 @@ fn p_expect(p_in: Parser, t: Tok, what: String) -> PToken {
         return p_bump(p_in);
     }
     let tok = p_peek(p_in);
-    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(tok.tok), tok.span);
+    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(tok.tok), span_new(tok.start, tok.end));
     if (t == Tok::Semi) {
-        let pos = tok.span.start;
+        let pos = tok.start;
         d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
     }
     return PToken {
@@ -362,7 +364,7 @@ fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
         };
     }
     let r = p_bump(p_in);
-    let sp = r.val.span;
+    let sp = span_new(r.val.start, r.val.end);
     let pp = r.p;
     match (r.val.tok) {
         Tok::Ident(name) => {
@@ -451,7 +453,7 @@ fn parse_use(p_in: Parser) -> PUse {
     }
     return PUse {
         p: p, val: UseDecl {
-            module: __k20000_val, names: names, span: __h0_val.span
+            module: __k20000_val, names: names, span: span_new(__h0_val.start, __h0_val.end)
         }
     };
 }
@@ -658,7 +660,7 @@ fn parse_fn_decl(p_in: Parser) -> PFunc {
     }
     return PFunc {
         p: p, val: Func {
-            name: __k20005_val, type_params: __k20006_val, params: __k20007_val, ret: ret, body: __k20009_val, span: __h3_val.span
+            name: __k20005_val, type_params: __k20006_val, params: __k20007_val, ret: ret, body: __k20009_val, span: span_new(__h3_val.start, __h3_val.end)
         },
     };
 }
@@ -736,7 +738,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
             };
         }
         push(methods, TraitMethod {
-            name: __k20012_val, params: __k20013_val, ret: ret, span: __k20011_val.span
+            name: __k20012_val, params: __k20013_val, ret: ret, span: span_new(__k20011_val.start, __k20011_val.end)
         });
     }
     let rb = p_expect(p, Tok::RBrace, "`}` after trait methods");
@@ -748,7 +750,7 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
     }
     return PTrait {
         p: p, val: TraitDef {
-            name: __k20010_val, methods: methods, span: __h4_val.span
+            name: __k20010_val, methods: methods, span: span_new(__h4_val.start, __h4_val.end)
         }
     };
 }
@@ -814,7 +816,7 @@ fn parse_impl_decl(p_in: Parser) -> PImpl {
     }
     return PImpl {
         p: p, val: ImplDef {
-            trait_name: join(__k20015_val, "::"), target_ty: __k20016_val, methods: methods, span: __h5_val.span
+            trait_name: join(__k20015_val, "::"), target_ty: __k20016_val, methods: methods, span: span_new(__h5_val.start, __h5_val.end)
         },
     };
 }
@@ -952,13 +954,13 @@ fn parse_type(p_in: Parser) -> PTy {
             }
         }
         if (!got_int) {
-            let d = diag_new("E0111", "array length must be a non-negative integer literal", __k20019_val.span);
+            let d = diag_new("E0111", "array length must be a non-negative integer literal", span_new(__k20019_val.start, __k20019_val.end));
             return PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
         }
         if (lenv<0) {
-            let d = diag_new("E0111", "array length must be non-negative", __k20019_val.span);
+            let d = diag_new("E0111", "array length must be non-negative", span_new(__k20019_val.start, __k20019_val.end));
             return PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
@@ -1176,7 +1178,7 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
     }
     return PStruct {
         p: p, val: StructDef {
-            name: __k20021_val, type_params: __k20022_val, fields: fields, span: __h11_val.span
+            name: __k20021_val, type_params: __k20022_val, fields: fields, span: span_new(__h11_val.start, __h11_val.end)
         },
     };
 }
@@ -1297,7 +1299,7 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
     }
     return PEnum {
         p: p, val: EnumDef {
-            name: __k20026_val, type_params: __k20027_val, variants: variants, span: __h12_val.span
+            name: __k20026_val, type_params: __k20027_val, variants: variants, span: span_new(__h12_val.start, __h12_val.end)
         },
     };
 }
@@ -1491,7 +1493,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         return PStmt {
             p: p, val: Stmt::If(IfStmt {
-                cond: __k20034_val, then: __k20035_val, els: __k20036_val, span: __h17_val.span
+                cond: __k20034_val, then: __k20035_val, els: __k20036_val, span: span_new(__h17_val.start, __h17_val.end)
             }),
         };
     }
@@ -1531,7 +1533,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         return PStmt {
             p: p, val: Stmt::While(WhileStmt {
-                cond: __k20037_val, body: __k20038_val, span: __h18_val.span
+                cond: __k20037_val, body: __k20038_val, span: span_new(__h18_val.start, __h18_val.end)
             }),
         };
     }
@@ -1631,7 +1633,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         return PStmt {
             p: p, val: Stmt::Match(MatchStmt {
-                scrutinee: __k20039_val, arms: arms, span: __h19_val.span
+                scrutinee: __k20039_val, arms: arms, span: span_new(__h19_val.start, __h19_val.end)
             }),
         };
     }
@@ -1660,7 +1662,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         return PStmt {
             p: p, val: Stmt::Return(ReturnStmt {
-                value: value, span: __h20_val.span
+                value: value, span: span_new(__h20_val.start, __h20_val.end)
             })
         };
     }
@@ -1693,7 +1695,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         return PStmt {
             p: p, val: Stmt::Assign(AssignStmt {
-                target: __h21_val, value: __k20047_val, span: __k20046_val.span
+                target: __h21_val, value: __k20047_val, span: span_new(__k20046_val.start, __k20046_val.end)
             }),
         };
     }
@@ -1711,7 +1713,7 @@ fn parse_stmt(p_in: Parser) -> PStmt {
 fn parse_pattern(p_in: Parser) -> PPat {
     var p = p_in;
     let t = p_peek(p);
-    let sp = t.span;
+    let sp = span_new(t.start, t.end);
     match (t.tok) {
         Tok::Int(v) => {
             let r = p_bump(p);
@@ -1935,7 +1937,7 @@ fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
                     p: p, val: dummy_expr()
                 };
             }
-            lhs = expr_new(ExprKind::Binary(bi.op, lhs, __k20049_val), __k20048_val.span);
+            lhs = expr_new(ExprKind::Binary(bi.op, lhs, __k20049_val), span_new(__k20048_val.start, __k20048_val.end));
         }
     }
     return PExpr {
@@ -1956,7 +1958,7 @@ fn parse_unary(p_in: Parser) -> PExpr {
                 p: p, val: dummy_expr()
             };
         }
-        let sp = span_new(__h25_val.span.start, __k20050_val.span.end);
+        let sp = span_new(__h25_val.start, __k20050_val.span.end);
         return PExpr {
             p: p, val: expr_new(ExprKind::Unary(UnOp::Neg, __k20050_val), sp)
         };
@@ -1973,7 +1975,7 @@ fn parse_unary(p_in: Parser) -> PExpr {
                 p: p, val: dummy_expr()
             };
         }
-        let sp = span_new(__h26_val.span.start, __k20051_val.span.end);
+        let sp = span_new(__h26_val.start, __k20051_val.span.end);
         return PExpr {
             p: p, val: expr_new(ExprKind::Unary(UnOp::Not, __k20051_val), sp)
         };
@@ -1997,7 +1999,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             let tr = p_bump(p);
             let __k20052_val = tr.val;
             p = tr.p;
-            let sp = span_new(e.span.start, __k20052_val.span.end);
+            let sp = span_new(e.span.start, __k20052_val.end);
             e = expr_new(ExprKind::Try(e), sp);
         } else if (p_at(p, Tok::Dot)) {
             let dot = p_bump(p);
@@ -2034,7 +2036,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
                     p: p, val: dummy_expr()
                 };
             }
-            let sp = span_new(e.span.start, __k20056_val.span.end);
+            let sp = span_new(e.span.start, __k20056_val.end);
             e = expr_new(ExprKind::Index(IndexExpr {
                 base: e, index: __k20055_val
             }), sp);
@@ -2049,7 +2051,7 @@ fn parse_postfix(p_in: Parser) -> PExpr {
 fn parse_primary(p_in: Parser) -> PExpr {
     var p = p_in;
     let t = p_peek(p);
-    let span = t.span;
+    let span = span_new(t.start, t.end);
     match (t.tok) {
         Tok::Int(v) => {
             let r = p_bump(p);
@@ -2186,7 +2188,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                         p: p, val: dummy_expr()
                     };
                 }
-                let end = span_new(pspan.start, __k20062_val.span.end);
+                let end = span_new(pspan.start, __k20062_val.end);
                 return PExpr {
                     p: p, val: expr_new(ExprKind::StructLit(StructLit {
                         name: path[0], fields: fields
@@ -2223,7 +2225,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                         p: p, val: dummy_expr()
                     };
                 }
-                let call_span = span_new(pspan.start, __k20064_val.span.end);
+                let call_span = span_new(pspan.start, __k20064_val.end);
                 return PExpr {
                     p: p, val: expr_new(ExprKind::Call(CallExpr {
                         path: path, args: args
@@ -2270,7 +2272,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 p = close.p;
                 var empty: Vec<Expr> = Vec::new();
                 return PExpr {
-                    p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.span.end)),
+                    p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.end)),
                 };
             }
             let first = parse_expr(p);
@@ -2298,13 +2300,13 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     }
                 }
                 if (!got_int) {
-                    let d = diag_new("E0010", "array repeat count must be an integer literal", __k20065_val.span);
+                    let d = diag_new("E0010", "array repeat count must be an integer literal", span_new(__k20065_val.start, __k20065_val.end));
                     return PExpr {
                         p: p_set_fail(p, d), val: dummy_expr()
                     };
                 }
                 if (count<0) {
-                    let d = diag_new("E0010", "array repeat count must be non-negative", __k20065_val.span);
+                    let d = diag_new("E0010", "array repeat count must be non-negative", span_new(__k20065_val.start, __k20065_val.end));
                     return PExpr {
                         p: p_set_fail(p, d), val: dummy_expr()
                     };
@@ -2318,7 +2320,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                     };
                 }
                 return PExpr {
-                    p: p, val: expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.span.end)),
+                    p: p, val: expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.end)),
                 };
             }
             var elems: Vec<Expr> = Vec::new();
@@ -2350,7 +2352,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 };
             }
             return PExpr {
-                p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.span.end)),
+                p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end)),
             };
         }
         _ => {
