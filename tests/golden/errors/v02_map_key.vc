@@ -1,0 +1,3 @@
+fn main() {
+    let m: Map<bool, i64> = Map::new();
+}

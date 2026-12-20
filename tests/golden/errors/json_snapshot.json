@@ -1,2 +1,2 @@
-{"severity":"error","code":"E0201","message":"undefined variable `missing`","line":2,"col":11,"end_line":2,"end_col":11,"notes":[]}
-{"severity":"error","code":"E0401","message":"operator `+` cannot apply to `i64` and `bool`","line":3,"col":13,"end_line":3,"end_col":13,"notes":[]}
+{"severity":"error","code":"E0201","message":"undefined variable `missing`","line":2,"col":11,"end_line":2,"end_col":18,"notes":[]}
+{"severity":"error","code":"E0401","message":"operator `+` cannot apply to `i64` and `bool`","line":3,"col":13,"end_line":3,"end_col":14,"notes":[]}

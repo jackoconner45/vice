@@ -86,14 +86,43 @@ report() { # name value ceiling (empty ceiling = info)
 echo "compile budget ($(uname -sr), $(nproc) cores, $(rustc --version | cut -d' ' -f2), $(cc --version 2>/dev/null | head -1))"
 report "clean release build" "$clean_release" 10000
 report "clean debug build" "$clean_debug" 5000
-report "incremental build (median 5)" "$incremental" 1500
-report "cargo test" "$test_ms" 5000
+report "incremental build (median 5)" "$incremental" 500
+report "cargo test" "$test_ms" 3000
 report "vice run hello.vc (median 5)" "$run_median" ""
 if [[ -n "$check_median" ]]; then
-  report "vice check hello.vc (median 5)" "$check_median" 50
+  report "vice check hello.vc (median 5)" "$check_median" 25
 else
   echo "vice check hello.vc               skipped (subcommand not implemented yet)"
 fi
+
+build_runs=()
+for _ in 1 2 3 4 5; do
+  build_runs+=("$(time_ms "$bin" build hello.vc -o "$tmp_release/hello-bin")")
+done
+build_median=$(median "${build_runs[@]}")
+report "vice build hello.vc (median 5)" "$build_median" 150
+
+if [[ -f corpus/main.vc ]]; then
+  ccheck_runs=()
+  for _ in 1 2 3 4 5; do
+    ccheck_runs+=("$(time_ms "$bin" check corpus/main.vc)")
+  done
+  ccheck_median=$(median "${ccheck_runs[@]}")
+  report "vice check corpus (median 5)" "$ccheck_median" 250
+  cbuild_runs=()
+  for _ in 1 2 3 4 5; do
+    cbuild_runs+=("$(time_ms "$bin" build corpus/main.vc -o "$tmp_release/corpus-bin")")
+  done
+  cbuild_median=$(median "${cbuild_runs[@]}")
+  report "vice build corpus (median 5)" "$cbuild_median" 1000
+fi
+
+t_runs=()
+for _ in 1 2 3 4 5; do
+  t_runs+=("$(time_ms "$bin" test tests/golden/test_suite.vc)")
+done
+t_median=$(median "${t_runs[@]}")
+report "vice test golden suite (median 5)" "$t_median" 2000
 
 if [[ "$check" -eq 1 && "$fail" -eq 1 ]]; then
   echo "compile budget: FAIL"

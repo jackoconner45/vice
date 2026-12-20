@@ -1,0 +1,2390 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use crate::ast::*;
+use crate::checker::{is_builtin_fn, is_mutating_builtin};
+use crate::Span;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Slot(pub u32);
+
+impl Slot {
+    pub fn idx(self) -> usize {
+        self.0 as usize
+    }
+}
+
+pub type BlockId = usize;
+
+#[derive(Clone, Debug, Default)]
+pub struct Layouts {
+    pub structs: HashMap<String, Vec<Ty>>,
+    pub enums: HashMap<String, Vec<(String, Vec<Ty>)>>,
+}
+
+impl Layouts {
+    pub fn struct_fields(&self, name: &str) -> Option<Vec<Ty>> {
+        self.structs.get(name).cloned()
+    }
+
+    pub fn enum_variants(&self, name: &str, type_args: &[Ty]) -> Option<Vec<(String, Vec<Ty>)>> {
+        if name == "Option" {
+            let t = type_args.first()?.clone();
+            return Some(vec![("Some".into(), vec![t]), ("None".into(), Vec::new())]);
+        }
+        if name == "Result" {
+            let t = type_args.first()?.clone();
+            let e = type_args.get(1)?.clone();
+            return Some(vec![("Ok".into(), vec![t]), ("Err".into(), vec![e])]);
+        }
+        self.enums.get(name).cloned()
+    }
+
+    /// Returns `(unit_variant_index, payload_variant_index, payload_fields)` for enums
+    /// optimized to a tagless two-variant representation (one unit variant + one payload variant).
+    pub fn enum_tagless_info(
+        &self,
+        name: &str,
+        type_args: &[Ty],
+    ) -> Option<(usize, usize, Vec<Ty>)> {
+        let variants = self.enum_variants(name, type_args)?;
+        if variants.len() != 2 {
+            return None;
+        }
+        let e0 = variants[0].1.is_empty();
+        let e1 = variants[1].1.is_empty();
+        if e0 && !e1 {
+            Some((0, 1, variants[1].1.clone()))
+        } else if !e0 && e1 {
+            Some((1, 0, variants[0].1.clone()))
+        } else {
+            None
+        }
+    }
+
+    pub fn enum_payload_offset(&self, name: &str, type_args: &[Ty], variant_idx: usize) -> usize {
+        if let Some((_, payload_idx, _)) = self.enum_tagless_info(name, type_args) {
+            if variant_idx == payload_idx {
+                16
+            } else {
+                24
+            }
+        } else {
+            24
+        }
+    }
+}
+
+pub fn call_borrows(callee: &str) -> bool {
+    is_builtin_fn(callee) && !is_mutating_builtin(callee)
+}
+
+pub fn is_owned(ty: &Ty) -> bool {
+    matches!(
+        ty,
+        Ty::String
+            | Ty::Struct(_, _)
+            | Ty::Enum(_, _)
+            | Ty::Array(_, _)
+            | Ty::Vec(_)
+            | Ty::Map(_, _)
+            | Ty::Fn(_, _)
+    )
+}
+
+#[derive(Clone, Debug)]
+pub struct IrProgram {
+    pub funcs: Vec<IrFunc>,
+    pub layouts: Layouts,
+}
+
+#[derive(Clone, Debug)]
+pub struct IrFunc {
+    pub name: String,
+    /// Parameter slots are the first `params.len()` slots (in declaration order).
+    pub params: Vec<Slot>,
+    pub ret: Ty,
+    pub slots: Vec<Ty>,
+    pub blocks: Vec<BasicBlock>,
+    pub entry: BlockId,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BasicBlock {
+    pub instructions: Vec<Inst>,
+    pub terminator: Option<Terminator>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Inst {
+    ConstInt { dst: Slot, val: i64 },
+    ConstFloat { dst: Slot, val: f64 },
+    ConstBool { dst: Slot, val: bool },
+    ConstUnit { dst: Slot },
+    ConstStr { dst: Slot, bytes: String },
+    Mov { dst: Slot, src: Slot },
+    /// Owned copy: increments RC and copies the handle into a new owner.
+    Dup { dst: Slot, src: Slot },
+    /// Releases one owned reference.
+    Drop { slot: Slot },
+    Unary { dst: Slot, op: UnOp, src: Slot, operand_ty: Ty },
+    Binary { dst: Slot, op: BinOp, lhs: Slot, rhs: Slot, operand_ty: Ty, span: Span },
+    Call { dst: Slot, callee: String, args: Vec<Slot>, ret_ty: Ty, span: Span },
+    MutCall {
+        dst: Slot,
+        recv_in: Slot,
+        recv_out: Slot,
+        op: String,
+        args: Vec<Slot>,
+        recv_ty: Ty,
+        ret_ty: Ty,
+        span: Span,
+    },
+    Print { arg: Slot, ty: Ty, stderr: bool },
+    MakeClosure {
+        dst: Slot,
+        lambda_name: String,
+        lambda_id: u32,
+        capture_tys: Vec<Ty>,
+        captures: Vec<Slot>,
+    },
+    CallClosure {
+        dst: Slot,
+        closure: Slot,
+        args: Vec<Slot>,
+        ret_ty: Ty,
+        span: Span,
+    },
+    MakeStruct { dst: Slot, name: String, args: Vec<Slot> },
+    MakeEnum { dst: Slot, enum_name: String, type_args: Vec<Ty>, variant_idx: usize, args: Vec<Slot> },
+    MakeArray { dst: Slot, elem_ty: Ty, elems: Vec<Slot> },
+    ArrayRepeat { dst: Slot, elem_ty: Ty, count: usize, elem: Slot },
+    VecNew { dst: Slot, elem_ty: Ty },
+    VecWithCapacity { dst: Slot, elem_ty: Ty, cap: Slot, span: Span },
+    MapNew { dst: Slot, key_ty: Ty, val_ty: Ty },
+    LoadField { dst: Slot, obj: Slot, offset: usize, ty: Ty },
+    LoadTag { dst: Slot, obj: Slot },
+    StoreField { dst: Slot, obj: Slot, offset: usize, field_ty: Ty, value: Slot },
+    LoadIndex { dst: Slot, obj: Slot, index: Slot, elem_ty: Ty, is_vec: bool, span: Span },
+    StoreIndex {
+        dst: Slot,
+        obj: Slot,
+        index: Slot,
+        elem_ty: Ty,
+        is_vec: bool,
+        value: Slot,
+        span: Span,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum Terminator {
+    Jmp(BlockId),
+    Br { cond: Slot, then_block: BlockId, else_block: BlockId },
+    Ret { value: Option<Slot>, ty: Ty },
+    Unreachable,
+}
+
+impl IrProgram {
+    pub fn verify(&self) -> Result<(), String> {
+        for f in &self.funcs {
+            if f.blocks.is_empty() {
+                return Err(format!("`{}`: no blocks", f.name));
+            }
+            if f.entry >= f.blocks.len() {
+                return Err(format!("`{}`: bad entry block", f.name));
+            }
+            let check_slot = |slot: Slot, what: &str| -> Result<(), String> {
+                if slot.idx() >= f.slots.len() {
+                    Err(format!("`{}`: {what} references out-of-range slot {}", f.name, slot.0))
+                } else {
+                    Ok(())
+                }
+            };
+            for (i, slot) in f.params.iter().enumerate() {
+                if *slot != Slot(i as u32) || i >= f.slots.len() {
+                    return Err(format!("`{}`: parameter slot layout mismatch at {i}", f.name));
+                }
+            }
+            for (bi, b) in f.blocks.iter().enumerate() {
+                let term = b
+                    .terminator
+                    .as_ref()
+                    .ok_or_else(|| format!("`{}`: block {bi} has no terminator", f.name))?;
+                match term {
+                    Terminator::Jmp(t) => {
+                        if *t >= f.blocks.len() {
+                            return Err(format!("`{}`: block {bi} jmp out of range", f.name));
+                        }
+                    }
+                    Terminator::Br { cond, then_block, else_block } => {
+                        check_slot(*cond, "branch condition")?;
+                        require_ty(f, *cond, &Ty::Bool)?;
+                        if *then_block >= f.blocks.len() || *else_block >= f.blocks.len() {
+                            return Err(format!("`{}`: block {bi} branch target out of range", f.name));
+                        }
+                    }
+                    Terminator::Ret { value, ty } => {
+                        if *ty != f.ret {
+                            return Err(format!("`{}`: block {bi} return type mismatch", f.name));
+                        }
+                        if let Some(v) = value {
+                            check_slot(*v, "return value")?;
+                            if f.slots[v.idx()] != *ty {
+                                return Err(format!("`{}`: block {bi} return slot type mismatch", f.name));
+                            }
+                        } else if *ty != Ty::Unit {
+                            return Err(format!("`{}`: block {bi} missing return value", f.name));
+                        }
+                    }
+                    Terminator::Unreachable => {}
+                }
+                for inst in &b.instructions {
+                    if let Some(d) = inst.dst() {
+                        check_slot(d, "instruction destination")?;
+                    }
+                    match inst {
+                        Inst::ConstInt { dst, .. } => require_ty(f, *dst, &Ty::I64)?,
+                        Inst::ConstFloat { dst, .. } => require_ty(f, *dst, &Ty::F64)?,
+                        Inst::ConstBool { dst, .. } => require_ty(f, *dst, &Ty::Bool)?,
+                        Inst::ConstUnit { dst, .. } => require_ty(f, *dst, &Ty::Unit)?,
+                        Inst::ConstStr { dst, .. } => require_ty(f, *dst, &Ty::String)?,
+                        Inst::Mov { dst, src } => {
+                            check_slot(*src, "mov source")?;
+                            if f.slots[dst.idx()] != f.slots[src.idx()] {
+                                return Err(format!("`{}`: mov type mismatch", f.name));
+                            }
+                        }
+                        Inst::Dup { dst, src } => {
+                            check_slot(*src, "dup source")?;
+                            if !is_owned(&f.slots[dst.idx()]) || !is_owned(&f.slots[src.idx()]) {
+                                return Err(format!("`{}`: dup on non-owned type", f.name));
+                            }
+                            if f.slots[dst.idx()] != f.slots[src.idx()] {
+                                return Err(format!("`{}`: dup type mismatch", f.name));
+                            }
+                        }
+                        Inst::Drop { slot } => {
+                            check_slot(*slot, "drop")?;
+                            if !is_owned(&f.slots[slot.idx()]) {
+                                return Err(format!("`{}`: drop on non-owned type", f.name));
+                            }
+                        }
+                        Inst::Unary { dst, src, operand_ty, .. } => {
+                            check_slot(*src, "unary source")?;
+                            require_ty(f, *src, operand_ty)?;
+                            require_ty(f, *dst, operand_ty)?;
+                        }
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. } => {
+                            check_slot(*lhs, "binary lhs")?;
+                            check_slot(*rhs, "binary rhs")?;
+                            require_ty(f, *lhs, operand_ty)?;
+                            require_ty(f, *rhs, operand_ty)?;
+                            let expected = match op {
+                                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                                | BinOp::And | BinOp::Or => Ty::Bool,
+                                BinOp::Rem => Ty::I64,
+                                BinOp::Add if *operand_ty == Ty::String => Ty::String,
+                                _ => operand_ty.clone(),
+                            };
+                            require_ty(f, *dst, &expected)?;
+                        }
+                        Inst::Call { dst, args, ret_ty, .. } => {
+                            for a in args {
+                                check_slot(*a, "call argument")?;
+                            }
+                            require_ty(f, *dst, ret_ty)?;
+                        }
+                        Inst::MutCall { dst, recv_in, recv_out, args, recv_ty, ret_ty, .. } => {
+                            check_slot(*recv_in, "mutcall recv")?;
+                            check_slot(*recv_out, "mutcall recv out")?;
+                            require_ty(f, *recv_in, recv_ty)?;
+                            require_ty(f, *recv_out, recv_ty)?;
+                            for a in args {
+                                check_slot(*a, "mutcall argument")?;
+                            }
+                            require_ty(f, *dst, ret_ty)?;
+                        }
+                        Inst::Print { arg, ty, .. } => {
+                            check_slot(*arg, "print arg")?;
+                            require_ty(f, *arg, ty)?;
+                        }
+                        Inst::MakeClosure { dst, capture_tys, captures, .. } => {
+                            if !matches!(f.slots[dst.idx()], Ty::Fn(_, _)) {
+                                return Err(format!("`{}`: closure destination is not a function type", f.name));
+                            }
+                            if capture_tys.len() != captures.len() {
+                                return Err(format!("`{}`: closure capture count mismatch", f.name));
+                            }
+                            for (t, c) in capture_tys.iter().zip(captures.iter()) {
+                                check_slot(*c, "closure capture")?;
+                                require_ty(f, *c, t)?;
+                            }
+                        }
+                        Inst::CallClosure { dst, closure, args, ret_ty, .. } => {
+                            check_slot(*closure, "closure call target")?;
+                            let Ty::Fn(params, ret) = &f.slots[closure.idx()] else {
+                                return Err(format!("`{}`: call target is not a function", f.name));
+                            };
+                            if params.len() != args.len() {
+                                return Err(format!("`{}`: closure argument count mismatch", f.name));
+                            }
+                            for (p, a) in params.iter().zip(args.iter()) {
+                                check_slot(*a, "closure argument")?;
+                                require_ty(f, *a, p)?;
+                            }
+                            if **ret != *ret_ty {
+                                return Err(format!("`{}`: closure return type mismatch", f.name));
+                            }
+                            require_ty(f, *dst, ret_ty)?;
+                        }
+                        Inst::MakeStruct { dst, name, args } => {
+                            require_ty(f, *dst, &Ty::Struct(name.clone(), Vec::new()))?;
+                            for a in args {
+                                check_slot(*a, "struct field")?;
+                            }
+                        }
+                        Inst::MakeEnum { dst, enum_name, type_args, args, .. } => {
+                            require_ty(f, *dst, &Ty::Enum(enum_name.clone(), type_args.clone()))?;
+                            for a in args {
+                                check_slot(*a, "enum field")?;
+                            }
+                        }
+                        Inst::MakeArray { dst, elem_ty, elems } => {
+                            require_ty(f, *dst, &Ty::Array(Box::new(elem_ty.clone()), elems.len()))?;
+                            for e in elems {
+                                check_slot(*e, "array element")?;
+                                require_ty(f, *e, elem_ty)?;
+                            }
+                        }
+                        Inst::ArrayRepeat { dst, elem_ty, count, elem } => {
+                            require_ty(f, *dst, &Ty::Array(Box::new(elem_ty.clone()), *count))?;
+                            check_slot(*elem, "array repeat element")?;
+                            require_ty(f, *elem, elem_ty)?;
+                        }
+                        Inst::VecNew { dst, elem_ty } => {
+                            require_ty(f, *dst, &Ty::Vec(Box::new(elem_ty.clone())))?;
+                        }
+                        Inst::VecWithCapacity { dst, elem_ty, cap, .. } => {
+                            require_ty(f, *dst, &Ty::Vec(Box::new(elem_ty.clone())))?;
+                            check_slot(*cap, "capacity")?;
+                            require_ty(f, *cap, &Ty::I64)?;
+                        }
+                        Inst::MapNew { dst, key_ty, val_ty } => {
+                            require_ty(f, *dst, &Ty::Map(Box::new(key_ty.clone()), Box::new(val_ty.clone())))?;
+                        }
+                        Inst::LoadField { dst, obj, ty, .. } => {
+                            check_slot(*obj, "field object")?;
+                            require_ty(f, *dst, ty)?;
+                        }
+                        Inst::LoadTag { dst, obj } => {
+                            check_slot(*obj, "tag object")?;
+                            require_ty(f, *dst, &Ty::I64)?;
+                        }
+                        Inst::StoreField { dst, obj, field_ty, value, .. } => {
+                            check_slot(*obj, "store object")?;
+                            check_slot(*value, "store value")?;
+                            require_ty(f, *value, field_ty)?;
+                            if f.slots[dst.idx()] != f.slots[obj.idx()] {
+                                return Err(format!("`{}`: store result type mismatch", f.name));
+                            }
+                        }
+                        Inst::LoadIndex { dst, obj, index, elem_ty, .. } => {
+                            check_slot(*obj, "index object")?;
+                            check_slot(*index, "index")?;
+                            require_ty(f, *index, &Ty::I64)?;
+                            require_ty(f, *dst, elem_ty)?;
+                        }
+                        Inst::StoreIndex { dst, obj, index, elem_ty, value, .. } => {
+                            check_slot(*obj, "store index object")?;
+                            check_slot(*index, "store index")?;
+                            require_ty(f, *index, &Ty::I64)?;
+                            check_slot(*value, "store index value")?;
+                            require_ty(f, *value, elem_ty)?;
+                            if f.slots[dst.idx()] != f.slots[obj.idx()] {
+                                return Err(format!("`{}`: store index result type mismatch", f.name));
+                            }
+                        }
+                    }
+                }
+            }
+            verify_ownership(f).map_err(|e| format!("`{}`: {e}", f.name))?;
+        }
+        Ok(())
+    }
+}
+
+fn require_ty(f: &IrFunc, slot: Slot, ty: &Ty) -> Result<(), String> {
+    if slot.idx() >= f.slots.len() || f.slots[slot.idx()] != *ty {
+        Err(format!(
+            "`{}`: slot {} has wrong type (expected {})",
+            f.name,
+            slot.0,
+            ty.name()
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn verify_ownership(f: &IrFunc) -> Result<(), String> {
+    let mut initial = vec![false; f.slots.len()];
+    for &p in &f.params {
+        if is_owned(&f.slots[p.idx()]) {
+            initial[p.idx()] = true;
+        }
+    }
+    let mut in_states: Vec<Option<Vec<bool>>> = vec![None; f.blocks.len()];
+    in_states[f.entry] = Some(initial);
+    let mut work = VecDeque::new();
+    work.push_back(f.entry);
+
+    while let Some(bi) = work.pop_front() {
+        let mut state = in_states[bi].clone().unwrap();
+        let block = &f.blocks[bi];
+        for (ii, inst) in block.instructions.iter().enumerate() {
+            apply_ownership(f, inst, &mut state)
+                .map_err(|e| format!("block {bi} instruction {ii}: {e}"))?;
+        }
+        match block.terminator.as_ref().unwrap() {
+            Terminator::Jmp(target) => {
+                merge_state(*target, &state, &mut in_states, &mut work)?;
+            }
+            Terminator::Br { then_block, else_block, .. } => {
+                merge_state(*then_block, &state, &mut in_states, &mut work)?;
+                merge_state(*else_block, &state, &mut in_states, &mut work)?;
+            }
+            Terminator::Ret { value, ty } => {
+                if is_owned(ty) {
+                    let v = value.ok_or_else(|| format!("block {bi}: owned return without value"))?;
+                    require_owned(&state, v).map_err(|e| format!("block {bi} return: {e}"))?;
+                    state[v.idx()] = false;
+                } else if let Some(v) = value {
+                    if is_owned(&f.slots[v.idx()]) {
+                        return Err(format!("block {bi}: owned value returned as scalar"));
+                    }
+                }
+                if let Some(slot) = state.iter().position(|&owned| owned) {
+                    return Err(format!("block {bi}: return leaks owned slot {slot}"));
+                }
+            }
+            Terminator::Unreachable => {}
+        }
+    }
+    Ok(())
+}
+
+fn merge_state(
+    target: BlockId,
+    state: &[bool],
+    in_states: &mut [Option<Vec<bool>>],
+    work: &mut VecDeque<BlockId>,
+) -> Result<(), String> {
+    match &in_states[target] {
+        None => {
+            in_states[target] = Some(state.to_vec());
+            work.push_back(target);
+        }
+        Some(prev) => {
+            if prev != state {
+                let slot = prev
+                    .iter()
+                    .zip(state)
+                    .position(|(a, b)| a != b)
+                    .unwrap_or(0);
+                return Err(format!("ownership state mismatch at block {target} slot {slot}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn define_owned(state: &mut [bool], slot: Slot) -> Result<(), String> {
+    if state[slot.idx()] {
+        return Err(format!("slot {} overwritten while already owned", slot.0));
+    }
+    state[slot.idx()] = true;
+    Ok(())
+}
+
+fn require_owned(state: &[bool], slot: Slot) -> Result<(), String> {
+    if state[slot.idx()] {
+        Ok(())
+    } else {
+        Err(format!("slot {} used without ownership", slot.0))
+    }
+}
+
+fn consume(state: &mut [bool], f: &IrFunc, slot: Slot) -> Result<(), String> {
+    if is_owned(&f.slots[slot.idx()]) {
+        require_owned(state, slot)?;
+        state[slot.idx()] = false;
+    }
+    Ok(())
+}
+
+fn apply_ownership(f: &IrFunc, inst: &Inst, state: &mut [bool]) -> Result<(), String> {
+    match inst {
+        Inst::ConstStr { dst, .. }
+        | Inst::VecNew { dst, .. }
+        | Inst::MapNew { dst, .. } => define_owned(state, *dst),
+        Inst::VecWithCapacity { dst, .. } => define_owned(state, *dst),
+        Inst::Mov { dst, src } => {
+            if is_owned(&f.slots[dst.idx()]) {
+                if dst == src {
+                    require_owned(state, *src)?;
+                } else {
+                    require_owned(state, *src)?;
+                    state[src.idx()] = false;
+                    define_owned(state, *dst)?;
+                }
+            }
+            Ok(())
+        }
+        Inst::Dup { dst, src } => {
+            require_owned(state, *src)?;
+            define_owned(state, *dst)
+        }
+        Inst::Drop { slot } => {
+            require_owned(state, *slot)?;
+            state[slot.idx()] = false;
+            Ok(())
+        }
+        Inst::Call { dst, callee, args, ret_ty, .. } => {
+            if call_borrows(callee) {
+                for &a in args {
+                    if is_owned(&f.slots[a.idx()]) {
+                        require_owned(state, a)?;
+                    }
+                }
+            } else {
+                for &a in args {
+                    consume(state, f, a)?;
+                }
+            }
+            if is_owned(ret_ty) {
+                define_owned(state, *dst)?;
+            }
+            Ok(())
+        }
+        Inst::MutCall { dst, recv_in, recv_out, args, recv_ty, ret_ty, .. } => {
+            consume(state, f, *recv_in)?;
+            for &a in args {
+                consume(state, f, a)?;
+            }
+            if is_owned(recv_ty) {
+                define_owned(state, *recv_out)?;
+            }
+            if is_owned(ret_ty) {
+                define_owned(state, *dst)?;
+            }
+            Ok(())
+        }
+        Inst::Print { arg, .. } | Inst::LoadTag { obj: arg, .. } => {
+            if is_owned(&f.slots[arg.idx()]) {
+                require_owned(state, *arg)?;
+            }
+            Ok(())
+        }
+        Inst::LoadField { dst, obj, ty, .. } => {
+            if is_owned(&f.slots[obj.idx()]) {
+                require_owned(state, *obj)?;
+            }
+            if is_owned(ty) {
+                define_owned(state, *dst)?;
+            }
+            Ok(())
+        }
+        Inst::LoadIndex { dst, obj, elem_ty, .. } => {
+            if is_owned(&f.slots[obj.idx()]) {
+                require_owned(state, *obj)?;
+            }
+            if is_owned(elem_ty) {
+                define_owned(state, *dst)?;
+            }
+            Ok(())
+        }
+        Inst::StoreField { dst, obj, value, .. } => {
+            consume(state, f, *obj)?;
+            consume(state, f, *value)?;
+            define_owned(state, *dst)
+        }
+        Inst::StoreIndex { dst, obj, value, .. } => {
+            consume(state, f, *obj)?;
+            consume(state, f, *value)?;
+            define_owned(state, *dst)
+        }
+        Inst::MakeClosure { dst, capture_tys, captures, .. } => {
+            for (t, c) in capture_tys.iter().zip(captures.iter()) {
+                if is_owned(t) {
+                    consume(state, f, *c)?;
+                }
+            }
+            define_owned(state, *dst)
+        }
+        Inst::CallClosure { dst, closure, args, ret_ty, .. } => {
+            if is_owned(&f.slots[closure.idx()]) {
+                require_owned(state, *closure)?;
+            }
+            for &a in args {
+                consume(state, f, a)?;
+            }
+            if is_owned(ret_ty) {
+                define_owned(state, *dst)?;
+            }
+            Ok(())
+        }
+        Inst::MakeStruct { dst, args, .. } | Inst::MakeEnum { dst, args, .. } => {
+            for &a in args {
+                consume(state, f, a)?;
+            }
+            define_owned(state, *dst)
+        }
+        Inst::MakeArray { dst, elems, .. } => {
+            for &e in elems {
+                consume(state, f, e)?;
+            }
+            define_owned(state, *dst)
+        }
+        Inst::ArrayRepeat { dst, elem, .. } => {
+            consume(state, f, *elem)?;
+            define_owned(state, *dst)
+        }
+        Inst::Unary { src, operand_ty, .. } => {
+            if is_owned(operand_ty) {
+                require_owned(state, *src)?;
+            }
+            Ok(())
+        }
+        Inst::Binary { dst, lhs, rhs, operand_ty, .. } => {
+            if is_owned(operand_ty) {
+                require_owned(state, *lhs)?;
+                if rhs != lhs {
+                    require_owned(state, *rhs)?;
+                }
+            }
+            if is_owned(&f.slots[dst.idx()]) {
+                define_owned(state, *dst)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+impl Inst {
+    pub fn dst(&self) -> Option<Slot> {
+        match self {
+            Inst::ConstInt { dst, .. }
+            | Inst::ConstFloat { dst, .. }
+            | Inst::ConstBool { dst, .. }
+            | Inst::ConstUnit { dst, .. }
+            | Inst::ConstStr { dst, .. }
+            | Inst::Mov { dst, .. }
+            | Inst::Dup { dst, .. }
+            | Inst::Unary { dst, .. }
+            | Inst::Binary { dst, .. }
+            | Inst::Call { dst, .. }
+            | Inst::MutCall { dst, .. }
+            | Inst::MakeClosure { dst, .. }
+            | Inst::CallClosure { dst, .. }
+            | Inst::MakeStruct { dst, .. }
+            | Inst::MakeEnum { dst, .. }
+            | Inst::MakeArray { dst, .. }
+            | Inst::ArrayRepeat { dst, .. }
+            | Inst::VecNew { dst, .. }
+            | Inst::VecWithCapacity { dst, .. }
+            | Inst::MapNew { dst, .. }
+            | Inst::LoadField { dst, .. }
+            | Inst::LoadTag { dst, .. }
+            | Inst::StoreField { dst, .. }
+            | Inst::LoadIndex { dst, .. }
+            | Inst::StoreIndex { dst, .. } => Some(*dst),
+            Inst::Drop { .. } | Inst::Print { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Binding {
+    slot: Slot,
+}
+
+pub fn layouts_from_program(prog: &Program) -> Layouts {
+    let mut layouts = Layouts::default();
+    layouts.structs.insert(
+        "RunResult".into(),
+        vec![Ty::I64, Ty::String, Ty::String],
+    );
+    for item in &prog.items {
+        match item {
+            Item::Struct(s) if s.type_params.is_empty() => {
+                layouts
+                    .structs
+                    .insert(s.name.clone(), s.fields.iter().map(|(_, t, _)| t.clone()).collect());
+            }
+            Item::Enum(e) if e.type_params.is_empty() => {
+                layouts.enums.insert(
+                    e.name.clone(),
+                    e.variants
+                        .iter()
+                        .map(|v| (v.name.clone(), v.fields.clone()))
+                        .collect(),
+                );
+            }
+            _ => {}
+        }
+    }
+    layouts
+}
+
+pub fn lower(prog: &Program) -> IrProgram {
+    let layouts = layouts_from_program(prog);
+    let mut field_names = HashMap::new();
+    field_names.insert(
+        "RunResult".to_string(),
+        vec!["code".to_string(), "stdout".to_string(), "stderr".to_string()],
+    );
+    for item in &prog.items {
+        if let Item::Struct(sd) = item {
+            if !sd.type_params.is_empty() {
+                continue;
+            }
+            field_names.insert(
+                sd.name.clone(),
+                sd.fields.iter().map(|(n, _, _)| n.clone()).collect(),
+            );
+        }
+    }
+    let ctx = Ctx { layouts: &layouts, field_names };
+    let mut funcs = Vec::new();
+    let mut lambda_counter = 0u32;
+    let mut lambdas = Vec::new();
+    for item in &prog.items {
+        if let Item::Func(f) = item {
+            if !f.type_params.is_empty() {
+                continue;
+            }
+            let mut irf = lower_func(f, &ctx, &mut lambda_counter, &mut lambdas);
+            ownership_pass(&mut irf);
+            funcs.push(irf);
+        }
+    }
+    funcs.extend(lambdas);
+    let ir = IrProgram { funcs, layouts };
+    if let Err(e) = ir.verify() {
+        panic!("IR verifier failed: {e}");
+    }
+    ir
+}
+
+pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
+    let layouts = layouts_from_program(prog);
+    let mut field_names = HashMap::new();
+    field_names.insert(
+        "RunResult".to_string(),
+        vec!["code".to_string(), "stdout".to_string(), "stderr".to_string()],
+    );
+    for item in &prog.items {
+        if let Item::Struct(sd) = item {
+            if !sd.type_params.is_empty() {
+                continue;
+            }
+            field_names.insert(
+                sd.name.clone(),
+                sd.fields.iter().map(|(n, _, _)| n.clone()).collect(),
+            );
+        }
+    }
+    let ctx = Ctx { layouts: &layouts, field_names };
+    let mut funcs = Vec::new();
+    let mut lambda_counter = 0u32;
+    let mut lambdas = Vec::new();
+    for item in &prog.items {
+        if let Item::Func(f) = item {
+            if f.name == "main" || !f.type_params.is_empty() {
+                continue;
+            }
+            let mut irf = lower_func(f, &ctx, &mut lambda_counter, &mut lambdas);
+            ownership_pass(&mut irf);
+            funcs.push(irf);
+        }
+    }
+    let mut stmts = Vec::new();
+    for (callee, display) in tests {
+        let mut call = Expr::new(
+            ExprKind::Call { path: vec![callee.clone()], args: Vec::new() },
+            Span::new(0, 0),
+        );
+        call.ty = Ty::Unit;
+        stmts.push(Stmt::Expr(call));
+        let mut msg = Expr::new(ExprKind::Str(format!("ok {display}")), Span::new(0, 0));
+        msg.ty = Ty::String;
+        let mut pr = Expr::new(
+            ExprKind::Call { path: vec!["print".into()], args: vec![msg] },
+            Span::new(0, 0),
+        );
+        pr.ty = Ty::Unit;
+        stmts.push(Stmt::Expr(pr));
+    }
+    let mut summary = Expr::new(
+        ExprKind::Str(format!("{} tests passed", tests.len())),
+        Span::new(0, 0),
+    );
+    summary.ty = Ty::String;
+    let mut pr = Expr::new(
+        ExprKind::Call { path: vec!["print".into()], args: vec![summary] },
+        Span::new(0, 0),
+    );
+    pr.ty = Ty::Unit;
+    stmts.push(Stmt::Expr(pr));
+    let harness = Func {
+        name: "main".into(),
+        type_params: Vec::new(),
+        params: Vec::new(),
+        ret: Ty::Unit,
+        body: Block { stmts },
+        span: Span::new(0, 0),
+    };
+    let mut irf = lower_func(&harness, &ctx, &mut lambda_counter, &mut lambdas);
+    ownership_pass(&mut irf);
+    funcs.push(irf);
+    funcs.extend(lambdas);
+    let ir = IrProgram { funcs, layouts };
+    if let Err(e) = ir.verify() {
+        panic!("IR verifier failed: {e}");
+    }
+    ir
+}
+
+fn ownership_pass(f: &mut IrFunc) {
+    let (live_in, live_out, after) = compute_liveness(f);
+    let orig_blocks = f.blocks.len();
+
+    let mut entry_drops = Vec::new();
+    for &p in &f.params {
+        if is_owned(&f.slots[p.idx()]) && !live_in[f.entry].contains(&p) {
+            entry_drops.push(p);
+        }
+    }
+    entry_drops.sort();
+
+    for bi in 0..orig_blocks {
+        let old = f.blocks[bi].instructions.clone();
+        let mut new_insts = Vec::new();
+        if bi == f.entry {
+            for slot in entry_drops.iter().copied() {
+                new_insts.push(Inst::Drop { slot });
+            }
+        }
+        for (ii, inst) in old.into_iter().enumerate() {
+            transform_inst(f, inst, &after[bi][ii], &mut new_insts);
+        }
+        f.blocks[bi].instructions = new_insts;
+    }
+
+    for bi in 0..orig_blocks {
+        let term = f.blocks[bi].terminator.clone().unwrap();
+        match term {
+            Terminator::Jmp(target) => {
+                let drops = edge_drops(&live_out[bi], &live_in[target]);
+                for slot in drops {
+                    f.blocks[bi].instructions.push(Inst::Drop { slot });
+                }
+            }
+            Terminator::Br { cond, then_block, else_block } => {
+                let then_drops = edge_drops(&live_out[bi], &live_in[then_block]);
+                let else_drops = edge_drops(&live_out[bi], &live_in[else_block]);
+                let new_then = if then_drops.is_empty() {
+                    then_block
+                } else {
+                    add_edge_block(f, then_drops, then_block)
+                };
+                let new_else = if else_drops.is_empty() {
+                    else_block
+                } else {
+                    add_edge_block(f, else_drops, else_block)
+                };
+                f.blocks[bi].terminator = Some(Terminator::Br {
+                    cond,
+                    then_block: new_then,
+                    else_block: new_else,
+                });
+            }
+            Terminator::Ret { .. } | Terminator::Unreachable => {}
+        }
+    }
+}
+
+fn add_edge_block(f: &mut IrFunc, drops: Vec<Slot>, target: BlockId) -> BlockId {
+    let id = f.blocks.len();
+    let instructions = drops.into_iter().map(|slot| Inst::Drop { slot }).collect();
+    f.blocks.push(BasicBlock {
+        instructions,
+        terminator: Some(Terminator::Jmp(target)),
+    });
+    id
+}
+
+fn edge_drops(live_out: &HashSet<Slot>, live_in: &HashSet<Slot>) -> Vec<Slot> {
+    let mut drops: Vec<Slot> = live_out.difference(live_in).copied().collect();
+    drops.sort();
+    drops
+}
+
+fn alloc_temp(f: &mut IrFunc, ty: Ty) -> Slot {
+    let slot = Slot(f.slots.len() as u32);
+    f.slots.push(ty);
+    slot
+}
+
+fn dup_if_live(f: &mut IrFunc, slot: Slot, live_after: &HashSet<Slot>, dups: &mut Vec<Inst>) -> Slot {
+    if is_owned(&f.slots[slot.idx()]) && live_after.contains(&slot) {
+        let ty = f.slots[slot.idx()].clone();
+        let tmp = alloc_temp(f, ty);
+        dups.push(Inst::Dup { dst: tmp, src: slot });
+        tmp
+    } else {
+        slot
+    }
+}
+
+fn consume_args(
+    f: &mut IrFunc,
+    args: &mut [Slot],
+    live_after: &HashSet<Slot>,
+    dups: &mut Vec<Inst>,
+) {
+    for k in 0..args.len() {
+        let slot = args[k];
+        if !is_owned(&f.slots[slot.idx()]) {
+            continue;
+        }
+        let repeated_later = args[k + 1..].iter().any(|&s| s == slot);
+        if live_after.contains(&slot) || repeated_later {
+            let ty = f.slots[slot.idx()].clone();
+            let tmp = alloc_temp(f, ty);
+            dups.push(Inst::Dup { dst: tmp, src: slot });
+            args[k] = tmp;
+        }
+    }
+}
+
+fn drop_if_dead(
+    f: &IrFunc,
+    slot: Slot,
+    live_after: &HashSet<Slot>,
+    drops: &mut Vec<Inst>,
+) {
+    if is_owned(&f.slots[slot.idx()]) && !live_after.contains(&slot) {
+        drops.push(Inst::Drop { slot });
+    }
+}
+
+fn borrow_drop(f: &IrFunc, slot: Slot, live_after: &HashSet<Slot>, drops: &mut Vec<Inst>) {
+    if is_owned(&f.slots[slot.idx()]) && !live_after.contains(&slot) && !drops.iter().any(|d| matches!(d, Inst::Drop { slot: s } if *s == slot)) {
+        drops.push(Inst::Drop { slot });
+    }
+}
+
+fn transform_inst(
+    f: &mut IrFunc,
+    mut inst: Inst,
+    live_after: &HashSet<Slot>,
+    out: &mut Vec<Inst>,
+) {
+    let mut dups: Vec<Inst> = Vec::new();
+    let mut drops: Vec<Inst> = Vec::new();
+    let mut def_drops: Vec<Inst> = Vec::new();
+
+    match &mut inst {
+        Inst::Mov { dst, src } => {
+            if is_owned(&f.slots[dst.idx()]) {
+                if dst == src {
+                    if !live_after.contains(dst) {
+                        drops.push(Inst::Drop { slot: *dst });
+                    }
+                } else {
+                    if live_after.contains(src) {
+                        let ty = f.slots[src.idx()].clone();
+                        let tmp = alloc_temp(f, ty);
+                        dups.push(Inst::Dup { dst: tmp, src: *src });
+                        *src = tmp;
+                    }
+                    if !live_after.contains(dst) {
+                        def_drops.push(Inst::Drop { slot: *dst });
+                    }
+                }
+            }
+        }
+        Inst::ConstStr { dst, .. }
+        | Inst::VecNew { dst, .. }
+        | Inst::VecWithCapacity { dst, .. }
+        | Inst::MapNew { dst, .. } => {
+            if !live_after.contains(dst) {
+                def_drops.push(Inst::Drop { slot: *dst });
+            }
+        }
+        Inst::Dup { dst, src } => {
+            borrow_drop(f, *src, live_after, &mut drops);
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::Call { dst, callee, args, ret_ty, .. } => {
+            if call_borrows(callee) {
+                for &a in args.iter() {
+                    borrow_drop(f, a, live_after, &mut drops);
+                }
+            } else {
+                consume_args(f, args, live_after, &mut dups);
+            }
+            if is_owned(ret_ty) {
+                drop_if_dead(f, *dst, live_after, &mut def_drops);
+            }
+        }
+        Inst::MutCall { dst, recv_in, recv_out, args, recv_ty, ret_ty, .. } => {
+            let new_recv = dup_if_live(f, *recv_in, live_after, &mut dups);
+            *recv_in = new_recv;
+            consume_args(f, args, live_after, &mut dups);
+            if is_owned(recv_ty) {
+                drop_if_dead(f, *recv_out, live_after, &mut def_drops);
+            }
+            if is_owned(ret_ty) {
+                drop_if_dead(f, *dst, live_after, &mut def_drops);
+            }
+        }
+        Inst::Print { arg, .. } => {
+            borrow_drop(f, *arg, live_after, &mut drops);
+        }
+        Inst::LoadTag { obj, .. } => {
+            borrow_drop(f, *obj, live_after, &mut drops);
+        }
+        Inst::LoadField { dst, obj, ty, .. } => {
+            borrow_drop(f, *obj, live_after, &mut drops);
+            if is_owned(ty) {
+                drop_if_dead(f, *dst, live_after, &mut def_drops);
+            }
+        }
+        Inst::LoadIndex { dst, obj, elem_ty, .. } => {
+            borrow_drop(f, *obj, live_after, &mut drops);
+            if is_owned(elem_ty) {
+                drop_if_dead(f, *dst, live_after, &mut def_drops);
+            }
+        }
+        Inst::StoreField { dst, obj, value, .. } => {
+            let mut vals = [*obj, *value];
+            consume_args(f, &mut vals, live_after, &mut dups);
+            *obj = vals[0];
+            *value = vals[1];
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::StoreIndex { dst, obj, value, .. } => {
+            let mut vals = [*obj, *value];
+            consume_args(f, &mut vals, live_after, &mut dups);
+            *obj = vals[0];
+            *value = vals[1];
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::MakeClosure { dst, capture_tys, captures, .. } => {
+            for k in 0..captures.len() {
+                let slot = captures[k];
+                if is_owned(&f.slots[slot.idx()]) {
+                    let repeated = captures[k + 1..].iter().any(|&s| s == slot);
+                    if live_after.contains(&slot) || repeated {
+                        let ty = f.slots[slot.idx()].clone();
+                        let tmp = alloc_temp(f, ty);
+                        dups.push(Inst::Dup { dst: tmp, src: slot });
+                        captures[k] = tmp;
+                    }
+                }
+            }
+            let _ = capture_tys;
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::CallClosure { dst, closure, args, .. } => {
+            consume_args(f, args, live_after, &mut dups);
+            borrow_drop(f, *closure, live_after, &mut drops);
+            if is_owned(&f.slots[dst.idx()]) {
+                drop_if_dead(f, *dst, live_after, &mut def_drops);
+            }
+        }
+        Inst::MakeStruct { dst, args, .. } | Inst::MakeEnum { dst, args, .. } => {
+            consume_args(f, args, live_after, &mut dups);
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::MakeArray { dst, elems, .. } => {
+            consume_args(f, elems, live_after, &mut dups);
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::ArrayRepeat { dst, elem, .. } => {
+            let new_elem = dup_if_live(f, *elem, live_after, &mut dups);
+            *elem = new_elem;
+            drop_if_dead(f, *dst, live_after, &mut def_drops);
+        }
+        Inst::Unary { src, operand_ty, .. } => {
+            if is_owned(operand_ty) {
+                borrow_drop(f, *src, live_after, &mut drops);
+            }
+        }
+        Inst::Binary { dst, lhs, rhs, operand_ty, .. } => {
+            if is_owned(operand_ty) {
+                borrow_drop(f, *lhs, live_after, &mut drops);
+                if rhs != lhs {
+                    borrow_drop(f, *rhs, live_after, &mut drops);
+                }
+            }
+            if is_owned(&f.slots[dst.idx()]) {
+                drop_if_dead(f, *dst, live_after, &mut def_drops);
+            }
+        }
+        _ => {}
+    }
+
+    out.extend(dups);
+    out.push(inst);
+    out.extend(drops);
+    out.extend(def_drops);
+}
+
+fn compute_liveness(
+    f: &IrFunc,
+) -> (
+    Vec<HashSet<Slot>>,
+    Vec<HashSet<Slot>>,
+    Vec<Vec<HashSet<Slot>>>,
+) {
+    let n = f.blocks.len();
+    let mut live_in = vec![HashSet::new(); n];
+    let mut live_out = vec![HashSet::new(); n];
+
+    loop {
+        let mut changed = false;
+        for bi in 0..n {
+            let mut out = HashSet::new();
+            if let Some(term) = &f.blocks[bi].terminator {
+                for succ in successors(term) {
+                    out.extend(live_in[succ].iter().copied());
+                }
+            }
+            let mut live = out.clone();
+            if let Some(term) = &f.blocks[bi].terminator {
+                add_term_uses(f, term, &mut live);
+            }
+            for inst in f.blocks[bi].instructions.iter().rev() {
+                let (uses, defs) = inst_use_def(f, inst);
+                for d in defs {
+                    live.remove(&d);
+                }
+                for u in uses {
+                    live.insert(u);
+                }
+            }
+            if live != live_in[bi] || out != live_out[bi] {
+                live_in[bi] = live;
+                live_out[bi] = out;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    let mut after = Vec::with_capacity(n);
+    for bi in 0..n {
+        let mut live = live_out[bi].clone();
+        if let Some(term) = &f.blocks[bi].terminator {
+            add_term_uses(f, term, &mut live);
+        }
+        let insts = &f.blocks[bi].instructions;
+        let mut block_after = vec![HashSet::new(); insts.len()];
+        for i in (0..insts.len()).rev() {
+            block_after[i] = live.clone();
+            let (uses, defs) = inst_use_def(f, &insts[i]);
+            for d in defs {
+                live.remove(&d);
+            }
+            for u in uses {
+                live.insert(u);
+            }
+        }
+        after.push(block_after);
+    }
+
+    (live_in, live_out, after)
+}
+
+fn successors(term: &Terminator) -> Vec<BlockId> {
+    match term {
+        Terminator::Jmp(t) => vec![*t],
+        Terminator::Br { then_block, else_block, .. } => vec![*then_block, *else_block],
+        Terminator::Ret { .. } | Terminator::Unreachable => Vec::new(),
+    }
+}
+
+fn add_term_uses(f: &IrFunc, term: &Terminator, live: &mut HashSet<Slot>) {
+    if let Terminator::Ret { value: Some(v), .. } = term {
+        if is_owned(&f.slots[v.idx()]) {
+            live.insert(*v);
+        }
+    }
+}
+
+fn own_use(f: &IrFunc, slot: Slot, out: &mut Vec<Slot>) {
+    if is_owned(&f.slots[slot.idx()]) {
+        out.push(slot);
+    }
+}
+
+fn inst_use_def(f: &IrFunc, inst: &Inst) -> (Vec<Slot>, Vec<Slot>) {
+    let mut uses = Vec::new();
+    let mut defs = Vec::new();
+    match inst {
+        Inst::ConstStr { dst, .. }
+        | Inst::VecNew { dst, .. }
+        | Inst::MapNew { dst, .. }
+        | Inst::VecWithCapacity { dst, .. } => {
+            if is_owned(&f.slots[dst.idx()]) {
+                defs.push(*dst);
+            }
+        }
+        Inst::Mov { dst, src } => {
+            if is_owned(&f.slots[dst.idx()]) {
+                if dst == src {
+                    uses.push(*src);
+                } else {
+                    uses.push(*src);
+                    defs.push(*dst);
+                }
+            }
+        }
+        Inst::Dup { dst, src } => {
+            uses.push(*src);
+            defs.push(*dst);
+        }
+        Inst::Call { dst, args, ret_ty, .. } => {
+            for &a in args {
+                own_use(f, a, &mut uses);
+            }
+            if is_owned(ret_ty) {
+                defs.push(*dst);
+            }
+        }
+        Inst::MutCall { dst, recv_in, recv_out, args, recv_ty, ret_ty, .. } => {
+            own_use(f, *recv_in, &mut uses);
+            for &a in args {
+                own_use(f, a, &mut uses);
+            }
+            if is_owned(recv_ty) {
+                defs.push(*recv_out);
+            }
+            if is_owned(ret_ty) {
+                defs.push(*dst);
+            }
+        }
+        Inst::Print { arg, .. } => {
+            own_use(f, *arg, &mut uses);
+        }
+        Inst::LoadTag { obj, .. } => {
+            own_use(f, *obj, &mut uses);
+        }
+        Inst::LoadField { dst, obj, ty, .. } => {
+            own_use(f, *obj, &mut uses);
+            if is_owned(ty) {
+                defs.push(*dst);
+            }
+        }
+        Inst::LoadIndex { dst, obj, elem_ty, .. } => {
+            own_use(f, *obj, &mut uses);
+            if is_owned(elem_ty) {
+                defs.push(*dst);
+            }
+        }
+        Inst::StoreField { dst, obj, value, .. } => {
+            own_use(f, *obj, &mut uses);
+            own_use(f, *value, &mut uses);
+            defs.push(*dst);
+        }
+        Inst::StoreIndex { dst, obj, value, .. } => {
+            own_use(f, *obj, &mut uses);
+            own_use(f, *value, &mut uses);
+            defs.push(*dst);
+        }
+        Inst::MakeClosure { dst, capture_tys, captures, .. } => {
+            for (t, c) in capture_tys.iter().zip(captures.iter()) {
+                if is_owned(t) {
+                    uses.push(*c);
+                }
+            }
+            defs.push(*dst);
+        }
+        Inst::CallClosure { dst, closure, args, ret_ty, .. } => {
+            own_use(f, *closure, &mut uses);
+            for &a in args {
+                own_use(f, a, &mut uses);
+            }
+            if is_owned(ret_ty) {
+                defs.push(*dst);
+            }
+        }
+        Inst::MakeStruct { dst, args, .. } | Inst::MakeEnum { dst, args, .. } => {
+            for &a in args {
+                own_use(f, a, &mut uses);
+            }
+            defs.push(*dst);
+        }
+        Inst::MakeArray { dst, elems, .. } => {
+            for &e in elems {
+                own_use(f, e, &mut uses);
+            }
+            defs.push(*dst);
+        }
+        Inst::ArrayRepeat { dst, elem, .. } => {
+            own_use(f, *elem, &mut uses);
+            defs.push(*dst);
+        }
+        Inst::Unary { src, operand_ty, .. } => {
+            if is_owned(operand_ty) {
+                uses.push(*src);
+            }
+        }
+        Inst::Binary { dst, lhs, rhs, operand_ty, .. } => {
+            if is_owned(operand_ty) {
+                uses.push(*lhs);
+                uses.push(*rhs);
+            }
+            if is_owned(&f.slots[dst.idx()]) {
+                defs.push(*dst);
+            }
+        }
+        _ => {}
+    }
+    (uses, defs)
+}
+
+struct Ctx<'a> {
+    layouts: &'a Layouts,
+    field_names: HashMap<String, Vec<String>>,
+}
+
+fn lower_func(
+    f: &Func,
+    ctx: &Ctx,
+    lambda_counter: &mut u32,
+    lambdas: &mut Vec<IrFunc>,
+) -> IrFunc {
+    let mut l = Lowerer {
+        ctx,
+        lambda_counter,
+        lambdas,
+        ret: f.ret.clone(),
+        params: Vec::new(),
+        slots: Vec::new(),
+        blocks: Vec::new(),
+        current: 0,
+        scopes: Vec::new(),
+    };
+    let entry = l.new_block();
+    l.current = entry;
+
+    let mut param_scope = Vec::new();
+    for (name, ty, _) in &f.params {
+        let slot = l.alloc_slot(ty.clone());
+        l.params.push(slot);
+        param_scope.push((name.clone(), Binding { slot }));
+    }
+    l.scopes.push(param_scope);
+
+    l.lower_block(&f.body);
+
+    if !l.terminated() {
+        l.terminate(Terminator::Ret { value: None, ty: f.ret.clone() });
+    }
+
+    IrFunc {
+        name: f.name.clone(),
+        params: l.params,
+        ret: f.ret.clone(),
+        slots: l.slots,
+        blocks: l.blocks,
+        entry,
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Step {
+    Field { offset: usize, ty: Ty },
+    Index { index: Slot, elem_ty: Ty, is_vec: bool, span: Span },
+}
+
+struct Lowerer<'a, 'b, 'c> {
+    ctx: &'a Ctx<'b>,
+    lambda_counter: &'c mut u32,
+    lambdas: &'c mut Vec<IrFunc>,
+    ret: Ty,
+    params: Vec<Slot>,
+    slots: Vec<Ty>,
+    blocks: Vec<BasicBlock>,
+    current: BlockId,
+    scopes: Vec<Vec<(String, Binding)>>,
+}
+
+impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
+    fn alloc_slot(&mut self, ty: Ty) -> Slot {
+        let slot = Slot(self.slots.len() as u32);
+        self.slots.push(ty);
+        slot
+    }
+
+    fn slot_ty(&self, slot: Slot) -> Ty {
+        self.slots[slot.idx()].clone()
+    }
+
+    fn new_block(&mut self) -> BlockId {
+        self.blocks.push(BasicBlock::default());
+        self.blocks.len() - 1
+    }
+
+    fn terminated(&self) -> bool {
+        self.blocks[self.current].terminator.is_some()
+    }
+
+    fn emit(&mut self, inst: Inst) {
+        debug_assert!(!self.terminated(), "instruction emitted after terminator");
+        self.blocks[self.current].instructions.push(inst);
+    }
+
+    fn terminate(&mut self, term: Terminator) {
+        debug_assert!(!self.terminated(), "block terminated twice");
+        self.blocks[self.current].terminator = Some(term);
+    }
+
+    fn try_lookup(&self, name: &str) -> Option<Binding> {
+        self.scopes
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().rev())
+            .find_map(|(n, binding)| if n == name { Some(*binding) } else { None })
+    }
+
+    fn lookup(&self, name: &str) -> Binding {
+        self.try_lookup(name)
+            .unwrap_or_else(|| panic!("IR lowering: unresolved variable `{name}`"))
+    }
+
+    fn lower_block(&mut self, b: &Block) {
+        self.scopes.push(Vec::new());
+        for stmt in &b.stmts {
+            if self.terminated() {
+                break;
+            }
+            self.lower_stmt(stmt);
+        }
+        self.scopes.pop();
+    }
+
+    fn bind(&mut self, name: &str, slot: Slot) {
+        self.scopes.last_mut().unwrap().push((name.to_string(), Binding { slot }));
+    }
+
+    fn lower_stmt(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Let { name, init, mutable, .. } => {
+                let _ = mutable;
+                let temp = self.lower_expr(init);
+                let slot = self.alloc_slot(init.ty.clone());
+                self.emit(Inst::Mov { dst: slot, src: temp });
+                if self.scopes.is_empty() {
+                    self.scopes.push(Vec::new());
+                }
+                self.bind(name, slot);
+            }
+            Stmt::Assign { target, value, .. } => {
+                let mut steps = Vec::new();
+                let root_slot = self.collect_place(target, &mut steps);
+                let val = self.lower_expr(value);
+                if steps.is_empty() {
+                    self.emit(Inst::Mov { dst: root_slot, src: val });
+                } else {
+                    let updated = self.apply_update(root_slot, &steps, val);
+                    self.emit(Inst::Mov { dst: root_slot, src: updated });
+                }
+            }
+            Stmt::If { cond, then, els, .. } => {
+                let cond_slot = self.lower_expr(cond);
+                let then_b = self.new_block();
+                let else_b = self.new_block();
+                let end_b = self.new_block();
+                self.terminate(Terminator::Br {
+                    cond: cond_slot,
+                    then_block: then_b,
+                    else_block: else_b,
+                });
+                self.current = then_b;
+                self.lower_block(then);
+                let then_fell = !self.terminated();
+                if then_fell {
+                    self.terminate(Terminator::Jmp(end_b));
+                }
+                self.current = else_b;
+                if let Some(els) = els {
+                    self.lower_block(els);
+                }
+                let else_fell = !self.terminated();
+                if else_fell {
+                    self.terminate(Terminator::Jmp(end_b));
+                }
+                self.current = end_b;
+                if !then_fell && !else_fell {
+                    self.terminate(Terminator::Unreachable);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                let loop_b = self.new_block();
+                let body_b = self.new_block();
+                let end_b = self.new_block();
+                self.terminate(Terminator::Jmp(loop_b));
+                self.current = loop_b;
+                let cond_slot = self.lower_expr(cond);
+                self.terminate(Terminator::Br {
+                    cond: cond_slot,
+                    then_block: body_b,
+                    else_block: end_b,
+                });
+                self.current = body_b;
+                self.lower_block(body);
+                if !self.terminated() {
+                    self.terminate(Terminator::Jmp(loop_b));
+                }
+                self.current = end_b;
+            }
+            Stmt::Match { scrutinee, arms, .. } => {
+                let scrut = self.lower_expr(scrutinee);
+                let sty = scrutinee.ty.clone();
+                let end_b = self.new_block();
+                let mut fell_through = false;
+                let mut test_start = self.current;
+                for (ai, arm) in arms.iter().enumerate() {
+                    self.current = test_start;
+                    if self.terminated() {
+                        self.current = self.new_block();
+                        self.terminate(Terminator::Unreachable);
+                        break;
+                    }
+                    let body_b = self.new_block();
+                    let next_b = self.new_block();
+                    self.scopes.push(Vec::new());
+                    self.lower_pattern_test(&arm.pattern, scrut, &sty, next_b);
+                    if !self.terminated() {
+                        self.terminate(Terminator::Jmp(body_b));
+                    }
+                    self.current = body_b;
+                    self.lower_block(&arm.body);
+                    let arm_fell = !self.terminated();
+                    if arm_fell {
+                        self.terminate(Terminator::Jmp(end_b));
+                    }
+                    fell_through |= arm_fell;
+                    self.scopes.pop();
+                    if ai + 1 == arms.len() {
+                        self.current = next_b;
+                        self.terminate(Terminator::Unreachable);
+                    } else {
+                        test_start = next_b;
+                    }
+                }
+                if arms.is_empty() {
+                    self.current = self.new_block();
+                    self.terminate(Terminator::Unreachable);
+                }
+                self.current = end_b;
+                if !fell_through {
+                    self.terminate(Terminator::Unreachable);
+                }
+            }
+            Stmt::Return { value, .. } => {
+                let val = value.as_ref().map(|e| self.lower_expr(e));
+                let ret_ty = self.ret.clone();
+                self.terminate(Terminator::Ret { value: val, ty: ret_ty });
+            }
+            Stmt::Expr(e) => {
+                let _ = self.lower_expr(e);
+            }
+        }
+    }
+
+    fn collect_place(&mut self, target: &Expr, steps: &mut Vec<Step>) -> Slot {
+        match &target.kind {
+            ExprKind::Var(name) => self.lookup(name).slot,
+            ExprKind::Field { base, field } => {
+                let root = self.collect_place(base, steps);
+                let Ty::Struct(sname, _) = &base.ty else {
+                    panic!("IR lowering: field on non-struct");
+                };
+                let fields = self.ctx.layouts.struct_fields(sname).expect("struct layout");
+                let idx = fields
+                    .iter()
+                    .enumerate()
+                    .find(|(i, _)| self.field_name_of(sname, *i) == *field)
+                    .map(|(i, _)| i)
+                    .unwrap_or_else(|| panic!("IR lowering: unknown field `{field}` on `{sname}`"));
+                steps.push(Step::Field { offset: 16 + 8 * idx, ty: target.ty.clone() });
+                root
+            }
+            ExprKind::Index { base, index } => {
+                let root = self.collect_place(base, steps);
+                let idx_slot = self.lower_expr(index);
+                let is_vec = matches!(base.ty, Ty::Vec(_));
+                steps.push(Step::Index {
+                    index: idx_slot,
+                    elem_ty: target.ty.clone(),
+                    is_vec,
+                    span: target.span,
+                });
+                root
+            }
+            _ => panic!("IR lowering: invalid assignment target"),
+        }
+    }
+
+    fn field_name_of(&self, sname: &str, idx: usize) -> String {
+        // Layouts store field types in declaration order, and struct literal lowering also
+        // needs names. We reconstruct names from the current program's struct definitions
+        // via a side table stored on the lowerer.
+        self.struct_field_names(sname)[idx].clone()
+    }
+
+    fn struct_field_names(&self, sname: &str) -> Vec<String> {
+        self.ctx.field_names.get(sname).cloned().unwrap_or_default()
+    }
+
+    fn apply_update(&mut self, obj: Slot, steps: &[Step], value: Slot) -> Slot {
+        let step = &steps[0];
+        if steps.len() == 1 {
+            let obj_ty = self.slot_ty(obj);
+            let dst = self.alloc_slot(obj_ty);
+            match step {
+                Step::Field { offset, ty } => {
+                    self.emit(Inst::StoreField {
+                        dst,
+                        obj,
+                        offset: *offset,
+                        field_ty: ty.clone(),
+                        value,
+                    });
+                }
+                Step::Index { index, elem_ty, is_vec, span } => {
+                    self.emit(Inst::StoreIndex {
+                        dst,
+                        obj,
+                        index: *index,
+                        elem_ty: elem_ty.clone(),
+                        is_vec: *is_vec,
+                        value,
+                        span: *span,
+                    });
+                }
+            }
+            dst
+        } else {
+            let next = &steps[1];
+            let child_ty = match step {
+                Step::Field { ty, .. } => ty.clone(),
+                Step::Index { elem_ty, .. } => elem_ty.clone(),
+            };
+            let child = self.alloc_slot(child_ty);
+            match step {
+                Step::Field { offset, ty } => {
+                    self.emit(Inst::LoadField { dst: child, obj, offset: *offset, ty: ty.clone() });
+                }
+                Step::Index { index, elem_ty, is_vec, span } => {
+                    self.emit(Inst::LoadIndex {
+                        dst: child,
+                        obj,
+                        index: *index,
+                        elem_ty: elem_ty.clone(),
+                        is_vec: *is_vec,
+                        span: *span,
+                    });
+                }
+            }
+            let updated_child = self.apply_update(child, &steps[1..], value);
+            let obj_ty = self.slot_ty(obj);
+            let dst = self.alloc_slot(obj_ty);
+            match step {
+                Step::Field { offset, ty } => {
+                    self.emit(Inst::StoreField {
+                        dst,
+                        obj,
+                        offset: *offset,
+                        field_ty: ty.clone(),
+                        value: updated_child,
+                    });
+                }
+                Step::Index { index, elem_ty, is_vec, span } => {
+                    self.emit(Inst::StoreIndex {
+                        dst,
+                        obj,
+                        index: *index,
+                        elem_ty: elem_ty.clone(),
+                        is_vec: *is_vec,
+                        value: updated_child,
+                        span: *span,
+                    });
+                }
+            }
+            let _ = next;
+            dst
+        }
+    }
+
+    fn enum_variant_index(&self, ename: &str, args: &[Ty], variant: &str) -> (usize, Vec<Ty>) {
+        let variants = self.ctx.layouts.enum_variants(ename, args).expect("enum layout");
+        for (i, (v, fs)) in variants.into_iter().enumerate() {
+            if v == variant {
+                return (i, fs);
+            }
+        }
+        panic!("IR lowering: unknown variant `{variant}` of `{ename}`");
+    }
+
+    fn lower_pattern_test(&mut self, pat: &Pattern, value: Slot, val_ty: &Ty, fail_b: BlockId) {
+        match pat {
+            Pattern::Wild(_) => {}
+            Pattern::Binding(name, _) => {
+                let slot = self.alloc_slot(val_ty.clone());
+                self.emit(Inst::Mov { dst: slot, src: value });
+                self.bind(name, slot);
+            }
+            Pattern::Int(v, _) => {
+                let c = self.alloc_slot(Ty::I64);
+                self.emit(Inst::ConstInt { dst: c, val: *v });
+                self.branch_eq(value, c, Ty::I64, pat.span(), fail_b);
+            }
+            Pattern::Float(v, _) => {
+                let c = self.alloc_slot(Ty::F64);
+                self.emit(Inst::ConstFloat { dst: c, val: *v });
+                self.branch_eq(value, c, Ty::F64, pat.span(), fail_b);
+            }
+            Pattern::Bool(v, _) => {
+                let c = self.alloc_slot(Ty::Bool);
+                self.emit(Inst::ConstBool { dst: c, val: *v });
+                self.branch_eq(value, c, Ty::Bool, pat.span(), fail_b);
+            }
+            Pattern::Str(v, _) => {
+                let c = self.alloc_slot(Ty::String);
+                self.emit(Inst::ConstStr { dst: c, bytes: v.clone() });
+                self.branch_eq(value, c, Ty::String, pat.span(), fail_b);
+            }
+            Pattern::Enum { enum_path, variant, subs, .. } => {
+                let Ty::Enum(ename, args) = val_ty else {
+                    panic!("IR lowering: enum pattern on non-enum");
+                };
+                let pat_enum = enum_path.join("::");
+                if pat_enum != *ename {
+                    panic!("IR lowering: enum pattern mismatch");
+                }
+                let (vidx, fields) = self.enum_variant_index(ename, args, variant);
+                let tag = self.alloc_slot(Ty::I64);
+                self.emit(Inst::LoadTag { dst: tag, obj: value });
+                let idx = self.alloc_slot(Ty::I64);
+                self.emit(Inst::ConstInt { dst: idx, val: vidx as i64 });
+                self.branch_eq(tag, idx, Ty::I64, pat.span(), fail_b);
+                let base_off = self.ctx.layouts.enum_payload_offset(ename, args, vidx);
+                for (i, sub) in subs.iter().enumerate() {
+                    let fty = fields[i].clone();
+                    let ftemp = self.alloc_slot(fty.clone());
+                    self.emit(Inst::LoadField {
+                        dst: ftemp,
+                        obj: value,
+                        offset: base_off + 8 * i,
+                        ty: fty.clone(),
+                    });
+                    self.lower_pattern_test(sub, ftemp, &fty, fail_b);
+                }
+            }
+        }
+    }
+
+    fn branch_eq(&mut self, value: Slot, constant: Slot, ty: Ty, span: Span, fail_b: BlockId) {
+        let cond = self.alloc_slot(Ty::Bool);
+        self.emit(Inst::Binary {
+            dst: cond,
+            op: BinOp::Eq,
+            lhs: value,
+            rhs: constant,
+            operand_ty: ty,
+            span,
+        });
+        let cont = self.new_block();
+        self.terminate(Terminator::Br {
+            cond,
+            then_block: cont,
+            else_block: fail_b,
+        });
+        self.current = cont;
+    }
+
+    fn lower_lambda(
+        &mut self,
+        params: &[(String, Ty, Span)],
+        ret: &Ty,
+        body: &Block,
+        captures: &[(String, Ty)],
+    ) -> (u32, String) {
+        let lid = *self.lambda_counter;
+        *self.lambda_counter += 1;
+        let lname = format!("__lambda_{lid}");
+        let ctx = self.ctx;
+        let mut irf = {
+            let mut l = Lowerer {
+                ctx,
+                lambda_counter: &mut *self.lambda_counter,
+                lambdas: &mut *self.lambdas,
+                ret: ret.clone(),
+                params: Vec::new(),
+                slots: Vec::new(),
+                blocks: Vec::new(),
+                current: 0,
+                scopes: Vec::new(),
+            };
+            let entry = l.new_block();
+            l.current = entry;
+            let hidden = l.alloc_slot(Ty::I64);
+            l.params.push(hidden);
+            let mut scope = Vec::new();
+            for (pname, pty, _) in params {
+                let slot = l.alloc_slot(pty.clone());
+                l.params.push(slot);
+                scope.push((pname.clone(), Binding { slot }));
+            }
+            for (i, (cname, cty)) in captures.iter().enumerate() {
+                let slot = l.alloc_slot(cty.clone());
+                l.emit(Inst::LoadField {
+                    dst: slot,
+                    obj: hidden,
+                    offset: 24 + 8 * i,
+                    ty: cty.clone(),
+                });
+                scope.push((cname.clone(), Binding { slot }));
+            }
+            l.scopes.push(scope);
+            l.lower_block(body);
+            if !l.terminated() {
+                l.terminate(Terminator::Ret { value: None, ty: ret.clone() });
+            }
+            IrFunc {
+                name: lname.clone(),
+                params: l.params,
+                ret: ret.clone(),
+                slots: l.slots,
+                blocks: l.blocks,
+                entry,
+            }
+        };
+        ownership_pass(&mut irf);
+        self.lambdas.push(irf);
+        (lid, lname)
+    }
+
+    fn lower_expr(&mut self, e: &Expr) -> Slot {
+        match &e.kind {
+            ExprKind::Int(v) => {
+                let dst = self.alloc_slot(Ty::I64);
+                self.emit(Inst::ConstInt { dst, val: *v });
+                dst
+            }
+            ExprKind::Float(v) => {
+                let dst = self.alloc_slot(Ty::F64);
+                self.emit(Inst::ConstFloat { dst, val: *v });
+                dst
+            }
+            ExprKind::Bool(v) => {
+                let dst = self.alloc_slot(Ty::Bool);
+                self.emit(Inst::ConstBool { dst, val: *v });
+                dst
+            }
+            ExprKind::Str(s) => {
+                let dst = self.alloc_slot(Ty::String);
+                self.emit(Inst::ConstStr { dst, bytes: s.clone() });
+                dst
+            }
+            ExprKind::Var(name) => self.lookup(name).slot,
+            ExprKind::Path(path) => {
+                let Ty::Enum(ename, args) = &e.ty else {
+                    panic!("IR lowering: path expression is not an enum value");
+                };
+                let variant = path.last().unwrap();
+                let (vidx, _) = self.enum_variant_index(ename, args, variant);
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::MakeEnum {
+                    dst,
+                    enum_name: ename.clone(),
+                    type_args: args.clone(),
+                    variant_idx: vidx,
+                    args: Vec::new(),
+                });
+                dst
+            }
+            ExprKind::Unary(op, inner) => {
+                let src = self.lower_expr(inner);
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::Unary {
+                    dst,
+                    op: *op,
+                    src,
+                    operand_ty: inner.ty.clone(),
+                });
+                dst
+            }
+            ExprKind::Binary(op, l, r) => {
+                if matches!(op, BinOp::And | BinOp::Or) {
+                    return self.lower_short_circuit(*op, l, r);
+                }
+                let lhs = self.lower_expr(l);
+                let rhs = self.lower_expr(r);
+                let dst = self.alloc_slot(e.ty.clone());
+                let operand_ty = l.ty.clone();
+                self.emit(Inst::Binary {
+                    dst,
+                    op: *op,
+                    lhs,
+                    rhs,
+                    operand_ty,
+                    span: e.span,
+                });
+                dst
+            }
+            ExprKind::Call { path, args } => self.lower_call(path, args, &e.ty, e.span),
+            ExprKind::Field { base, field } => {
+                let obj = self.lower_expr(base);
+                let Ty::Struct(sname, _) = &base.ty else {
+                    panic!("IR lowering: field on non-struct");
+                };
+                let fields = self.ctx.layouts.struct_fields(sname).expect("struct layout");
+                let idx = fields
+                    .iter()
+                    .enumerate()
+                    .find(|(i, _)| self.field_name_of(sname, *i) == *field)
+                    .map(|(i, _)| i)
+                    .unwrap();
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::LoadField {
+                    dst,
+                    obj,
+                    offset: 16 + 8 * idx,
+                    ty: e.ty.clone(),
+                });
+                dst
+            }
+            ExprKind::Index { base, index } => {
+                let obj = self.lower_expr(base);
+                let idx = self.lower_expr(index);
+                let is_vec = matches!(base.ty, Ty::Vec(_));
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::LoadIndex {
+                    dst,
+                    obj,
+                    index: idx,
+                    elem_ty: e.ty.clone(),
+                    is_vec,
+                    span: e.span,
+                });
+                dst
+            }
+            ExprKind::Try(inner) => {
+                let r = self.lower_expr(inner);
+                let Ty::Enum(_, rargs) = &inner.ty else {
+                    panic!("IR lowering: ? on non-Result");
+                };
+                let ok_ty = rargs[0].clone();
+                let err_ty = rargs[1].clone();
+                let tag = self.alloc_slot(Ty::I64);
+                self.emit(Inst::LoadTag { dst: tag, obj: r });
+                let ok_idx = self.alloc_slot(Ty::I64);
+                self.emit(Inst::ConstInt { dst: ok_idx, val: 0 });
+                let is_ok = self.alloc_slot(Ty::Bool);
+                self.emit(Inst::Binary {
+                    dst: is_ok,
+                    op: BinOp::Eq,
+                    lhs: tag,
+                    rhs: ok_idx,
+                    operand_ty: Ty::I64,
+                    span: e.span,
+                });
+                let ok_b = self.new_block();
+                let err_b = self.new_block();
+                let cont_b = self.new_block();
+                self.terminate(Terminator::Br {
+                    cond: is_ok,
+                    then_block: ok_b,
+                    else_block: err_b,
+                });
+                self.current = err_b;
+                let err_val = self.alloc_slot(err_ty.clone());
+                self.emit(Inst::LoadField {
+                    dst: err_val,
+                    obj: r,
+                    offset: 24,
+                    ty: err_ty.clone(),
+                });
+                let Ty::Enum(ret_name, ret_args) = self.ret.clone() else {
+                    panic!("IR lowering: ? in non-Result function");
+                };
+                let ret_enum = self.alloc_slot(self.ret.clone());
+                let (err_vidx, _) = self.enum_variant_index(&ret_name, &ret_args, "Err");
+                self.emit(Inst::MakeEnum {
+                    dst: ret_enum,
+                    enum_name: ret_name,
+                    type_args: ret_args,
+                    variant_idx: err_vidx,
+                    args: vec![err_val],
+                });
+                let ret_ty = self.ret.clone();
+                self.terminate(Terminator::Ret { value: Some(ret_enum), ty: ret_ty });
+                self.current = ok_b;
+                let ok_val = self.alloc_slot(ok_ty.clone());
+                self.emit(Inst::LoadField {
+                    dst: ok_val,
+                    obj: r,
+                    offset: 24,
+                    ty: ok_ty,
+                });
+                self.terminate(Terminator::Jmp(cont_b));
+                self.current = cont_b;
+                ok_val
+            }
+            ExprKind::StructLit { name, fields } => {
+                let def_fields = self.ctx.layouts.struct_fields(name).expect("struct layout");
+                let field_names = self.struct_field_names(name);
+                let mut lowered: Vec<(String, Slot)> = Vec::new();
+                for (fname, fexpr, _) in fields {
+                    let s = self.lower_expr(fexpr);
+                    lowered.push((fname.clone(), s));
+                }
+                let mut args = Vec::with_capacity(def_fields.len());
+                for fnm in &field_names {
+                    let s = lowered
+                        .iter()
+                        .find(|(n, _)| n == fnm)
+                        .map(|(_, s)| *s)
+                        .unwrap_or_else(|| panic!("IR lowering: missing field `{fnm}`"));
+                    args.push(s);
+                }
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::MakeStruct { dst, name: name.clone(), args });
+                dst
+            }
+            ExprKind::ArrayLit(elems) => {
+                let mut slots = Vec::with_capacity(elems.len());
+                for el in elems {
+                    slots.push(self.lower_expr(el));
+                }
+                let elem_ty = match &e.ty {
+                    Ty::Array(t, _) => (**t).clone(),
+                    _ => panic!("IR lowering: array literal type"),
+                };
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::MakeArray { dst, elem_ty, elems: slots });
+                dst
+            }
+            ExprKind::ArrayRepeat(elem, count) => {
+                let el = self.lower_expr(elem);
+                let elem_ty = match &e.ty {
+                    Ty::Array(t, _) => (**t).clone(),
+                    _ => panic!("IR lowering: array repeat type"),
+                };
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::ArrayRepeat { dst, elem_ty, count: *count, elem: el });
+                dst
+            }
+            ExprKind::Closure { params, ret, body, captures } => {
+                let (lid, lname) = self.lower_lambda(params, ret, body, captures);
+                let mut cap_slots = Vec::new();
+                let mut cap_tys = Vec::new();
+                for (cname, cty) in captures {
+                    cap_slots.push(self.lookup(cname).slot);
+                    cap_tys.push(cty.clone());
+                }
+                let dst = self.alloc_slot(e.ty.clone());
+                self.emit(Inst::MakeClosure {
+                    dst,
+                    lambda_name: lname,
+                    lambda_id: lid,
+                    capture_tys: cap_tys,
+                    captures: cap_slots,
+                });
+                dst
+            }
+        }
+    }
+
+    fn lower_short_circuit(&mut self, op: BinOp, l: &Expr, r: &Expr) -> Slot {
+        let lhs = self.lower_expr(l);
+        let res = self.alloc_slot(Ty::Bool);
+        let rhs_b = self.new_block();
+        let short_b = self.new_block();
+        let end_b = self.new_block();
+        let (then_b, else_b) = if op == BinOp::And {
+            (rhs_b, short_b)
+        } else {
+            (short_b, rhs_b)
+        };
+        self.terminate(Terminator::Br { cond: lhs, then_block: then_b, else_block: else_b });
+        self.current = short_b;
+        let c = self.alloc_slot(Ty::Bool);
+        self.emit(Inst::ConstBool { dst: c, val: op == BinOp::Or });
+        self.emit(Inst::Mov { dst: res, src: c });
+        self.terminate(Terminator::Jmp(end_b));
+        self.current = rhs_b;
+        let rhs = self.lower_expr(r);
+        self.emit(Inst::Mov { dst: res, src: rhs });
+        if !self.terminated() {
+            self.terminate(Terminator::Jmp(end_b));
+        }
+        self.current = end_b;
+        res
+    }
+
+    fn lower_call(&mut self, path: &[String], args: &[Expr], ret_ty: &Ty, span: Span) -> Slot {
+        if path.len() == 2 {
+            let first = path[0].as_str();
+            let second = path[1].as_str();
+            match first {
+                "Vec" if second == "new" => {
+                    let Ty::Vec(elem) = ret_ty else { panic!("Vec::new type") };
+                    let dst = self.alloc_slot(ret_ty.clone());
+                    self.emit(Inst::VecNew { dst, elem_ty: (**elem).clone() });
+                    return dst;
+                }
+                "Vec" if second == "with_capacity" => {
+                    let Ty::Vec(elem) = ret_ty else { panic!("Vec::with_capacity type") };
+                    let cap = self.lower_expr(&args[0]);
+                    let dst = self.alloc_slot(ret_ty.clone());
+                    self.emit(Inst::VecWithCapacity {
+                        dst,
+                        elem_ty: (**elem).clone(),
+                        cap,
+                        span,
+                    });
+                    return dst;
+                }
+                "Map" if second == "new" => {
+                    let Ty::Map(k, v) = ret_ty else { panic!("Map::new type") };
+                    let dst = self.alloc_slot(ret_ty.clone());
+                    self.emit(Inst::MapNew {
+                        dst,
+                        key_ty: (**k).clone(),
+                        val_ty: (**v).clone(),
+                    });
+                    return dst;
+                }
+                _ => {
+                    let Ty::Enum(ename, type_args) = ret_ty else {
+                        panic!("IR lowering: enum constructor type");
+                    };
+                    let mut slots = Vec::with_capacity(args.len());
+                    for a in args {
+                        slots.push(self.lower_expr(a));
+                    }
+                    let (vidx, _) = self.enum_variant_index(ename, type_args, second);
+                    let dst = self.alloc_slot(ret_ty.clone());
+                    self.emit(Inst::MakeEnum {
+                        dst,
+                        enum_name: ename.clone(),
+                        type_args: type_args.clone(),
+                        variant_idx: vidx,
+                        args: slots,
+                    });
+                    return dst;
+                }
+            }
+        }
+        let name = path[0].as_str();
+        if is_mutating_builtin(name) {
+            let ExprKind::Var(recv_name) = &args[0].kind else {
+                panic!("IR lowering: mutating call receiver must be variable");
+            };
+            let recv_in = self.lookup(recv_name).slot;
+            let recv_ty = args[0].ty.clone();
+            let mut arg_slots = Vec::new();
+            for a in &args[1..] {
+                arg_slots.push(self.lower_expr(a));
+            }
+            let dst = self.alloc_slot(ret_ty.clone());
+            let recv_out = self.alloc_slot(recv_ty.clone());
+            self.emit(Inst::MutCall {
+                dst,
+                recv_in,
+                recv_out,
+                op: name.to_string(),
+                args: arg_slots,
+                recv_ty,
+                ret_ty: ret_ty.clone(),
+                span,
+            });
+            self.emit(Inst::Mov { dst: recv_in, src: recv_out });
+            return dst;
+        }
+        if name == "print" || name == "eprint" {
+            let arg = self.lower_expr(&args[0]);
+            let ty = args[0].ty.clone();
+            self.emit(Inst::Print { arg, ty, stderr: name == "eprint" });
+            let dst = self.alloc_slot(Ty::Unit);
+            self.emit(Inst::ConstUnit { dst });
+            return dst;
+        }
+        if let Some(binding) = self.try_lookup(name) {
+            if matches!(self.slot_ty(binding.slot), Ty::Fn(_, _)) {
+                let mut arg_slots = Vec::with_capacity(args.len());
+                for a in args {
+                    arg_slots.push(self.lower_expr(a));
+                }
+                let dst = self.alloc_slot(ret_ty.clone());
+                self.emit(Inst::CallClosure {
+                    dst,
+                    closure: binding.slot,
+                    args: arg_slots,
+                    ret_ty: ret_ty.clone(),
+                    span,
+                });
+                return dst;
+            }
+        }
+        let mut arg_slots = Vec::with_capacity(args.len());
+        for a in args {
+            arg_slots.push(self.lower_expr(a));
+        }
+        let dst = self.alloc_slot(ret_ty.clone());
+        self.emit(Inst::Call {
+            dst,
+            callee: name.to_string(),
+            args: arg_slots,
+            ret_ty: ret_ty.clone(),
+            span,
+        });
+        dst
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lower_src(src: &str) -> IrProgram {
+        let toks = crate::lexer::lex(src).unwrap();
+        let mut prog = crate::parser::parse(&toks).unwrap();
+        crate::checker::check(&mut prog).unwrap();
+        lower(&prog)
+    }
+
+    fn count(f: &IrFunc, pred: impl Fn(&Inst) -> bool) -> usize {
+        f.blocks
+            .iter()
+            .flat_map(|b| b.instructions.iter())
+            .filter(|i| pred(i))
+            .count()
+    }
+
+    #[test]
+    fn ownership_lowers_all_owned_types() {
+        let ir = lower_src(
+            r#"
+            struct P { s: String, v: Vec<i64>, }
+            enum E { A(String), B, }
+            fn idv(v: Vec<i64>) -> Vec<i64> { return v; }
+            fn main() {
+                var v: Vec<i64> = Vec::new();
+                push(v, 1);
+                let w = v;
+                push(v, 2);
+                let arr: [String; 2] = ["a", "b"];
+                let p = P { s: "x", v: w };
+                let e = E::A("z");
+                print(len(v));
+                print(len(arr));
+                print(p.s);
+                match (e) { E::A(s) => { print(s); } E::B => { } }
+            }
+            "#,
+        );
+        let main = ir.funcs.iter().find(|f| f.name == "main").unwrap();
+        assert!(count(main, |i| matches!(i, Inst::Dup { .. })) > 0);
+        assert!(count(main, |i| matches!(i, Inst::Drop { .. })) > 0);
+        assert!(ir.verify().is_ok());
+    }
+
+    #[test]
+    fn borrowed_builtin_args_do_not_dup_or_drop_consuming() {
+        let ir = lower_src(
+            r#"
+            fn f(v: Vec<i64>) -> i64 {
+                let a = len(v);
+                let b = len(v);
+                return a + b;
+            }
+            fn main() { let v: Vec<i64> = Vec::new(); print(f(v)); }
+            "#,
+        );
+        let f = ir.funcs.iter().find(|f| f.name == "f").unwrap();
+        assert_eq!(count(f, |i| matches!(i, Inst::Dup { .. })), 0);
+        assert_eq!(count(f, |i| matches!(i, Inst::Drop { .. })), 1);
+        assert!(ir.verify().is_ok());
+    }
+
+    #[test]
+    fn verifier_rejects_vec_leak_and_double_drop() {
+        let v = Slot(0);
+        let f = IrFunc {
+            name: "f".into(),
+            params: vec![],
+            ret: Ty::Unit,
+            slots: vec![Ty::Vec(Box::new(Ty::I64))],
+            blocks: vec![BasicBlock {
+                instructions: vec![Inst::VecNew { dst: v, elem_ty: Ty::I64 }],
+                terminator: Some(Terminator::Ret { value: None, ty: Ty::Unit }),
+            }],
+            entry: 0,
+        };
+        assert!(IrProgram { funcs: vec![f], layouts: Layouts::default() }.verify().is_err());
+
+        let f = IrFunc {
+            name: "f".into(),
+            params: vec![],
+            ret: Ty::Unit,
+            slots: vec![Ty::Vec(Box::new(Ty::I64))],
+            blocks: vec![BasicBlock {
+                instructions: vec![
+                    Inst::VecNew { dst: v, elem_ty: Ty::I64 },
+                    Inst::Drop { slot: v },
+                    Inst::Drop { slot: v },
+                ],
+                terminator: Some(Terminator::Ret { value: None, ty: Ty::Unit }),
+            }],
+            entry: 0,
+        };
+        assert!(IrProgram { funcs: vec![f], layouts: Layouts::default() }.verify().is_err());
+    }
+
+    #[test]
+    fn verifier_rejects_use_after_owned_drop() {
+        let s = Slot(0);
+        let u = Slot(1);
+        let f = IrFunc {
+            name: "f".into(),
+            params: vec![],
+            ret: Ty::Unit,
+            slots: vec![Ty::String, Ty::Unit],
+            blocks: vec![BasicBlock {
+                instructions: vec![
+                    Inst::ConstStr { dst: s, bytes: "x".into() },
+                    Inst::Drop { slot: s },
+                    Inst::Print { arg: s, ty: Ty::String, stderr: false },
+                    Inst::ConstUnit { dst: u },
+                ],
+                terminator: Some(Terminator::Ret { value: None, ty: Ty::Unit }),
+            }],
+            entry: 0,
+        };
+        assert!(IrProgram { funcs: vec![f], layouts: Layouts::default() }.verify().is_err());
+    }
+}

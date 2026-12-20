@@ -1,12 +1,14 @@
 // Helper module imported by examples/v02_syntax.vc.
-
 struct Pair {
     first: String,
     second: i64,
 }
-
 fn clamp(x: i64, lo: i64, hi: i64) -> i64 {
-    if (x < lo) { return lo; }
-    if (x > hi) { return hi; }
+    if (x<lo) {
+        return lo;
+    }
+    if (x> hi) {
+        return hi;
+    }
     return x;
 }

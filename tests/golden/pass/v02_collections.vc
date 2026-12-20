@@ -1,0 +1,24 @@
+struct P { x: i64, y: i64, }
+enum E { A(i64), B, }
+fn main() {
+    var p = P { x: 1, y: 2, };
+    let q = p;
+    p.x = 5;
+    var v: Vec<i64> = Vec::new();
+    push(v, 1);
+    push(v, 2);
+    let snap = v;
+    push(v, 3);
+    print(p.x);
+    print(q.x);
+    print(len(v));
+    print(len(snap));
+    var m: Map<String, i64> = Map::new();
+    insert(m, "k", 7);
+    print(get(m, "k") == Option::Some(7));
+    print(to_string(3) + ":" + "ok");
+    match (E::A(2)) {
+        E::A(n) => { print(n * 2); }
+        E::B => { print(0); }
+    }
+}

@@ -1,4 +1,4 @@
-use crate::{Diag, MAX_DIAGS};
+use crate::{Diag, Span, MAX_DIAGS};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
@@ -15,14 +15,28 @@ pub enum Tok {
     Return,
     True,
     False,
+    Struct,
+    Enum,
+    Match,
+    Use,
+    Trait,
+    Impl,
+    For,
+    Pub,
     LParen,
     RParen,
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
     Comma,
     Colon,
+    ColonColon,
     Semi,
     Arrow,
+    FatArrow,
+    Dot,
+    Question,
     Plus,
     Minus,
     Star,
@@ -57,14 +71,28 @@ impl Tok {
             Tok::Return => "`return`".into(),
             Tok::True => "`true`".into(),
             Tok::False => "`false`".into(),
+            Tok::Struct => "`struct`".into(),
+            Tok::Enum => "`enum`".into(),
+            Tok::Match => "`match`".into(),
+            Tok::Use => "`use`".into(),
+            Tok::Trait => "`trait`".into(),
+            Tok::Impl => "`impl`".into(),
+            Tok::For => "`for`".into(),
+            Tok::Pub => "`pub`".into(),
             Tok::LParen => "`(`".into(),
             Tok::RParen => "`)`".into(),
             Tok::LBrace => "`{`".into(),
             Tok::RBrace => "`}`".into(),
+            Tok::LBracket => "`[`".into(),
+            Tok::RBracket => "`]`".into(),
             Tok::Comma => "`,`".into(),
             Tok::Colon => "`:`".into(),
+            Tok::ColonColon => "`::`".into(),
             Tok::Semi => "`;`".into(),
             Tok::Arrow => "`->`".into(),
+            Tok::FatArrow => "`=>`".into(),
+            Tok::Dot => "`.`".into(),
+            Tok::Question => "`?`".into(),
             Tok::Plus => "`+`".into(),
             Tok::Minus => "`-`".into(),
             Tok::Star => "`*`".into(),
@@ -88,8 +116,7 @@ impl Tok {
 #[derive(Clone, Debug)]
 pub struct Token {
     pub tok: Tok,
-    pub line: u32,
-    pub col: u32,
+    pub span: Span,
 }
 
 fn push_diag(diags: &mut Vec<Diag>, d: Diag) {
@@ -101,9 +128,15 @@ fn push_diag(diags: &mut Vec<Diag>, d: Diag) {
 pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
     let chars: Vec<char> = src.chars().collect();
     let n = chars.len();
-    let mut i = 0;
-    let mut line = 1u32;
-    let mut col = 1u32;
+    let mut offsets = Vec::with_capacity(n + 1);
+    let mut byte = 0usize;
+    for &ch in &chars {
+        offsets.push(byte);
+        byte += ch.len_utf8();
+    }
+    offsets.push(byte);
+
+    let mut i = 0usize;
     let mut out = Vec::new();
     let mut diags: Vec<Diag> = Vec::new();
 
@@ -112,52 +145,42 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
 
         if c == ' ' || c == '\t' || c == '\r' {
             i += 1;
-            col += 1;
             continue;
         }
         if c == '\n' {
             i += 1;
-            line += 1;
-            col = 1;
             continue;
         }
+
+        let start = i;
 
         // comments
         if c == '/' && i + 1 < n && chars[i + 1] == '/' {
             while i < n && chars[i] != '\n' {
                 i += 1;
-                col += 1;
             }
             continue;
         }
         if c == '/' && i + 1 < n && chars[i + 1] == '*' {
-            let (sl, sc) = (line, col);
             i += 2;
-            col += 2;
             let mut closed = false;
             while i + 1 < n {
                 if chars[i] == '*' && chars[i + 1] == '/' {
                     i += 2;
-                    col += 2;
                     closed = true;
                     break;
-                }
-                if chars[i] == '\n' {
-                    line += 1;
-                    col = 1;
-                } else {
-                    col += 1;
                 }
                 i += 1;
             }
             if !closed {
-                push_diag(&mut diags, Diag::new("E0002", "unterminated block comment", sl, sc));
+                push_diag(
+                    &mut diags,
+                    Diag::new("E0002", "unterminated block comment", Span::new(offsets[start], src.len())),
+                );
                 break;
             }
             continue;
         }
-
-        let (l, c0) = (line, col);
 
         // identifiers and keywords
         if c.is_ascii_alphabetic() || c == '_' {
@@ -165,7 +188,6 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
             while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
                 s.push(chars[i]);
                 i += 1;
-                col += 1;
             }
             let tok = match s.as_str() {
                 "fn" => Tok::Fn,
@@ -177,9 +199,17 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
                 "return" => Tok::Return,
                 "true" => Tok::True,
                 "false" => Tok::False,
+                "struct" => Tok::Struct,
+                "enum" => Tok::Enum,
+                "match" => Tok::Match,
+                "use" => Tok::Use,
+                "trait" => Tok::Trait,
+                "impl" => Tok::Impl,
+                "for" => Tok::For,
+                "pub" => Tok::Pub,
                 _ => Tok::Ident(s),
             };
-            out.push(Token { tok, line: l, col: c0 });
+            out.push(Token { tok, span: Span::new(offsets[start], offsets[i]) });
             continue;
         }
 
@@ -189,25 +219,26 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
             while i < n && chars[i].is_ascii_digit() {
                 s.push(chars[i]);
                 i += 1;
-                col += 1;
             }
             let mut is_float = false;
             if i + 1 < n && chars[i] == '.' && chars[i + 1].is_ascii_digit() {
                 is_float = true;
                 s.push('.');
                 i += 1;
-                col += 1;
                 while i < n && chars[i].is_ascii_digit() {
                     s.push(chars[i]);
                     i += 1;
-                    col += 1;
                 }
             }
+            let span = Span::new(offsets[start], offsets[i]);
             let tok = if is_float {
                 match s.parse::<f64>() {
                     Ok(v) => Some(Tok::Float(v)),
                     Err(_) => {
-                        push_diag(&mut diags, Diag::new("E0003", format!("invalid float literal `{s}`"), l, c0));
+                        push_diag(
+                            &mut diags,
+                            Diag::new("E0003", format!("invalid float literal `{s}`"), span),
+                        );
                         None
                     }
                 }
@@ -220,8 +251,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
                             Diag::new(
                                 "E0003",
                                 format!("integer literal `{s}` is out of range for i64"),
-                                l,
-                                c0,
+                                span,
                             ),
                         );
                         None
@@ -229,7 +259,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
                 }
             };
             if let Some(tok) = tok {
-                out.push(Token { tok, line: l, col: c0 });
+                out.push(Token { tok, span });
             }
             continue;
         }
@@ -237,7 +267,6 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
         // string literals
         if c == '"' {
             i += 1;
-            col += 1;
             let mut s = String::new();
             let mut closed = false;
             let mut errored = false;
@@ -245,14 +274,17 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
                 let ch = chars[i];
                 if ch == '"' {
                     i += 1;
-                    col += 1;
                     closed = true;
                     break;
                 }
                 if ch == '\n' {
                     push_diag(
                         &mut diags,
-                        Diag::new("E0004", "unterminated string literal (newline inside string)", l, c0),
+                        Diag::new(
+                            "E0004",
+                            "unterminated string literal (newline inside string)",
+                            Span::new(offsets[start], offsets[i]),
+                        ),
                     );
                     errored = true;
                     break;
@@ -270,29 +302,40 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
                         '"' => '"',
                         '0' => '\0',
                         _ => {
-                            push_diag(&mut diags, Diag::new("E0005", format!("unknown escape `\\{esc}`"), line, col));
+                            push_diag(
+                                &mut diags,
+                                Diag::new(
+                                    "E0005",
+                                    format!("unknown escape `\\{esc}`"),
+                                    Span::new(offsets[i], offsets[i + 2]),
+                                ),
+                            );
                             i += 2;
-                            col += 2;
                             continue;
                         }
                     };
                     s.push(real);
                     i += 2;
-                    col += 2;
                     continue;
                 }
                 s.push(ch);
                 i += 1;
-                col += 1;
             }
             if errored {
                 continue;
             }
             if !closed {
-                push_diag(&mut diags, Diag::new("E0004", "unterminated string literal", l, c0));
+                push_diag(
+                    &mut diags,
+                    Diag::new(
+                        "E0004",
+                        "unterminated string literal",
+                        Span::new(offsets[start], offsets[n]),
+                    ),
+                );
                 continue;
             }
-            out.push(Token { tok: Tok::Str(s), line: l, col: c0 });
+            out.push(Token { tok: Tok::Str(s), span: Span::new(offsets[start], offsets[i]) });
             continue;
         }
 
@@ -306,15 +349,21 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
             Some(('>', '=')) => (Tok::Ge, 2),
             Some(('&', '&')) => (Tok::AndAnd, 2),
             Some(('|', '|')) => (Tok::OrOr, 2),
+            Some((':', ':')) => (Tok::ColonColon, 2),
+            Some(('=', '>')) => (Tok::FatArrow, 2),
             _ => {
                 let t = match c {
                     '(' => Tok::LParen,
                     ')' => Tok::RParen,
                     '{' => Tok::LBrace,
                     '}' => Tok::RBrace,
+                    '[' => Tok::LBracket,
+                    ']' => Tok::RBracket,
                     ',' => Tok::Comma,
                     ':' => Tok::Colon,
                     ';' => Tok::Semi,
+                    '.' => Tok::Dot,
+                    '?' => Tok::Question,
                     '+' => Tok::Plus,
                     '-' => Tok::Minus,
                     '*' => Tok::Star,
@@ -325,9 +374,15 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
                     '>' => Tok::Gt,
                     '!' => Tok::Bang,
                     _ => {
-                        push_diag(&mut diags, Diag::new("E0001", format!("unexpected character `{c}`"), l, c0));
+                        push_diag(
+                            &mut diags,
+                            Diag::new(
+                                "E0001",
+                                format!("unexpected character `{c}`"),
+                                Span::new(offsets[i], offsets[i + 1]),
+                            ),
+                        );
                         i += 1;
-                        col += 1;
                         continue;
                     }
                 };
@@ -335,11 +390,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Vec<Diag>> {
             }
         };
         i += len;
-        col += len as u32;
-        out.push(Token { tok, line: l, col: c0 });
+        out.push(Token { tok, span: Span::new(offsets[start], offsets[i]) });
     }
 
-    out.push(Token { tok: Tok::Eof, line, col });
+    out.push(Token { tok: Tok::Eof, span: Span::new(src.len(), src.len()) });
     if diags.is_empty() {
         Ok(out)
     } else {

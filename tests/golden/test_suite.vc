@@ -1,0 +1,39 @@
+fn test_arithmetic() {
+    assert_eq(2 + 2, 4, "add");
+}
+fn test_strings() {
+    assert_eq("a" + "b", "ab", "concat");
+}
+fn test_collections() {
+    var v: Vec<i64> = Vec::new();
+    push(v, 1);
+    assert_eq(len(v), 1, "len");
+}
+fn test_options() {
+    let x: Option<i64> = Option::Some(3);
+    match (x) {
+        Option::Some(n) => {
+            assert_eq(n, 3, "some");
+        }
+        Option::None => {
+            assert(false, "none");
+        }
+    }
+}
+fn test_file_roundtrip() {
+    match (write_file("/tmp/vice-golden-test-suite.txt", "ok")) {
+        Result::Ok(u) => {
+        }
+        Result::Err(e) => {
+            assert(false, "write");
+        }
+    }
+    match (read_file("/tmp/vice-golden-test-suite.txt")) {
+        Result::Ok(s) => {
+            assert_eq(s, "ok", "read");
+        }
+        Result::Err(e) => {
+            assert(false, "read");
+        }
+    }
+}
