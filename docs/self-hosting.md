@@ -13,7 +13,7 @@ and re-run the full gate. Never change stage0 silently.
 ## Host toolchain and runtime dependencies
 
 Linux x86-64 is required. The self-hosted compiler invokes the host tools by
-fixed command names: GNU `as`, linker driver `cc`, `find` (project formatting),
+fixed command names: GNU `as`, linker driver `cc`, `find` (project formatting), `mkdir` (`vice create`),
 `mktemp` (temporary build/run paths), `env` (subprocess environment control),
 and `rmdir` (temporary build-directory cleanup). `cc` is used only as the
 linker driver; no C source is generated. `CC` is not read. The compiler assumes

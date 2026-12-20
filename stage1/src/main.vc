@@ -241,6 +241,76 @@ fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> 
         }
     }
 }
+fn valid_project_name(name: String) -> bool {
+    if (len(name) == 0 || name == "." || name == "..") {
+        return false;
+    }
+    var i = 0;
+    while (i<len(name)) {
+        let c = byte_at(name, i);
+        if (!((c >= 48 && c <= 57) ||(c >= 65 && c <= 90) ||(c >= 97 && c <= 122) || c == 95 || c == 45)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+fn create_project(name: String) -> i64 {
+    if (!valid_project_name(name)) {
+        eprint("error: invalid project name `" + name + "` (use letters, digits, `_`, or `-`)");
+        return 2;
+    }
+    var margs: Vec<String> = Vec::new();
+    push(margs, name);
+    match (run_process("mkdir", margs)) {
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                eprint("error: cannot create directory `" + name + "`");
+                return 2;
+            }
+        }
+        Result::Err(e) => {
+            eprint("error: cannot create directory `" + name + "`: " + e);
+            return 2;
+        }
+    }
+    let src_dir = path_join(name, "src");
+    var sargs: Vec<String> = Vec::new();
+    push(sargs, src_dir);
+    match (run_process("mkdir", sargs)) {
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                eprint("error: cannot create directory `" + src_dir + "`");
+                let ig = remove_file(name);
+                return 2;
+            }
+        }
+        Result::Err(e) => {
+            eprint("error: cannot create directory `" + src_dir + "`: " + e);
+            return 2;
+        }
+    }
+    let manifest = "name = \"" + name + "\"\nversion = \"0.1.0\"\n";
+    let main_src = "fn main() {\n    print(\"Hello, Vice!\");\n}\n";
+    match (write_file(path_join(name, "vice.toml"), manifest)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            eprint("error: cannot write vice.toml: " + e);
+            return 2;
+        }
+    }
+    match (write_file(path_join(src_dir, "main.vc"), main_src)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            eprint("error: cannot write src/main.vc: " + e);
+            return 2;
+        }
+    }
+    print("Created project `" + name + "`");
+    return 0;
+}
 fn main() {
     let av = args();
     var argv: Vec<String> = Vec::new();
@@ -270,6 +340,17 @@ fn main() {
         exit(2);
     }
     let cmd = rest[0];
+    if (cmd == "create") {
+        if (len(rest) != 2) {
+            eprint("usage: vice create <project-name>");
+            exit(2);
+        }
+        let crc = create_project(rest[1]);
+        if (crc != 0) {
+            exit(crc);
+        }
+        return;
+    }
     if (cmd == "fmt") {
         var check = false;
         var path = "";

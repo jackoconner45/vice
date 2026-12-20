@@ -24,7 +24,7 @@ Self-hosting is complete: stage0 builds stage1, stage1 builds stage2, stage2 bui
 
 ## Quick start
 
-Requires a Rust toolchain (only to build the frozen stage0 bootstrap once), GNU `as`, a `cc` linker driver (no C source is generated; `cc` only links the assembled object against libc), and the standard Linux tools `find`, `mktemp`, `env`, and `rmdir` (`/tmp` and `/dev/stdout`/`/dev/stderr` are used). The assembler and linker are invoked as fixed `as` and `cc` commands; `CC` is not read. Linux x86-64 only for now.
+Requires a Rust toolchain (only to build the frozen stage0 bootstrap once), GNU `as`, a `cc` linker driver (no C source is generated; `cc` only links the assembled object against libc), and the standard Linux tools `find`, `mkdir`, `mktemp`, `env`, and `rmdir` (`/tmp` and `/dev/stdout`/`/dev/stderr` are used). The assembler and linker are invoked as fixed `as` and `cc` commands; `CC` is not read. Linux x86-64 only for now.
 
 ```sh
 # Bootstrap the Vice-written compiler using frozen stage0
@@ -76,6 +76,7 @@ vice build <file.vc> [-o out]   # compile to a native executable (default: ./<st
 vice check <file.vc>            # typecheck only; silent on success, never runs main
 vice fmt [--check] <file.vc>    # canonical formatter (in place, or --check for CI)
 vice test <file.vc>             # discover and run fn test_* functions
+vice create <name>              # create ./<name>/ with vice.toml and src/main.vc
 vice run <file.vc> [args...]    # pass process arguments to the program
 vice check|run|build|test       # no file argument: use vice.toml entry (src/main.vc)
 vice fmt [--check]              # no path: format all src/*.vc in the vice.toml project

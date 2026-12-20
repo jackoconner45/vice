@@ -137,6 +137,26 @@ else
   bad "build corpus/main.vc exit $rc: $(<"$work/err")"
 fi
 
+# --- vice create ------------------------------------------------------------
+rm -rf "$work/create-parent"
+mkdir -p "$work/create-parent"
+(
+  cd "$work/create-parent" || exit 1
+  "$VICE" create demo >"$work/out" 2>"$work/err" || exit 1
+  [[ -f demo/vice.toml && -f demo/src/main.vc ]] || exit 1
+  cd demo || exit 1
+  "$VICE" check >"$work/out" 2>"$work/err" || exit 1
+  "$VICE" run >"$work/out" 2>"$work/err" || exit 1
+  [[ "$(<"$work/out")" == "Hello, Vice!" ]] || exit 1
+  "$VICE" build >"$work/out" 2>"$work/err" || exit 1
+  [[ -x ./demo && "$(./demo)" == "Hello, Vice!" ]] || exit 1
+)
+if [[ $? -eq 0 ]]; then ok; else bad "vice create project"; fi
+(cd "$work/create-parent" && "$VICE" create demo) >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 ]]; then ok; else bad "vice create existing dir exit $rc (want 2)"; fi
+(cd "$work/create-parent" && "$VICE" create "bad/name") >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 ]]; then ok; else bad "vice create invalid name exit $rc (want 2)"; fi
+
 # --- Misc programs ----------------------------------------------------------
 "$VICE" run hello.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && "$(<"$work/out")" == "Hello, Vice!" && ! -s "$work/err" ]]; then ok; else bad "run hello.vc"; fi
