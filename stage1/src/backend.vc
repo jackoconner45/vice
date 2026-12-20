@@ -1600,66 +1600,6 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = emit_len_rax(e, f, args[0], t);
         return e_store_rax(e, dst);
     }
-    if (callee == "is_empty") {
-        let t = f.slots[args[0]];
-        e = emit_len_rax(e, f, args[0], t);
-        e = e_push_text(e, "    testq %rax, %rax\n    sete %al\n    movzbl %al, %eax\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "byte_at") {
-        let sr = make_error_stub(e, "E0701", "string index out of bounds", "string index out of bounds", span);
-        let __h19_lbl = sr.lbl;
-        e = sr.e;
-        let stub = __h19_lbl;
-        let so = slot_off(args[0]);
-        let io = slot_off(args[1]);
-        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    movq " + to_string(io) + "(%rbp), %rsi\n    leaq " + stub + "(%rip), %rdx\n    call vice_str_byte_at\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "slice") {
-        let sr = make_error_stub(e, "E0702", "invalid string slice", "invalid string slice", span);
-        let __h20_lbl = sr.lbl;
-        e = sr.e;
-        let stub = __h20_lbl;
-        let so = slot_off(args[0]);
-        let ao = slot_off(args[1]);
-        let bo = slot_off(args[2]);
-        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    movq " + to_string(ao) + "(%rbp), %rsi\n    movq " + to_string(bo) + "(%rbp), %rdx\n    leaq " + stub + "(%rip), %rcx\n    call vice_str_slice\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "to_i64") {
-        let ol = e_ops_label(e, ret_ty);
-        let __h21_val = ol.val;
-        e = ol.e;
-        let ops = __h21_val;
-        let so = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_str_to_i64\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "to_f64") {
-        let ol = e_ops_label(e, ret_ty);
-        let __h22_val = ol.val;
-        e = ol.e;
-        let ops = __h22_val;
-        let so = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_str_to_f64\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "from_byte") {
-        let sr = make_error_stub(e, "E0704", "byte value out of range", "byte value out of range", span);
-        let __h23_lbl = sr.lbl;
-        e = sr.e;
-        let stub = __h23_lbl;
-        let co = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    leaq " + stub + "(%rip), %rsi\n    call vice_str_from_byte\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "join") {
-        let vo = slot_off(args[0]);
-        let so = slot_off(args[1]);
-        e = e_push_text(e, "    movq " + to_string(vo) + "(%rbp), %rdi\n    movq " + to_string(so) + "(%rbp), %rsi\n    call vice_str_join\n");
-        return e_store_rax(e, dst);
-    }
     if (callee == "to_string") {
         let t = f.slots[args[0]];
         let ao = slot_off(args[0]);
@@ -1684,6 +1624,33 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
             }
         }
         return e;
+    }
+    if (callee == "byte_at") {
+        let sr = make_error_stub(e, "E0701", "string index out of bounds", "string index out of bounds", span);
+        let __h19_lbl = sr.lbl;
+        e = sr.e;
+        let stub = __h19_lbl;
+        let so = slot_off(args[0]);
+        let io = slot_off(args[1]);
+        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    movq " + to_string(io) + "(%rbp), %rsi\n    leaq " + stub + "(%rip), %rdx\n    call vice_str_byte_at\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "slice") {
+        let sr = make_error_stub(e, "E0702", "invalid string slice", "invalid string slice", span);
+        let __h20_lbl = sr.lbl;
+        e = sr.e;
+        let stub = __h20_lbl;
+        let so = slot_off(args[0]);
+        let ao = slot_off(args[1]);
+        let bo = slot_off(args[2]);
+        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    movq " + to_string(ao) + "(%rbp), %rsi\n    movq " + to_string(bo) + "(%rbp), %rdx\n    leaq " + stub + "(%rip), %rcx\n    call vice_str_slice\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "join") {
+        let vo = slot_off(args[0]);
+        let so = slot_off(args[1]);
+        e = e_push_text(e, "    movq " + to_string(vo) + "(%rbp), %rdi\n    movq " + to_string(so) + "(%rbp), %rsi\n    call vice_str_join\n");
+        return e_store_rax(e, dst);
     }
     if (callee == "get") {
         let t = f.slots[args[0]];
@@ -1711,6 +1678,13 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = e_push_text(e, "    movq " + to_string(mo) + "(%rbp), %rdi\n    movq " + to_string(ko) + "(%rbp), %rsi\n    call vice_map_contains_key\n");
         return e_store_rax(e, dst);
     }
+    if (callee == "exit") {
+        let co = slot_off(args[0]);
+        e = e_push_text(e, "    xorl %eax, %eax\n");
+        e = e_store_rax(e, dst);
+        e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    call exit@PLT\n");
+        return e;
+    }
     if (callee == "read_file") {
         let ol = e_ops_label(e, ret_ty);
         let __h25_val = ol.val;
@@ -1718,6 +1692,15 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let ops = __h25_val;
         let po = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_read_file\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "remove_file") {
+        let ol = e_ops_label(e, ret_ty);
+        let __h27_val = ol.val;
+        e = ol.e;
+        let ops = __h27_val;
+        let po = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_remove_file\n");
         return e_store_rax(e, dst);
     }
     if (callee == "write_file") {
@@ -1730,13 +1713,76 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    movq " + to_string(co) + "(%rbp), %rsi\n    leaq " + ops + "(%rip), %rdx\n    call vice_write_file\n");
         return e_store_rax(e, dst);
     }
-    if (callee == "remove_file") {
+    if (callee == "run_process") {
         let ol = e_ops_label(e, ret_ty);
-        let __h27_val = ol.val;
+        let __h33_val = ol.val;
         e = ol.e;
-        let ops = __h27_val;
+        let ops = __h33_val;
+        var rrta: Vec<Ty> = Vec::new();
+        let rrty = Ty::Struct("RunResult", rrta);
+        let rl = e_ops_label(e, rrty);
+        let __k20023_val = rl.val;
+        e = rl.e;
+        let rrops = __k20023_val;
         let po = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_remove_file\n");
+        let ao = slot_off(args[1]);
+        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    movq " + to_string(ao) + "(%rbp), %rsi\n    leaq " + ops + "(%rip), %rdx\n    leaq " + rrops + "(%rip), %rcx\n    call vice_run_process\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "from_byte") {
+        let sr = make_error_stub(e, "E0704", "byte value out of range", "byte value out of range", span);
+        let __h23_lbl = sr.lbl;
+        e = sr.e;
+        let stub = __h23_lbl;
+        let co = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    leaq " + stub + "(%rip), %rsi\n    call vice_str_from_byte\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "args") {
+        let et = Ty::String;
+        let el = e_ops_label(e, et);
+        let __h30_val = el.val;
+        e = el.e;
+        let eops = __h30_val;
+        let vty = Ty::Vec(et);
+        let vl = e_ops_label(e, vty);
+        let __k20022_val = vl.val;
+        e = vl.e;
+        let vops = __k20022_val;
+        e = e_push_text(e, "    leaq " + eops + "(%rip), %rdi\n    leaq " + vops + "(%rip), %rsi\n    call vice_args\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "get_env") {
+        let ol = e_ops_label(e, ret_ty);
+        let __h31_val = ol.val;
+        e = ol.e;
+        let ops = __h31_val;
+        let no = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(no) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_get_env\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "read_line") {
+        let ol = e_ops_label(e, ret_ty);
+        let __h32_val = ol.val;
+        e = ol.e;
+        let ops = __h32_val;
+        e = e_push_text(e, "    leaq " + ops + "(%rip), %rdi\n    call vice_read_line\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "write_stdout") {
+        let so = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    call vice_write_stdout\n    xorl %eax, %eax\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "file_exists") {
+        let po = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    call vice_file_exists\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "is_empty") {
+        let t = f.slots[args[0]];
+        e = emit_len_rax(e, f, args[0], t);
+        e = e_push_text(e, "    testq %rax, %rax\n    sete %al\n    movzbl %al, %eax\n");
         return e_store_rax(e, dst);
     }
     if (callee == "assert") {
@@ -1773,52 +1819,22 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = e_push_text(e, "    xorl %eax, %eax\n");
         return e_store_rax(e, dst);
     }
-    if (callee == "args") {
-        let et = Ty::String;
-        let el = e_ops_label(e, et);
-        let __h30_val = el.val;
-        e = el.e;
-        let eops = __h30_val;
-        let vty = Ty::Vec(et);
-        let vl = e_ops_label(e, vty);
-        let __k20022_val = vl.val;
-        e = vl.e;
-        let vops = __k20022_val;
-        e = e_push_text(e, "    leaq " + eops + "(%rip), %rdi\n    leaq " + vops + "(%rip), %rsi\n    call vice_args\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "get_env") {
+    if (callee == "to_i64") {
         let ol = e_ops_label(e, ret_ty);
-        let __h31_val = ol.val;
+        let __h21_val = ol.val;
         e = ol.e;
-        let ops = __h31_val;
-        let no = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(no) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_get_env\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "exit") {
-        let co = slot_off(args[0]);
-        e = e_push_text(e, "    xorl %eax, %eax\n");
-        e = e_store_rax(e, dst);
-        e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    call exit@PLT\n");
-        return e;
-    }
-    if (callee == "write_stdout") {
+        let ops = __h21_val;
         let so = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    call vice_write_stdout\n    xorl %eax, %eax\n");
+        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_str_to_i64\n");
         return e_store_rax(e, dst);
     }
-    if (callee == "read_line") {
+    if (callee == "to_f64") {
         let ol = e_ops_label(e, ret_ty);
-        let __h32_val = ol.val;
+        let __h22_val = ol.val;
         e = ol.e;
-        let ops = __h32_val;
-        e = e_push_text(e, "    leaq " + ops + "(%rip), %rdi\n    call vice_read_line\n");
-        return e_store_rax(e, dst);
-    }
-    if (callee == "file_exists") {
-        let po = slot_off(args[0]);
-        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    call vice_file_exists\n");
+        let ops = __h22_val;
+        let so = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_str_to_f64\n");
         return e_store_rax(e, dst);
     }
     if (callee == "time_now_ms") {
@@ -1836,22 +1852,6 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = e_store_rax(e, dst);
         e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    call exit@PLT\n");
         return e;
-    }
-    if (callee == "run_process") {
-        let ol = e_ops_label(e, ret_ty);
-        let __h33_val = ol.val;
-        e = ol.e;
-        let ops = __h33_val;
-        var rrta: Vec<Ty> = Vec::new();
-        let rrty = Ty::Struct("RunResult", rrta);
-        let rl = e_ops_label(e, rrty);
-        let __k20023_val = rl.val;
-        e = rl.e;
-        let rrops = __k20023_val;
-        let po = slot_off(args[0]);
-        let ao = slot_off(args[1]);
-        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    movq " + to_string(ao) + "(%rbp), %rsi\n    leaq " + ops + "(%rip), %rdx\n    leaq " + rrops + "(%rip), %rcx\n    call vice_run_process\n");
-        return e_store_rax(e, dst);
     }
     return e;
 }

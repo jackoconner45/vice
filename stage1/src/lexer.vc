@@ -391,8 +391,9 @@ fn lex(src: String) -> LexResult {
     var out: Vec<Token> = Vec::new();
     var tagv: Vec<i64> = Vec::new();
     var diags: Vec<Diag> = Vec::new();
+    var ndiags = 0;
     var stop = false;
-    while (i<n && len(diags)<20 && !stop) {
+    while (i<n && ndiags<20 && !stop) {
         let b = byte_at(src, i);
         if (b == 32 || b == 9 || b == 13 || b == 10) {
             i = i + 1;
@@ -423,6 +424,7 @@ fn lex(src: String) -> LexResult {
             }
             if (!closed) {
                 push(diags, diag_new("E0002", "unterminated block comment", span_new(start, len(src))));
+                ndiags = ndiags + 1;
                 stop = true;
             }
         } else if ((b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95) {
@@ -490,6 +492,7 @@ fn lex(src: String) -> LexResult {
                     }
                     Option::None => {
                         push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span_new(start, i)));
+                        ndiags = ndiags + 1;
                     }
                 }
             } else {
@@ -503,6 +506,7 @@ fn lex(src: String) -> LexResult {
                     Option::None => {
                         let text = slice(src, start, i);
                         push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(start, i)));
+                        ndiags = ndiags + 1;
                     }
                 }
             }
@@ -525,6 +529,7 @@ fn lex(src: String) -> LexResult {
                     scanning = false;
                 } else if (c == 10) {
                     push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", span_new(start, i)));
+                    ndiags = ndiags + 1;
                     errored = true;
                     scanning = false;
                 } else if (c == 92) {
@@ -580,6 +585,7 @@ fn lex(src: String) -> LexResult {
                             }
                             let ch = slice(src, i + 1, i + 1 + utf8_len(byte_at(src, i + 1)));
                             push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", span_new(i, i + 2)));
+                            ndiags = ndiags + 1;
                             i = i + 2;
                             chunk_start = i;
                         }
@@ -599,6 +605,7 @@ fn lex(src: String) -> LexResult {
             if (!errored) {
                 if (!closed) {
                     push(diags, diag_new("E0004", "unterminated string literal", span_new(start, n)));
+                    ndiags = ndiags + 1;
                 } else {
                     var text_s = "";
                     if (len(parts) == 0) {
@@ -779,6 +786,7 @@ fn lex(src: String) -> LexResult {
                 let clen = utf8_len(b);
                 let ch = slice(src, i, i + clen);
                 push(diags, diag_new("E0001", "unexpected character `" + ch + "`", span_new(i, i + clen)));
+                ndiags = ndiags + 1;
                 i = i + clen;
             }
         }

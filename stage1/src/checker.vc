@@ -4572,39 +4572,6 @@ fn expect_ty(ck_in: Checker, func: String, what: String, actual: Ty, expected: T
 fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
     var c = ck_in;
     var args = args_in;
-    if (name == "print" || name == "eprint") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h67_args = ar.args;
-        let __h67_ok = ar.ok;
-        c = ar.ck;
-        args = __h67_args;
-        if (!__h67_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let er = expr(c, args[0], Option::None);
-        let __k20027_expr = er.expr;
-        let __k20028_ty = er.ty;
-        c = er.ck;
-        args[0] = __k20027_expr;
-        let t = __k20028_ty;
-        if (ty_is_error(t)) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        if (t == Ty::I64 || t == Ty::F64 || t == Ty::Bool || t == Ty::String) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Unit
-            };
-        }
-        c = ck_push_diag(c, diag_new("E0204", "`" + name + "` cannot print a value of type `" + ty_name(t) + "`", s0));
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
     if (name == "len") {
         let ar = builtin_arity(c, name, args, 1, span);
         let __h68_args = ar.args;
@@ -4657,57 +4624,101 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             }
         }
     }
-    if (name == "is_empty") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h69_args = ar.args;
-        let __h69_ok = ar.ok;
+    if (name == "push") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        let __h78_args = ar.args;
+        let __h78_ok = ar.ok;
         c = ar.ck;
-        args = __h69_args;
-        if (!__h69_ok) {
+        args = __h78_args;
+        if (!__h78_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
-        let er = expr(c, args[0], Option::None);
-        let __k20031_expr = er.expr;
-        let __k20032_ty = er.ty;
-        c = er.ck;
-        args[0] = __k20031_expr;
-        let t = __k20032_ty;
-        match (t) {
-            Ty::String => {
+        let s1 = args[1].span;
+        let mr = check_mut_receiver(c, args[0], "push");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        let __k20072_expr = e0.expr;
+        let __k20073_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20072_expr;
+        match (__k20073_ty) {
+            Ty::Vec(elem) => {
+                let e1 = expr(c, args[1], Option::Some(elem));
+                let __k20074_expr = e1.expr;
+                let __k20075_ty = e1.ty;
+                c = e1.ck;
+                args[1] = __k20074_expr;
+                if (!ty_is_error(__k20075_ty) && __k20075_ty != elem) {
+                    let msg = "`push` expects `" + ty_name(elem) + "`, found `" + ty_name(__k20075_ty) + "`";
+                    c = ck_push_diag(c, diag_new("E0204", msg, s1));
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Error
+                    };
+                } else if (ty_is_error(__k20075_ty)) {
+                    return ArgRes {
+                        ck: c, args: args, ty: Ty::Error
+                    };
+                }
                 return ArgRes {
-                    ck: c, args: args, ty: Ty::Bool
-                };
-            }
-            Ty::Vec(_) => {
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Bool
-                };
-            }
-            Ty::Array(_, _) => {
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Bool
-                };
-            }
-            Ty::Map(_, _) => {
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Bool
+                    ck: c, args: args, ty: Ty::Unit
                 };
             }
             Ty::Error => {
+                let e1 = expr(c, args[1], Option::None);
+                let __k20076_expr = e1.expr;
+                c = e1.ck;
+                args[1] = __k20076_expr;
                 return ArgRes {
                     ck: c, args: args, ty: Ty::Error
                 };
             }
             _ => {
-                c = ck_push_diag(c, diag_new("E0204", "`is_empty` cannot apply to `" + ty_name(t) + "`", s0));
+                let e1 = expr(c, args[1], Option::None);
+                let __k20077_expr = e1.expr;
+                c = e1.ck;
+                args[1] = __k20077_expr;
+                c = ck_push_diag(c, diag_new("E0204", "`push` expects `Vec<T>`, found `" + ty_name(__k20073_ty) + "`", s0));
                 return ArgRes {
                     ck: c, args: args, ty: Ty::Error
                 };
             }
         }
+    }
+    if (name == "to_string") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h76_args = ar.args;
+        let __h76_ok = ar.ok;
+        c = ar.ck;
+        args = __h76_args;
+        if (!__h76_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::None);
+        let __k20060_expr = e0.expr;
+        let __k20061_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20060_expr;
+        let t = __k20061_ty;
+        if (ty_is_error(t)) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        if (t == Ty::I64 || t == Ty::F64 || t == Ty::Bool || t == Ty::String) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        c = ck_push_diag(c, diag_new("E0204", "`to_string` cannot convert `" + ty_name(t) + "`", s0));
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
     }
     if (name == "byte_at") {
         let ar = builtin_arity(c, name, args, 2, span);
@@ -4792,93 +4803,6 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             ck: c, args: args, ty: Ty::Error
         };
     }
-    if (name == "to_i64") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h72_args = ar.args;
-        let __h72_ok = ar.ok;
-        c = ar.ck;
-        args = __h72_args;
-        if (!__h72_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::None);
-        let __k20046_expr = e0.expr;
-        let __k20047_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20046_expr;
-        let k = expect_ty(c, "to_i64", "argument", __k20047_ty, Ty::String, s0);
-        let __k20048_val = k.val;
-        c = k.ck;
-        if (__k20048_val) {
-            return ArgRes {
-                ck: c, args: args, ty: option_ty(Ty::I64)
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
-    if (name == "to_f64") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h73_args = ar.args;
-        let __h73_ok = ar.ok;
-        c = ar.ck;
-        args = __h73_args;
-        if (!__h73_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::None);
-        let __k20049_expr = e0.expr;
-        let __k20050_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20049_expr;
-        let k = expect_ty(c, "to_f64", "argument", __k20050_ty, Ty::String, s0);
-        let __k20051_val = k.val;
-        c = k.ck;
-        if (__k20051_val) {
-            return ArgRes {
-                ck: c, args: args, ty: option_ty(Ty::F64)
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
-    if (name == "from_byte") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h74_args = ar.args;
-        let __h74_ok = ar.ok;
-        c = ar.ck;
-        args = __h74_args;
-        if (!__h74_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::I64));
-        let __k20052_expr = e0.expr;
-        let __k20053_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20052_expr;
-        let k = expect_ty(c, "from_byte", "argument", __k20053_ty, Ty::I64, s0);
-        let __k20054_val = k.val;
-        c = k.ck;
-        if (__k20054_val) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::String
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
     if (name == "join") {
         let ar = builtin_arity(c, name, args, 2, span);
         let __h75_args = ar.args;
@@ -4929,39 +4853,6 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
                 ck: c, args: args, ty: Ty::String
             };
         }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
-    if (name == "to_string") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h76_args = ar.args;
-        let __h76_ok = ar.ok;
-        c = ar.ck;
-        args = __h76_args;
-        if (!__h76_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::None);
-        let __k20060_expr = e0.expr;
-        let __k20061_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20060_expr;
-        let t = __k20061_ty;
-        if (ty_is_error(t)) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        if (t == Ty::I64 || t == Ty::F64 || t == Ty::Bool || t == Ty::String) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::String
-            };
-        }
-        c = ck_push_diag(c, diag_new("E0204", "`to_string` cannot convert `" + ty_name(t) + "`", s0));
         return ArgRes {
             ck: c, args: args, ty: Ty::Error
         };
@@ -5042,68 +4933,125 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             }
         }
     }
-    if (name == "push") {
+    if (name == "contains_key") {
         let ar = builtin_arity(c, name, args, 2, span);
-        let __h78_args = ar.args;
-        let __h78_ok = ar.ok;
+        let __h83_args = ar.args;
+        let __h83_ok = ar.ok;
         c = ar.ck;
-        args = __h78_args;
-        if (!__h78_ok) {
+        args = __h83_args;
+        if (!__h83_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
         let s1 = args[1].span;
-        let mr = check_mut_receiver(c, args[0], "push");
-        c = mr.ck;
         let e0 = expr(c, args[0], Option::None);
-        let __k20072_expr = e0.expr;
-        let __k20073_ty = e0.ty;
+        let __k20106_expr = e0.expr;
+        let __k20107_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20072_expr;
-        match (__k20073_ty) {
-            Ty::Vec(elem) => {
-                let e1 = expr(c, args[1], Option::Some(elem));
-                let __k20074_expr = e1.expr;
-                let __k20075_ty = e1.ty;
+        args[0] = __k20106_expr;
+        match (__k20107_ty) {
+            Ty::Map(k, _) => {
+                let e1 = expr(c, args[1], Option::Some(k));
+                let __k20108_expr = e1.expr;
+                let __k20109_ty = e1.ty;
                 c = e1.ck;
-                args[1] = __k20074_expr;
-                if (!ty_is_error(__k20075_ty) && __k20075_ty != elem) {
-                    let msg = "`push` expects `" + ty_name(elem) + "`, found `" + ty_name(__k20075_ty) + "`";
-                    c = ck_push_diag(c, diag_new("E0204", msg, s1));
+                args[1] = __k20108_expr;
+                let kk = expect_ty(c, "contains_key", "key", __k20109_ty, k, s1);
+                let __k20110_val = kk.val;
+                c = kk.ck;
+                if (__k20110_val) {
                     return ArgRes {
-                        ck: c, args: args, ty: Ty::Error
-                    };
-                } else if (ty_is_error(__k20075_ty)) {
-                    return ArgRes {
-                        ck: c, args: args, ty: Ty::Error
+                        ck: c, args: args, ty: Ty::Bool
                     };
                 }
                 return ArgRes {
-                    ck: c, args: args, ty: Ty::Unit
+                    ck: c, args: args, ty: Ty::Error
                 };
             }
             Ty::Error => {
                 let e1 = expr(c, args[1], Option::None);
-                let __k20076_expr = e1.expr;
+                let __k20111_expr = e1.expr;
                 c = e1.ck;
-                args[1] = __k20076_expr;
+                args[1] = __k20111_expr;
                 return ArgRes {
                     ck: c, args: args, ty: Ty::Error
                 };
             }
             _ => {
                 let e1 = expr(c, args[1], Option::None);
-                let __k20077_expr = e1.expr;
+                let __k20112_expr = e1.expr;
                 c = e1.ck;
-                args[1] = __k20077_expr;
-                c = ck_push_diag(c, diag_new("E0204", "`push` expects `Vec<T>`, found `" + ty_name(__k20073_ty) + "`", s0));
+                args[1] = __k20112_expr;
+                c = ck_push_diag(c, diag_new("E0204", "`contains_key` expects `Map<K, V>`, found `" + ty_name(__k20107_ty) + "`", s0));
                 return ArgRes {
                     ck: c, args: args, ty: Ty::Error
                 };
             }
         }
+    }
+    if (name == "print" || name == "eprint") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h67_args = ar.args;
+        let __h67_ok = ar.ok;
+        c = ar.ck;
+        args = __h67_args;
+        if (!__h67_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let er = expr(c, args[0], Option::None);
+        let __k20027_expr = er.expr;
+        let __k20028_ty = er.ty;
+        c = er.ck;
+        args[0] = __k20027_expr;
+        let t = __k20028_ty;
+        if (ty_is_error(t)) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        if (t == Ty::I64 || t == Ty::F64 || t == Ty::Bool || t == Ty::String) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        c = ck_push_diag(c, diag_new("E0204", "`" + name + "` cannot print a value of type `" + ty_name(t) + "`", s0));
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "exit") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h92_args = ar.args;
+        let __h92_ok = ar.ok;
+        c = ar.ck;
+        args = __h92_args;
+        if (!__h92_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::I64));
+        let __k20148_expr = e0.expr;
+        let __k20149_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20148_expr;
+        let k = expect_ty(c, "exit", "code", __k20149_ty, Ty::I64, s0);
+        let __k20150_val = k.val;
+        c = k.ck;
+        if (__k20150_val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
     }
     if (name == "pop") {
         let ar = builtin_arity(c, name, args, 1, span);
@@ -5220,49 +5168,6 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             }
         }
     }
-    if (name == "clear") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h81_args = ar.args;
-        let __h81_ok = ar.ok;
-        c = ar.ck;
-        args = __h81_args;
-        if (!__h81_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let mr = check_mut_receiver(c, args[0], "clear");
-        c = mr.ck;
-        let e0 = expr(c, args[0], Option::None);
-        let __k20092_expr = e0.expr;
-        let __k20093_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20092_expr;
-        match (__k20093_ty) {
-            Ty::Vec(_) => {
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Unit
-                };
-            }
-            Ty::Map(_, _) => {
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Unit
-                };
-            }
-            Ty::Error => {
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Unit
-                };
-            }
-            _ => {
-                c = ck_push_diag(c, diag_new("E0204", "`clear` expects `Vec<T>` or `Map<K, V>`, found `" + ty_name(__k20093_ty) + "`", s0));
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Error
-                };
-            }
-        }
-    }
     if (name == "insert") {
         let ar = builtin_arity(c, name, args, 3, span);
         let __h82_args = ar.args;
@@ -5340,63 +5245,101 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             }
         }
     }
-    if (name == "contains_key") {
-        let ar = builtin_arity(c, name, args, 2, span);
-        let __h83_args = ar.args;
-        let __h83_ok = ar.ok;
+    if (name == "read_file") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h85_args = ar.args;
+        let __h85_ok = ar.ok;
         c = ar.ck;
-        args = __h83_args;
-        if (!__h83_ok) {
+        args = __h85_args;
+        if (!__h85_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        let __k20120_expr = e0.expr;
+        let __k20121_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20120_expr;
+        let k = expect_ty(c, "read_file", "path", __k20121_ty, Ty::String, s0);
+        let __k20122_val = k.val;
+        c = k.ck;
+        if (__k20122_val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "remove_file") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h87_args = ar.args;
+        let __h87_ok = ar.ok;
+        c = ar.ck;
+        args = __h87_args;
+        if (!__h87_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        let __k20129_expr = e0.expr;
+        let __k20130_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20129_expr;
+        let k = expect_ty(c, "remove_file", "path", __k20130_ty, Ty::String, s0);
+        let __k20131_val = k.val;
+        c = k.ck;
+        if (__k20131_val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::Unit, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "write_file") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        let __h86_args = ar.args;
+        let __h86_ok = ar.ok;
+        c = ar.ck;
+        args = __h86_args;
+        if (!__h86_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
         let s1 = args[1].span;
-        let e0 = expr(c, args[0], Option::None);
-        let __k20106_expr = e0.expr;
-        let __k20107_ty = e0.ty;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        let __k20123_expr = e0.expr;
+        let __k20124_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20106_expr;
-        match (__k20107_ty) {
-            Ty::Map(k, _) => {
-                let e1 = expr(c, args[1], Option::Some(k));
-                let __k20108_expr = e1.expr;
-                let __k20109_ty = e1.ty;
-                c = e1.ck;
-                args[1] = __k20108_expr;
-                let kk = expect_ty(c, "contains_key", "key", __k20109_ty, k, s1);
-                let __k20110_val = kk.val;
-                c = kk.ck;
-                if (__k20110_val) {
-                    return ArgRes {
-                        ck: c, args: args, ty: Ty::Bool
-                    };
-                }
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Error
-                };
-            }
-            Ty::Error => {
-                let e1 = expr(c, args[1], Option::None);
-                let __k20111_expr = e1.expr;
-                c = e1.ck;
-                args[1] = __k20111_expr;
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Error
-                };
-            }
-            _ => {
-                let e1 = expr(c, args[1], Option::None);
-                let __k20112_expr = e1.expr;
-                c = e1.ck;
-                args[1] = __k20112_expr;
-                c = ck_push_diag(c, diag_new("E0204", "`contains_key` expects `Map<K, V>`, found `" + ty_name(__k20107_ty) + "`", s0));
-                return ArgRes {
-                    ck: c, args: args, ty: Ty::Error
-                };
-            }
+        args[0] = __k20123_expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::String));
+        let __k20125_expr = e1.expr;
+        let __k20126_ty = e1.ty;
+        c = e1.ck;
+        args[1] = __k20125_expr;
+        let k0 = expect_ty(c, "write_file", "path", __k20124_ty, Ty::String, s0);
+        let __k20127_val = k0.val;
+        c = k0.ck;
+        let k1 = expect_ty(c, "write_file", "contents", __k20126_ty, Ty::String, s1);
+        let __k20128_val = k1.val;
+        c = k1.ck;
+        if (__k20127_val && __k20128_val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::Unit, Ty::String)
+            };
         }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
     }
     if (name == "remove") {
         let ar = builtin_arity(c, name, args, 2, span);
@@ -5458,42 +5401,13 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             }
         }
     }
-    if (name == "read_file") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h85_args = ar.args;
-        let __h85_ok = ar.ok;
-        c = ar.ck;
-        args = __h85_args;
-        if (!__h85_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20120_expr = e0.expr;
-        let __k20121_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20120_expr;
-        let k = expect_ty(c, "read_file", "path", __k20121_ty, Ty::String, s0);
-        let __k20122_val = k.val;
-        c = k.ck;
-        if (__k20122_val) {
-            return ArgRes {
-                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
-    if (name == "write_file") {
+    if (name == "run_process") {
         let ar = builtin_arity(c, name, args, 2, span);
-        let __h86_args = ar.args;
-        let __h86_ok = ar.ok;
+        let __h99_args = ar.args;
+        let __h99_ok = ar.ok;
         c = ar.ck;
-        args = __h86_args;
-        if (!__h86_ok) {
+        args = __h99_args;
+        if (!__h99_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
@@ -5501,58 +5415,240 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         let s1 = args[1].span;
         let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20123_expr = e0.expr;
-        let __k20124_ty = e0.ty;
+        let __k20163_expr = e0.expr;
+        let __k20164_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20123_expr;
-        let e1 = expr(c, args[1], Option::Some(Ty::String));
-        let __k20125_expr = e1.expr;
-        let __k20126_ty = e1.ty;
+        args[0] = __k20163_expr;
+        let e1 = expr(c, args[1], Option::Some(Ty::Vec(Ty::String)));
+        let __k20165_expr = e1.expr;
+        let __k20166_ty = e1.ty;
         c = e1.ck;
-        args[1] = __k20125_expr;
-        let k0 = expect_ty(c, "write_file", "path", __k20124_ty, Ty::String, s0);
-        let __k20127_val = k0.val;
+        args[1] = __k20165_expr;
+        let k0 = expect_ty(c, "run_process", "program", __k20164_ty, Ty::String, s0);
+        let __k20167_val = k0.val;
         c = k0.ck;
-        let k1 = expect_ty(c, "write_file", "contents", __k20126_ty, Ty::String, s1);
-        let __k20128_val = k1.val;
-        c = k1.ck;
-        if (__k20127_val && __k20128_val) {
+        var aok = false;
+        match (__k20166_ty) {
+            Ty::Vec(t) => {
+                if (t == Ty::String) {
+                    aok = true;
+                }
+            }
+            Ty::Error => {
+                aok = false;
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`run_process` expects `Vec<String>`, found `" + ty_name(__k20166_ty) + "`", s1));
+                aok = false;
+            }
+        }
+        if (__k20167_val && aok) {
+            var empty_a: Vec<Ty> = Vec::new();
             return ArgRes {
-                ck: c, args: args, ty: result_ty(Ty::Unit, Ty::String)
+                ck: c, args: args, ty: result_ty(Ty::Struct("RunResult", empty_a), Ty::String)
             };
         }
         return ArgRes {
             ck: c, args: args, ty: Ty::Error
         };
     }
-    if (name == "remove_file") {
+    if (name == "from_byte") {
         let ar = builtin_arity(c, name, args, 1, span);
-        let __h87_args = ar.args;
-        let __h87_ok = ar.ok;
+        let __h74_args = ar.args;
+        let __h74_ok = ar.ok;
         c = ar.ck;
-        args = __h87_args;
-        if (!__h87_ok) {
+        args = __h74_args;
+        if (!__h74_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::I64));
+        let __k20052_expr = e0.expr;
+        let __k20053_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20052_expr;
+        let k = expect_ty(c, "from_byte", "argument", __k20053_ty, Ty::I64, s0);
+        let __k20054_val = k.val;
+        c = k.ck;
+        if (__k20054_val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "args") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        let __h90_args = ar.args;
+        let __h90_ok = ar.ok;
+        c = ar.ck;
+        args = __h90_args;
+        if (!__h90_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Vec(Ty::String)
+        };
+    }
+    if (name == "get_env") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h91_args = ar.args;
+        let __h91_ok = ar.ok;
+        c = ar.ck;
+        args = __h91_args;
+        if (!__h91_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
         let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20129_expr = e0.expr;
-        let __k20130_ty = e0.ty;
+        let __k20145_expr = e0.expr;
+        let __k20146_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20129_expr;
-        let k = expect_ty(c, "remove_file", "path", __k20130_ty, Ty::String, s0);
-        let __k20131_val = k.val;
+        args[0] = __k20145_expr;
+        let k = expect_ty(c, "get_env", "name", __k20146_ty, Ty::String, s0);
+        let __k20147_val = k.val;
         c = k.ck;
-        if (__k20131_val) {
+        if (__k20147_val) {
             return ArgRes {
-                ck: c, args: args, ty: result_ty(Ty::Unit, Ty::String)
+                ck: c, args: args, ty: option_ty(Ty::String)
             };
         }
         return ArgRes {
             ck: c, args: args, ty: Ty::Error
         };
+    }
+    if (name == "read_line") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        let __h93_args = ar.args;
+        let __h93_ok = ar.ok;
+        c = ar.ck;
+        args = __h93_args;
+        if (!__h93_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: option_ty(Ty::String)
+        };
+    }
+    if (name == "write_stdout") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h94_args = ar.args;
+        let __h94_ok = ar.ok;
+        c = ar.ck;
+        args = __h94_args;
+        if (!__h94_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        let __k20151_expr = e0.expr;
+        let __k20152_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20151_expr;
+        let k = expect_ty(c, "write_stdout", "text", __k20152_ty, Ty::String, s0);
+        let __k20153_val = k.val;
+        c = k.ck;
+        if (__k20153_val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "file_exists") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h95_args = ar.args;
+        let __h95_ok = ar.ok;
+        c = ar.ck;
+        args = __h95_args;
+        if (!__h95_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        let __k20154_expr = e0.expr;
+        let __k20155_ty = e0.ty;
+        c = e0.ck;
+        args[0] = __k20154_expr;
+        let k = expect_ty(c, "file_exists", "path", __k20155_ty, Ty::String, s0);
+        let __k20156_val = k.val;
+        c = k.ck;
+        if (__k20156_val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Bool
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "is_empty") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h69_args = ar.args;
+        let __h69_ok = ar.ok;
+        c = ar.ck;
+        args = __h69_args;
+        if (!__h69_ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let er = expr(c, args[0], Option::None);
+        let __k20031_expr = er.expr;
+        let __k20032_ty = er.ty;
+        c = er.ck;
+        args[0] = __k20031_expr;
+        let t = __k20032_ty;
+        match (t) {
+            Ty::String => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Vec(_) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Array(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Map(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Bool
+                };
+            }
+            Ty::Error => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+            _ => {
+                c = ck_push_diag(c, diag_new("E0204", "`is_empty` cannot apply to `" + ty_name(t) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
+            }
+        }
     }
     if (name == "assert") {
         let ar = builtin_arity(c, name, args, 2, span);
@@ -5646,146 +5742,58 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             ck: c, args: args, ty: Ty::Error
         };
     }
-    if (name == "args") {
-        let ar = builtin_arity(c, name, args, 0, span);
-        let __h90_args = ar.args;
-        let __h90_ok = ar.ok;
-        c = ar.ck;
-        args = __h90_args;
-        if (!__h90_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Vec(Ty::String)
-        };
-    }
-    if (name == "get_env") {
+    if (name == "to_i64") {
         let ar = builtin_arity(c, name, args, 1, span);
-        let __h91_args = ar.args;
-        let __h91_ok = ar.ok;
+        let __h72_args = ar.args;
+        let __h72_ok = ar.ok;
         c = ar.ck;
-        args = __h91_args;
-        if (!__h91_ok) {
+        args = __h72_args;
+        if (!__h72_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20145_expr = e0.expr;
-        let __k20146_ty = e0.ty;
+        let e0 = expr(c, args[0], Option::None);
+        let __k20046_expr = e0.expr;
+        let __k20047_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20145_expr;
-        let k = expect_ty(c, "get_env", "name", __k20146_ty, Ty::String, s0);
-        let __k20147_val = k.val;
+        args[0] = __k20046_expr;
+        let k = expect_ty(c, "to_i64", "argument", __k20047_ty, Ty::String, s0);
+        let __k20048_val = k.val;
         c = k.ck;
-        if (__k20147_val) {
+        if (__k20048_val) {
             return ArgRes {
-                ck: c, args: args, ty: option_ty(Ty::String)
+                ck: c, args: args, ty: option_ty(Ty::I64)
             };
         }
         return ArgRes {
             ck: c, args: args, ty: Ty::Error
         };
     }
-    if (name == "exit") {
+    if (name == "to_f64") {
         let ar = builtin_arity(c, name, args, 1, span);
-        let __h92_args = ar.args;
-        let __h92_ok = ar.ok;
+        let __h73_args = ar.args;
+        let __h73_ok = ar.ok;
         c = ar.ck;
-        args = __h92_args;
-        if (!__h92_ok) {
+        args = __h73_args;
+        if (!__h73_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::I64));
-        let __k20148_expr = e0.expr;
-        let __k20149_ty = e0.ty;
+        let e0 = expr(c, args[0], Option::None);
+        let __k20049_expr = e0.expr;
+        let __k20050_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20148_expr;
-        let k = expect_ty(c, "exit", "code", __k20149_ty, Ty::I64, s0);
-        let __k20150_val = k.val;
+        args[0] = __k20049_expr;
+        let k = expect_ty(c, "to_f64", "argument", __k20050_ty, Ty::String, s0);
+        let __k20051_val = k.val;
         c = k.ck;
-        if (__k20150_val) {
+        if (__k20051_val) {
             return ArgRes {
-                ck: c, args: args, ty: Ty::Unit
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
-    if (name == "read_line") {
-        let ar = builtin_arity(c, name, args, 0, span);
-        let __h93_args = ar.args;
-        let __h93_ok = ar.ok;
-        c = ar.ck;
-        args = __h93_args;
-        if (!__h93_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: option_ty(Ty::String)
-        };
-    }
-    if (name == "write_stdout") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h94_args = ar.args;
-        let __h94_ok = ar.ok;
-        c = ar.ck;
-        args = __h94_args;
-        if (!__h94_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20151_expr = e0.expr;
-        let __k20152_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20151_expr;
-        let k = expect_ty(c, "write_stdout", "text", __k20152_ty, Ty::String, s0);
-        let __k20153_val = k.val;
-        c = k.ck;
-        if (__k20153_val) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Unit
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
-    }
-    if (name == "file_exists") {
-        let ar = builtin_arity(c, name, args, 1, span);
-        let __h95_args = ar.args;
-        let __h95_ok = ar.ok;
-        c = ar.ck;
-        args = __h95_args;
-        if (!__h95_ok) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Error
-            };
-        }
-        let s0 = args[0].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20154_expr = e0.expr;
-        let __k20155_ty = e0.ty;
-        c = e0.ck;
-        args[0] = __k20154_expr;
-        let k = expect_ty(c, "file_exists", "path", __k20155_ty, Ty::String, s0);
-        let __k20156_val = k.val;
-        c = k.ck;
-        if (__k20156_val) {
-            return ArgRes {
-                ck: c, args: args, ty: Ty::Bool
+                ck: c, args: args, ty: option_ty(Ty::F64)
             };
         }
         return ArgRes {
@@ -5865,56 +5873,48 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             ck: c, args: args, ty: Ty::Error
         };
     }
-    if (name == "run_process") {
-        let ar = builtin_arity(c, name, args, 2, span);
-        let __h99_args = ar.args;
-        let __h99_ok = ar.ok;
+    if (name == "clear") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let __h81_args = ar.args;
+        let __h81_ok = ar.ok;
         c = ar.ck;
-        args = __h99_args;
-        if (!__h99_ok) {
+        args = __h81_args;
+        if (!__h81_ok) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::Error
             };
         }
         let s0 = args[0].span;
-        let s1 = args[1].span;
-        let e0 = expr(c, args[0], Option::Some(Ty::String));
-        let __k20163_expr = e0.expr;
-        let __k20164_ty = e0.ty;
+        let mr = check_mut_receiver(c, args[0], "clear");
+        c = mr.ck;
+        let e0 = expr(c, args[0], Option::None);
+        let __k20092_expr = e0.expr;
+        let __k20093_ty = e0.ty;
         c = e0.ck;
-        args[0] = __k20163_expr;
-        let e1 = expr(c, args[1], Option::Some(Ty::Vec(Ty::String)));
-        let __k20165_expr = e1.expr;
-        let __k20166_ty = e1.ty;
-        c = e1.ck;
-        args[1] = __k20165_expr;
-        let k0 = expect_ty(c, "run_process", "program", __k20164_ty, Ty::String, s0);
-        let __k20167_val = k0.val;
-        c = k0.ck;
-        var aok = false;
-        match (__k20166_ty) {
-            Ty::Vec(t) => {
-                if (t == Ty::String) {
-                    aok = true;
-                }
+        args[0] = __k20092_expr;
+        match (__k20093_ty) {
+            Ty::Vec(_) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
+            }
+            Ty::Map(_, _) => {
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
             }
             Ty::Error => {
-                aok = false;
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Unit
+                };
             }
             _ => {
-                c = ck_push_diag(c, diag_new("E0204", "`run_process` expects `Vec<String>`, found `" + ty_name(__k20166_ty) + "`", s1));
-                aok = false;
+                c = ck_push_diag(c, diag_new("E0204", "`clear` expects `Vec<T>` or `Map<K, V>`, found `" + ty_name(__k20093_ty) + "`", s0));
+                return ArgRes {
+                    ck: c, args: args, ty: Ty::Error
+                };
             }
         }
-        if (__k20167_val && aok) {
-            var empty_a: Vec<Ty> = Vec::new();
-            return ArgRes {
-                ck: c, args: args, ty: result_ty(Ty::Struct("RunResult", empty_a), Ty::String)
-            };
-        }
-        return ArgRes {
-            ck: c, args: args, ty: Ty::Error
-        };
     }
     return ArgRes {
         ck: c, args: args, ty: Ty::Error
