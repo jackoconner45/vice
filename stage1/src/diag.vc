@@ -288,7 +288,7 @@ fn diag_to_human(d: Diag) -> String {
     i = 0;
     while (i<len(d.fixits)) {
         let f = d.fixits[i];
-        out = out + "\n  fix-it: replace with `" + f.replacement + "` (" + f.message + ") at line " + to_string(f.line) + ", col " + to_string(f.col) + ")";
+        out = out + "\n  fix-it: replace with `" + f.replacement + "` (" + f.message + ") at line " + to_string(f.line) + ", col " + to_string(f.col);
         i = i + 1;
     }
     return out;
