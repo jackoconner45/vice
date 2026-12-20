@@ -207,212 +207,115 @@ fn is_owned(ty: Ty) -> bool {
             return false;
         }
     }
+}
+fn owned_flags(slots: Vec<Ty>) -> Vec<i64> {
+    var out: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<len(slots)) {
+        var v = 0;
+        if (is_owned(slots[i])) {
+            v = 1;
+        }
+        push(out, v);
+        i = i + 1;
+    }
+    return out;
 } // --- IR data types ----------------------------------------------------------
 struct IrConstInt {
-    dst: i64,
-    val: i64
+    dst: i64, val: i64
 }
 struct IrConstFloat {
-    dst: i64,
-    val: f64
+    dst: i64, val: f64
 }
 struct IrConstBool {
-    dst: i64,
-    val: bool
+    dst: i64, val: bool
 }
 struct IrConstStr {
-    dst: i64,
-    bytes: String
+    dst: i64, bytes: String
 }
 struct IrMov {
-    dst: i64,
-    src: i64
+    dst: i64, src: i64
 }
 struct IrDup {
-    dst: i64,
-    src: i64
+    dst: i64, src: i64
 }
 struct IrUnary {
-    dst: i64,
-    op: UnOp,
-    src: i64,
-    operand_ty: Ty
+    dst: i64, op: UnOp, src: i64, operand_ty: Ty
 }
 struct IrBinary {
-    dst: i64,
-    op: BinOp,
-    lhs: i64,
-    rhs: i64,
-    operand_ty: Ty,
-    span: Span
+    dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_ty: Ty, span: Span
 }
 struct IrCall {
-    dst: i64,
-    callee: String,
-    args: Vec<i64>,
-    ret_ty: Ty,
-    span: Span
+    dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span
 }
 struct IrMutCall {
-    dst: i64,
-    recv_in: i64,
-    recv_out: i64,
-    op: String,
-    args: Vec<i64>,
-    recv_ty: Ty,
-    ret_ty: Ty,
-    span: Span
+    dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span
 }
 struct IrPrint {
-    arg: i64,
-    ty: Ty,
-    stderr: bool
+    arg: i64, ty: Ty, stderr: bool
 }
 struct IrMakeClosure {
-    dst: i64,
-    lambda_name: String,
-    lambda_id: i64,
-    capture_tys: Vec<Ty>,
-    captures: Vec<i64>
+    dst: i64, lambda_name: String, lambda_id: i64, capture_tys: Vec<Ty>, captures: Vec<i64>
 }
 struct IrCallClosure {
-    dst: i64,
-    closure: i64,
-    args: Vec<i64>,
-    ret_ty: Ty,
-    span: Span
+    dst: i64, closure: i64, args: Vec<i64>, ret_ty: Ty, span: Span
 }
 struct IrMakeStruct {
-    dst: i64,
-    name: String,
-    args: Vec<i64>
+    dst: i64, name: String, args: Vec<i64>
 }
 struct IrMakeEnum {
-    dst: i64,
-    enum_name: String,
-    type_args: Vec<Ty>,
-    variant_idx: i64,
-    args: Vec<i64>
+    dst: i64, enum_name: String, type_args: Vec<Ty>, variant_idx: i64, args: Vec<i64>
 }
 struct IrMakeArray {
-    dst: i64,
-    elem_ty: Ty,
-    elems: Vec<i64>
+    dst: i64, elem_ty: Ty, elems: Vec<i64>
 }
 struct IrArrayRepeat {
-    dst: i64,
-    elem_ty: Ty,
-    count: i64,
-    elem: i64
+    dst: i64, elem_ty: Ty, count: i64, elem: i64
 }
 struct IrVecNew {
-    dst: i64,
-    elem_ty: Ty
+    dst: i64, elem_ty: Ty
 }
 struct IrVecWithCapacity {
-    dst: i64,
-    elem_ty: Ty,
-    cap: i64,
-    span: Span
+    dst: i64, elem_ty: Ty, cap: i64, span: Span
 }
 struct IrMapNew {
-    dst: i64,
-    key_ty: Ty,
-    val_ty: Ty
+    dst: i64, key_ty: Ty, val_ty: Ty
 }
 struct IrLoadField {
-    dst: i64,
-    obj: i64,
-    offset: i64,
-    ty: Ty
+    dst: i64, obj: i64, offset: i64, ty: Ty
 }
 struct IrLoadTag {
-    dst: i64,
-    obj: i64
+    dst: i64, obj: i64
 }
 struct IrStoreField {
-    dst: i64,
-    obj: i64,
-    offset: i64,
-    field_ty: Ty,
-    value: i64
+    dst: i64, obj: i64, offset: i64, field_ty: Ty, value: i64
 }
 struct IrLoadIndex {
-    dst: i64,
-    obj: i64,
-    index: i64,
-    elem_ty: Ty,
-    is_vec: bool,
-    span: Span
+    dst: i64, obj: i64, index: i64, elem_ty: Ty, is_vec: bool, span: Span
 }
 struct IrStoreIndex {
-    dst: i64,
-    obj: i64,
-    index: i64,
-    elem_ty: Ty,
-    is_vec: bool,
-    value: i64,
-    span: Span
+    dst: i64, obj: i64, index: i64, elem_ty: Ty, is_vec: bool, value: i64, span: Span
 }
 enum Inst {
-    ConstInt(IrConstInt),
-    ConstFloat(IrConstFloat),
-    ConstBool(IrConstBool),
-    ConstUnit(i64),
-    ConstStr(IrConstStr),
-    Mov(IrMov),
-    Dup(IrDup),
-    Drop(i64),
-    Unary(IrUnary),
-    Binary(IrBinary),
-    Call(IrCall),
-    MutCall(IrMutCall),
-    Print(IrPrint),
-    MakeClosure(IrMakeClosure),
-    CallClosure(IrCallClosure),
-    MakeStruct(IrMakeStruct),
-    MakeEnum(IrMakeEnum),
-    MakeArray(IrMakeArray),
-    ArrayRepeat(IrArrayRepeat),
-    VecNew(IrVecNew),
-    VecWithCapacity(IrVecWithCapacity),
-    MapNew(IrMapNew),
-    LoadField(IrLoadField),
-    LoadTag(IrLoadTag),
-    StoreField(IrStoreField),
-    LoadIndex(IrLoadIndex),
-    StoreIndex(IrStoreIndex),
+    ConstInt(IrConstInt), ConstFloat(IrConstFloat), ConstBool(IrConstBool), ConstUnit(i64), ConstStr(IrConstStr), Mov(IrMov), Dup(IrDup), Drop(i64), Unary(IrUnary), Binary(IrBinary), Call(IrCall), MutCall(IrMutCall), Print(IrPrint), MakeClosure(IrMakeClosure), CallClosure(IrCallClosure), MakeStruct(IrMakeStruct), MakeEnum(IrMakeEnum), MakeArray(IrMakeArray), ArrayRepeat(IrArrayRepeat), VecNew(IrVecNew), VecWithCapacity(IrVecWithCapacity), MapNew(IrMapNew), LoadField(IrLoadField), LoadTag(IrLoadTag), StoreField(IrStoreField), LoadIndex(IrLoadIndex), StoreIndex(IrStoreIndex),
 }
 struct IrBr {
-    cond: i64,
-    then_block: i64,
-    else_block: i64
+    cond: i64, then_block: i64, else_block: i64
 }
 struct IrRet {
-    value: Option<i64>,
-    ty: Ty
+    value: Option<i64>, ty: Ty
 }
 enum Terminator {
-    Jmp(i64),
-    Br(IrBr),
-    Ret(IrRet),
-    Unreachable,
+    Jmp(i64), Br(IrBr), Ret(IrRet), Unreachable,
 }
 struct BasicBlock {
-    instructions: Vec<Inst>,
-    terminator: Option<Terminator>,
+    instructions: Vec<Inst>, terminator: Option<Terminator>,
 }
 struct IrFunc {
-    name: String,
-    params: Vec<i64>,
-    ret: Ty,
-    slots: Vec<Ty>,
-    blocks: Vec<BasicBlock>,
-    entry: i64,
+    name: String, params: Vec<i64>, ret: Ty, slots: Vec<Ty>, owned: Vec<i64>, blocks: Vec<BasicBlock>, entry: i64,
 }
 struct IrProgram {
-    funcs: Vec<IrFunc>,
-    layouts: Layouts,
+    funcs: Vec<IrFunc>, layouts: Layouts,
 }
 fn layout_field_names_from_program(items: Vec<Item>) -> Map<String, Vec<String>> {
     var m: Map<String, Vec<String>> = Map::new();
@@ -800,7 +703,7 @@ fn ow_consume(f: IrFunc, state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i6
     if (ow_err(state_in, sentinel)) {
         return state_in;
     }
-    if (is_owned(f.slots[slot])) {
+    if (f.owned[slot] != 0) {
         if (!set_has(state_in, slot)) {
             return ow_fail(state_in, sentinel);
         }
@@ -837,7 +740,7 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             return ow_define(state, c.dst, sentinel);
         }
         Inst::Mov(m) => {
-            if (is_owned(f.slots[m.dst])) {
+            if (f.owned[m.dst] != 0) {
                 if (m.dst == m.src) {
                     return ow_require(state, m.src, sentinel);
                 }
@@ -869,7 +772,7 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
                 var i = 0;
                 while (i<len(c.args)) {
                     let a = c.args[i];
-                    if (is_owned(f.slots[a])) {
+                    if (f.owned[a] != 0) {
                         state = ow_require(state, a, sentinel);
                         if (ow_err(state, sentinel)) {
                             return state;
@@ -912,19 +815,19 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             return state;
         }
         Inst::Print(p) => {
-            if (is_owned(f.slots[p.arg])) {
+            if (f.owned[p.arg] != 0) {
                 return ow_require(state, p.arg, sentinel);
             }
             return state;
         }
         Inst::LoadTag(c) => {
-            if (is_owned(f.slots[c.obj])) {
+            if (f.owned[c.obj] != 0) {
                 return ow_require(state, c.obj, sentinel);
             }
             return state;
         }
         Inst::LoadField(c) => {
-            if (is_owned(f.slots[c.obj])) {
+            if (f.owned[c.obj] != 0) {
                 state = ow_require(state, c.obj, sentinel);
                 if (ow_err(state, sentinel)) {
                     return state;
@@ -936,7 +839,7 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             return state;
         }
         Inst::LoadIndex(c) => {
-            if (is_owned(f.slots[c.obj])) {
+            if (f.owned[c.obj] != 0) {
                 state = ow_require(state, c.obj, sentinel);
                 if (ow_err(state, sentinel)) {
                     return state;
@@ -983,7 +886,7 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             return ow_define(state, c.dst, sentinel);
         }
         Inst::CallClosure(c) => {
-            if (is_owned(f.slots[c.closure])) {
+            if (f.owned[c.closure] != 0) {
                 state = ow_require(state, c.closure, sentinel);
                 if (ow_err(state, sentinel)) {
                     return state;
@@ -1045,7 +948,7 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
                     }
                 }
             }
-            if (is_owned(f.slots[b.dst])) {
+            if (f.owned[b.dst] != 0) {
                 return ow_define(state, b.dst, sentinel);
             }
             return state;
@@ -1104,7 +1007,7 @@ fn verify_ownership(f: IrFunc) -> VerifyRes {
     var pi = 0;
     while (pi<len(f.params)) {
         let p = f.params[pi];
-        if (is_owned(f.slots[p])) {
+        if (f.owned[p] != 0) {
             push(initial, p);
         }
         pi = pi + 1;
@@ -1181,7 +1084,7 @@ fn verify_ownership(f: IrFunc) -> VerifyRes {
                         } else {
                             match (rt.value) {
                                 Option::Some(v) => {
-                                    if (is_owned(f.slots[v])) {
+                                    if (f.owned[v] != 0) {
                                         return v_err("block " + to_string(bi) + ": owned value returned as scalar");
                                     }
                                 }
@@ -1319,7 +1222,7 @@ struct Liveness {
 }
 fn live_add_owned(f: IrFunc, slot: i64, live: Vec<i64>) -> Vec<i64> {
     var out = live;
-    if (is_owned(f.slots[slot])) {
+    if (f.owned[slot] != 0) {
         out = set_add(out, slot);
     }
     return out;
@@ -1336,30 +1239,30 @@ fn live_add_list(f: IrFunc, slots: Vec<i64>, live_in: Vec<i64>) -> Vec<i64> {
 }
 fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
     var live = live_in;
-    let slots = f.slots;
+    let owned = f.owned;
     match (inst) {
         Inst::ConstStr(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::VecNew(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::MapNew(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::VecWithCapacity(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::Mov(m) => {
-            if (is_owned(slots[m.dst])) {
+            if (owned[m.dst] != 0) {
                 if (m.dst == m.src) {
                     live = set_add(live, m.src);
                 } else {
@@ -1455,7 +1358,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             }
         }
         Inst::Binary(b) => {
-            if (is_owned(slots[b.dst])) {
+            if (owned[b.dst] != 0) {
                 live = set_remove(live, b.dst);
             }
             if (is_owned(b.operand_ty)) {
@@ -1470,30 +1373,30 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
 }
 fn inst_defs_add(f: IrFunc, inst: Inst, defs_in: Vec<i64>) -> Vec<i64> {
     var defs = defs_in;
-    let slots = f.slots;
+    let owned = f.owned;
     match (inst) {
         Inst::ConstStr(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::VecNew(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::MapNew(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::VecWithCapacity(c) => {
-            if (is_owned(slots[c.dst])) {
+            if (owned[c.dst] != 0) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::Mov(m) => {
-            if (is_owned(slots[m.dst]) && m.dst != m.src) {
+            if (owned[m.dst] != 0 && m.dst != m.src) {
                 defs = set_add(defs, m.dst);
             }
         }
@@ -1550,7 +1453,7 @@ fn inst_defs_add(f: IrFunc, inst: Inst, defs_in: Vec<i64>) -> Vec<i64> {
             defs = set_add(defs, c.dst);
         }
         Inst::Binary(b) => {
-            if (is_owned(slots[b.dst])) {
+            if (owned[b.dst] != 0) {
                 defs = set_add(defs, b.dst);
             }
         }
@@ -1573,7 +1476,7 @@ fn compute_block_summary(f: IrFunc, b: BasicBlock) -> UsesDefs {
                 Terminator::Ret(rt) => {
                     match (rt.value) {
                         Option::Some(v) => {
-                            if (is_owned(f.slots[v])) {
+                            if (f.owned[v] != 0) {
                                 uses = set_add(uses, v);
                             }
                         }
@@ -1746,7 +1649,7 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
                 Terminator::Ret(rt) => {
                     match (rt.value) {
                         Option::Some(v) => {
-                            if (is_owned(f.slots[v])) {
+                            if (f.owned[v] != 0) {
                                 live = set_add(live, v);
                             }
                         }
@@ -1812,6 +1715,14 @@ fn alloc_temp(f_in: IrFunc, ty: Ty) -> FSlot {
     let slot = len(slots);
     push(slots, ty);
     f.slots = slots;
+    var owned = f.owned;
+    f.owned = Vec::new();
+    var isow = 0;
+    if (is_owned(ty)) {
+        isow = 1;
+    }
+    push(owned, isow);
+    f.owned = owned;
     return FSlot {
         f: f, slot: slot
     };
@@ -1836,7 +1747,7 @@ fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start:
     var k = 0;
     while (k<len(args)) {
         let slot = args[k];
-        if (is_owned(f.slots[slot])) {
+        if (f.owned[slot] != 0) {
             let repeated = args_repeated_later(args, k + 1, slot);
             if (la_has(live_after, la_start, la_len, slot) || repeated) {
                 let ty = f.slots[slot];
@@ -1899,7 +1810,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             };
         }
         Inst::Mov(m) => {
-            if (is_owned(f.slots[m.dst])) {
+            if (f.owned[m.dst] != 0) {
                 if (m.dst == m.src) {
                     push(out, inst);
                     if (!la_has(live_after, la_start, la_len, m.dst)) {
@@ -1933,9 +1844,9 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::Dup(d) => {
             let b1_slot = d.src;
-            let drop_src = is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot);
+            let drop_src = f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot);
             let d1_slot = d.dst;
-            let drop_dst = is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot);
+            let drop_dst = f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot);
             push(out, inst);
             if (drop_src) {
                 push(out, Inst::Drop(b1_slot));
@@ -1964,7 +1875,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 var i = 0;
                 while (i<len(args)) {
                     let b1_slot = args[i];
-                    if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                    if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                         var first = i;
                         var j = 0;
                         while (j<i) {
@@ -1982,7 +1893,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             }
             if (is_owned(c.ret_ty)) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(out, Inst::Drop(d1_slot));
                 }
             }
@@ -1992,7 +1903,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::MutCall(c) => {
             var new_recv = c.recv_in;
-            if (is_owned(f.slots[new_recv]) && la_has(live_after, la_start, la_len, new_recv)) {
+            if (f.owned[new_recv] != 0 && la_has(live_after, la_start, la_len, new_recv)) {
                 let new_recv_ty = f.slots[new_recv];
                 let new_recv_tr = alloc_temp(f, new_recv_ty);
                 f = new_recv_tr.f;
@@ -2012,13 +1923,13 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             push(out, inst);
             if (is_owned(c.recv_ty)) {
                 let d1_slot = c.recv_out;
-                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(out, Inst::Drop(d1_slot));
                 }
             }
             if (is_owned(c.ret_ty)) {
                 let d2_slot = c.dst;
-                if (is_owned(f.slots[d2_slot]) && !la_has(live_after, la_start, la_len, d2_slot)) {
+                if (f.owned[d2_slot] != 0 && !la_has(live_after, la_start, la_len, d2_slot)) {
                     push(out, Inst::Drop(d2_slot));
                 }
             }
@@ -2029,7 +1940,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         Inst::Print(p) => {
             push(out, inst);
             let b1_slot = p.arg;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
             return TransRes {
@@ -2039,7 +1950,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         Inst::LoadTag(c) => {
             push(out, inst);
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
             return TransRes {
@@ -2049,12 +1960,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         Inst::LoadField(c) => {
             push(out, inst);
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
             if (is_owned(c.ty)) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(out, Inst::Drop(d1_slot));
                 }
             }
@@ -2065,12 +1976,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         Inst::LoadIndex(c) => {
             push(out, inst);
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
             if (is_owned(c.elem_ty)) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(out, Inst::Drop(d1_slot));
                 }
             }
@@ -2091,7 +2002,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2111,7 +2022,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2123,7 +2034,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             var k = 0;
             while (k<len(caps)) {
                 let slot = caps[k];
-                if (is_owned(f.slots[slot])) {
+                if (f.owned[slot] != 0) {
                     let repeated = args_repeated_later(caps, k + 1, slot);
                     if (la_has(live_after, la_start, la_len, slot) || repeated) {
                         let ty = f.slots[slot];
@@ -2142,7 +2053,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2160,12 +2071,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let b1_slot = c.closure;
-            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
-            if (is_owned(f.slots[c.dst])) {
+            if (f.owned[c.dst] != 0) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(out, Inst::Drop(d1_slot));
                 }
             }
@@ -2184,7 +2095,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2202,7 +2113,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2220,7 +2131,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2229,7 +2140,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::ArrayRepeat(c) => {
             var ne = c.elem;
-            if (is_owned(f.slots[ne]) && la_has(live_after, la_start, la_len, ne)) {
+            if (f.owned[ne] != 0 && la_has(live_after, la_start, la_len, ne)) {
                 let ne_ty = f.slots[ne];
                 let ne_tr = alloc_temp(f, ne_ty);
                 f = ne_tr.f;
@@ -2243,7 +2154,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             });
             push(out, inst);
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
@@ -2254,7 +2165,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             push(out, inst);
             if (is_owned(u.operand_ty)) {
                 let b1_slot = u.src;
-                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                     push(out, Inst::Drop(b1_slot));
                 }
             }
@@ -2266,19 +2177,19 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             push(out, inst);
             if (is_owned(b.operand_ty)) {
                 let b1_slot = b.lhs;
-                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot)) {
+                if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                     push(out, Inst::Drop(b1_slot));
                 }
                 if (b.rhs != b.lhs) {
                     let b2_slot = b.rhs;
-                    if (is_owned(f.slots[b2_slot]) && !la_has(live_after, la_start, la_len, b2_slot)) {
+                    if (f.owned[b2_slot] != 0 && !la_has(live_after, la_start, la_len, b2_slot)) {
                         push(out, Inst::Drop(b2_slot));
                     }
                 }
             }
-            if (is_owned(f.slots[b.dst])) {
+            if (f.owned[b.dst] != 0) {
                 let d1_slot = b.dst;
-                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
+                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(out, Inst::Drop(d1_slot));
                 }
             }
@@ -2372,7 +2283,7 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
     var pi = 0;
     while (pi<len(f.params)) {
         let p = f.params[pi];
-        if (is_owned(f.slots[p]) && !set_has(lv.live_in[f.entry], p)) {
+        if (f.owned[p] != 0 && !set_has(lv.live_in[f.entry], p)) {
             push(entry_drops, p);
         }
         pi = pi + 1;
@@ -3206,7 +3117,7 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
         }));
     }
     let irf = IrFunc {
-        name: lname, params: nl.params, ret: ret, slots: nl.slots, blocks: nl.blocks, entry: __h17_id
+        name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), blocks: nl.blocks, entry: __h17_id
     };
     let irf2 = ownership_pass(irf);
     l.lambda_counter = nl.lambda_counter;
@@ -3890,7 +3801,7 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
         }));
     }
     let irf = IrFunc {
-        name: f.name, params: l.params, ret: ret_ty, slots: l.slots, blocks: l.blocks, entry: __h47_id
+        name: f.name, params: l.params, ret: ret_ty, slots: l.slots, owned: owned_flags(l.slots), blocks: l.blocks, entry: __h47_id
     };
     let irf2 = ownership_pass(irf);
     return LFuncAll {
