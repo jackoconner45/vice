@@ -251,47 +251,79 @@ fn lex(src: String) -> LexResult {
     var diags: Vec<Diag> = Vec::new();
     var ndiags = 0;
     var stop = false;
+    var ctab: Vec<i64> = Vec::new();
+    var ci = 0;
+    while (ci<128) {
+        push(ctab, 0);
+        ci = ci + 1;
+    }
+    ctab[32] = 1;
+    ctab[9] = 1;
+    ctab[13] = 1;
+    ctab[10] = 1;
+    ci = 65;
+    while (ci <= 90) {
+        ctab[ci] = 2;
+        ci = ci + 1;
+    }
+    ci = 97;
+    while (ci <= 122) {
+        ctab[ci] = 2;
+        ci = ci + 1;
+    }
+    ctab[95] = 2;
+    ci = 48;
+    while (ci <= 57) {
+        ctab[ci] = 3;
+        ci = ci + 1;
+    }
+    ctab[34] = 4;
+    ctab[47] = 5;
+    ctab[40] = 22;
+    ctab[41] = 23;
+    ctab[123] = 24;
+    ctab[125] = 25;
+    ctab[91] = 26;
+    ctab[93] = 27;
+    ctab[44] = 28;
+    ctab[59] = 31;
+    ctab[46] = 34;
+    ctab[63] = 35;
+    ctab[43] = 36;
+    ctab[42] = 38;
+    ctab[37] = 40;
+    ctab[45] =- 37;
+    ctab[61] =- 41;
+    ctab[33] =- 50;
+    ctab[60] =- 44;
+    ctab[62] =- 46;
+    ctab[58] =- 29;
+    ctab[38] =- 1;
+    ctab[124] =- 1;
     while (i<n && ndiags<20 && !stop) {
         let b = byte_at(src, i);
-        if (b == 32 || b == 9 || b == 13 || b == 10) {
+        var cls = 0;
+        if (b<128) {
+            cls = ctab[b];
+        }
+        if (cls == 1) {
             i = i + 1;
             var ws = true;
             while (i<n && ws) {
                 let w = byte_at(src, i);
-                if (w == 32 || w == 9 || w == 13 || w == 10) {
+                if (w<128 && ctab[w] == 1) {
                     i = i + 1;
                 } else {
                     ws = false;
                 }
             }
-        } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 47) {
-            while (i<n && byte_at(src, i) != 10) {
-                i = i + 1;
-            }
-        } else if (b == 47 && i + 1<n && byte_at(src, i + 1) == 42) {
-            let start = i;
-            i = i + 2;
-            var closed = false;
-            while (i + 1<n && !closed) {
-                if (byte_at(src, i) == 42 && byte_at(src, i + 1) == 47) {
-                    i = i + 2;
-                    closed = true;
-                } else {
-                    i = i + 1;
-                }
-            }
-            if (!closed) {
-                push(diags, diag_new("E0002", "unterminated block comment", span_new(start, len(src))));
-                ndiags = ndiags + 1;
-                stop = true;
-            }
-        } else if ((b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95) {
+        } else if (cls == 2) {
             let start = i;
             i = i + 1;
             var cont = true;
             while (i<n && cont) {
                 let c = byte_at(src, i);
-                if ((c >= 65 && c <= 90) ||(c >= 97 && c <= 122) ||(c >= 48 && c <= 57) || c == 95) {
+                if (c<128 &&(ctab[c] == 2 || ctab[c] == 3)) {
                     i = i + 1;
                 } else {
                     cont = false;
@@ -314,7 +346,7 @@ fn lex(src: String) -> LexResult {
                 });
                 push(tagv, kwi);
             }
-        } else if (b >= 48 && b <= 57) {
+        } else if (cls == 3) {
             let start = i;
             i = i + 1;
             var dcont = true;
@@ -372,7 +404,44 @@ fn lex(src: String) -> LexResult {
                     }
                 }
             }
-        } else if (b == 34) {
+        } else if (cls == 5) {
+            var is_comment = false;
+            if (i + 1<n) {
+                let nx = byte_at(src, i + 1);
+                if (nx == 47) {
+                    i = i + 2;
+                    while (i<n && byte_at(src, i) != 10) {
+                        i = i + 1;
+                    }
+                    is_comment = true;
+                } else if (nx == 42) {
+                    let start = i;
+                    i = i + 2;
+                    var closed = false;
+                    while (i + 1<n && !closed) {
+                        if (byte_at(src, i) == 42 && byte_at(src, i + 1) == 47) {
+                            i = i + 2;
+                            closed = true;
+                        } else {
+                            i = i + 1;
+                        }
+                    }
+                    if (!closed) {
+                        push(diags, diag_new("E0002", "unterminated block comment", span_new(start, len(src))));
+                        ndiags = ndiags + 1;
+                        stop = true;
+                    }
+                    is_comment = true;
+                }
+            }
+            if (!is_comment) {
+                push(out, Token {
+                    start: i, end: i + 1, ival: 0, sval: ""
+                });
+                push(tagv, 39);
+                i = i + 1;
+            }
+        } else if (cls == 4) {
             let start = i;
             i = i + 1;
             var parts: Vec<String> = Vec::new();
@@ -483,133 +552,48 @@ fn lex(src: String) -> LexResult {
             }
         } else {
             let start = i;
-            var matched = false;
             var ptag = 0;
-            ptag = 51;
-            if (i + 1<n &&(b == 45 || b == 61 || b == 33 || b == 60 || b == 62 || b == 38 || b == 124 || b == 58)) {
-                let b2 = byte_at(src, i + 1);
-                if (b == 45 && b2 == 62) {
-                    ptag = 32;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 61 && b2 == 61) {
-                    ptag = 42;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 33 && b2 == 61) {
-                    ptag = 43;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 60 && b2 == 61) {
-                    ptag = 45;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 62 && b2 == 61) {
-                    ptag = 47;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 38 && b2 == 38) {
-                    ptag = 48;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 124 && b2 == 124) {
-                    ptag = 49;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 58 && b2 == 58) {
-                    ptag = 30;
-                    i = i + 2;
-                    matched = true;
-                } else if (b == 61 && b2 == 62) {
-                    ptag = 33;
-                    i = i + 2;
-                    matched = true;
+            if (cls<0) {
+                if (i + 1<n) {
+                    let b2 = byte_at(src, i + 1);
+                    if (b == 45 && b2 == 62) {
+                        ptag = 32;
+                        i = i + 2;
+                    } else if (b == 61 && b2 == 61) {
+                        ptag = 42;
+                        i = i + 2;
+                    } else if (b == 33 && b2 == 61) {
+                        ptag = 43;
+                        i = i + 2;
+                    } else if (b == 60 && b2 == 61) {
+                        ptag = 45;
+                        i = i + 2;
+                    } else if (b == 62 && b2 == 61) {
+                        ptag = 47;
+                        i = i + 2;
+                    } else if (b == 38 && b2 == 38) {
+                        ptag = 48;
+                        i = i + 2;
+                    } else if (b == 124 && b2 == 124) {
+                        ptag = 49;
+                        i = i + 2;
+                    } else if (b == 58 && b2 == 58) {
+                        ptag = 30;
+                        i = i + 2;
+                    } else if (b == 61 && b2 == 62) {
+                        ptag = 33;
+                        i = i + 2;
+                    }
                 }
-            }
-            if (!matched) {
-                if (b == 40) {
-                    ptag = 22;
+                if (ptag == 0 && cls<- 1) {
+                    ptag = 0 - cls;
                     i = i + 1;
-                    matched = true;
-                } else if (b == 41) {
-                    ptag = 23;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 123) {
-                    ptag = 24;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 125) {
-                    ptag = 25;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 91) {
-                    ptag = 26;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 93) {
-                    ptag = 27;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 44) {
-                    ptag = 28;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 58) {
-                    ptag = 29;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 59) {
-                    ptag = 31;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 46) {
-                    ptag = 34;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 63) {
-                    ptag = 35;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 43) {
-                    ptag = 36;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 45) {
-                    ptag = 37;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 42) {
-                    ptag = 38;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 47) {
-                    ptag = 39;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 37) {
-                    ptag = 40;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 61) {
-                    ptag = 41;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 60) {
-                    ptag = 44;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 62) {
-                    ptag = 46;
-                    i = i + 1;
-                    matched = true;
-                } else if (b == 33) {
-                    ptag = 50;
-                    i = i + 1;
-                    matched = true;
                 }
+            } else if (cls >= 22) {
+                ptag = cls;
+                i = i + 1;
             }
-            if (matched) {
+            if (ptag> 0) {
                 push(out, Token {
                     start: start, end: i, ival: 0, sval: ""
                 });
