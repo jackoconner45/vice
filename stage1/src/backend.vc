@@ -2,7 +2,7 @@
 use diag::{Span, span_new, LineIndex, line_index_new, line_col};
 use ast::{Ty, UnOp, BinOp, ty_name};
 use tyutil::{is_builtin_fn, ty_key, fnv1a_string, hex16};
-use ir::{is_owned, IrProgram, IrFunc, BasicBlock, Inst, Terminator, Layouts, IrConstInt, IrConstFloat, IrConstBool, IrConstStr, IrMov, IrDup, IrUnary, IrBinary, IrCall, IrMutCall, IrPrint, IrMakeClosure, IrCallClosure, IrMakeStruct, IrMakeEnum, IrMakeArray, IrArrayRepeat, IrVecNew, IrVecWithCapacity, IrMapNew, IrLoadField, IrLoadTag, IrStoreField, IrLoadIndex, IrStoreIndex};
+use ir::{is_owned, IrProgram, IrFunc, BasicBlock, Inst, Terminator, Layouts, IrConstInt, IrConstFloat, IrConstBool, IrConstStr, IrMov, IrDup, IrUnary, IrBinary, IrCall, IrMutCall, IrPrint, IrMakeClosure, IrCallClosure, IrMakeStruct, IrMakeEnum, IrMakeArray, IrArrayRepeat, IrVecNew, IrVecWithCapacity, IrMapNew, IrLoadField, IrLoadTag, IrStoreField, IrLoadIndex, IrStoreIndex, IrVariant, LayoutsOpt, LayoutsVariants, TaglessInfo, layouts_struct_fields, layouts_enum_variants, layouts_tagless_info, sort_i64};
 use util::{str_index_of, str_trim};
 struct ClosureInfo {
     name: String,
@@ -617,7 +617,7 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
             e = rr.e;
         }
         Ty::Struct(name, _) => {
-            let fo = layouts_struct_fields_ir(e.prog.layouts, name);
+            let fo = layouts_struct_fields(e.prog.layouts, name);
             if (fo.found) {
                 var i = 0;
                 while (i<len(fo.fields)) {
@@ -634,7 +634,7 @@ fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
                 e = r.e;
                 i = i + 1;
             }
-            let vr = layouts_enum_variants_ir(e.prog.layouts, name, args);
+            let vr = layouts_enum_variants(e.prog.layouts, name, args);
             if (vr.found) {
                 var vi = 0;
                 while (vi<len(vr.variants)) {
@@ -669,122 +669,6 @@ fn e_add_closure(e_in: Emitter, lid: i64, lname: String, caps: Vec<Ty>) -> Emitt
     return e_set_closure(e_in, lid, ClosureInfo {
         name: lname, caps: caps
     });
-} // Local layout helpers (avoid importing ir-private helpers? these are in ir.vc).
-fn layouts_struct_fields_ir(l: Layouts, name: String) -> IrFieldsOpt {
-    match (get(l.structs, name)) {
-        Option::Some(fs) => {
-            return IrFieldsOpt {
-                found: true, fields: fs
-            };
-        }
-        Option::None => {
-            var e: Vec<Ty> = Vec::new();
-            return IrFieldsOpt {
-                found: false, fields: e
-            };
-        }
-    }
-}
-struct IrFieldsOpt {
-    found: bool, fields: Vec<Ty>,
-}
-fn layouts_enum_variants_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> IrVariantsOpt {
-    if (name == "Option") {
-        var vs: Vec<IrVariantB> = Vec::new();
-        if (len(type_args) >= 1) {
-            var sf: Vec<Ty> = Vec::new();
-            push(sf, type_args[0]);
-            var nf: Vec<Ty> = Vec::new();
-            push(vs, IrVariantB {
-                name: "Some", fields: sf
-            });
-            push(vs, IrVariantB {
-                name: "None", fields: nf
-            });
-            return IrVariantsOpt {
-                found: true, variants: vs
-            };
-        }
-        return IrVariantsOpt {
-            found: false, variants: vs
-        };
-    }
-    if (name == "Result") {
-        var vs2: Vec<IrVariantB> = Vec::new();
-        if (len(type_args) >= 2) {
-            var of: Vec<Ty> = Vec::new();
-            push(of, type_args[0]);
-            var ef: Vec<Ty> = Vec::new();
-            push(ef, type_args[1]);
-            push(vs2, IrVariantB {
-                name: "Ok", fields: of
-            });
-            push(vs2, IrVariantB {
-                name: "Err", fields: ef
-            });
-            return IrVariantsOpt {
-                found: true, variants: vs2
-            };
-        }
-        return IrVariantsOpt {
-            found: false, variants: vs2
-        };
-    }
-    match (get(l.enums, name)) {
-        Option::Some(vs) => {
-            var out: Vec<IrVariantB> = Vec::new();
-            var i = 0;
-            while (i<len(vs)) {
-                push(out, IrVariantB {
-                    name: vs[i].name, fields: vs[i].fields
-                });
-                i = i + 1;
-            }
-            return IrVariantsOpt {
-                found: true, variants: out
-            };
-        }
-        Option::None => {
-            var e: Vec<IrVariantB> = Vec::new();
-            return IrVariantsOpt {
-                found: false, variants: e
-            };
-        }
-    }
-}
-struct IrVariantB {
-    name: String, fields: Vec<Ty>,
-}
-struct IrVariantsOpt {
-    found: bool, variants: Vec<IrVariantB>,
-}
-struct TaglessB {
-    has: bool, unit_idx: i64, payload_idx: i64, fields: Vec<Ty>,
-}
-fn layouts_tagless_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> TaglessB {
-    let vr = layouts_enum_variants_ir(l, name, type_args);
-    if (!vr.found || len(vr.variants) != 2) {
-        var none: Vec<Ty> = Vec::new();
-        return TaglessB {
-            has: false, unit_idx: 0, payload_idx: 0, fields: none
-        };
-    }
-    let e0 = len(vr.variants[0].fields) == 0;
-    let e1 = len(vr.variants[1].fields) == 0;
-    if (e0 && !e1) {
-        return TaglessB {
-            has: true, unit_idx: 0, payload_idx: 1, fields: vr.variants[1].fields
-        };
-    }
-    if (!e0 && e1) {
-        return TaglessB {
-            has: true, unit_idx: 1, payload_idx: 0, fields: vr.variants[0].fields
-        };
-    }
-    var none2: Vec<Ty> = Vec::new();
-    return TaglessB {
-        has: false, unit_idx: 0, payload_idx: 0, fields: none2
-    };
 }
 fn e_finish(e: Emitter, file_name: String) -> String {
     var parts: Vec<String> = Vec::new();
@@ -833,7 +717,7 @@ fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     var singleton = "0";
     match (ty) {
         Ty::Enum(n, a) => {
-            if (layouts_tagless_ir(e.prog.layouts, n, a).has) {
+            if (layouts_tagless_info(e.prog.layouts, n, a).has) {
                 singleton = "vsingle_t" + to_string(id);
             }
         }
@@ -1169,7 +1053,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
         let lo = offs[lhs];
         let ro = offs[rhs];
         if (op == BinOp::Add) {
-            e = e_push_text(e, "    movq " + lo + "(%rbp), %rdi;movq " + ro + "(%rbp), %rsi;call vice_str_concat\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq " + lo + "(%rbp), %rdi;movq " + ro + "(%rbp), %rsi;call vice_str_concat\n    movq %rax, " + offs[dst] + "(%rbp)\n");
         } else if (op == BinOp::Eq || op == BinOp::Ne) {
             e = e_push_text(e, "    movq " + lo + "(%rbp), %rdi;movq " + ro + "(%rbp), %rsi;call vice_str_eq\n");
             if (op == BinOp::Ne) {
@@ -1188,7 +1072,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
             } else if (op == BinOp::Ge) {
                 set = "setge";
             }
-            e = e_push_text(e, "    " + set + " %al;movzbl %al, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+            e = e_push_text(e, "    " + set + " %al;movzbl %al, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
         }
         return e;
     }
@@ -1290,7 +1174,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
     let offs = e.off_strs;
     match (inst) {
         Inst::ConstInt(c) => {
-            e = e_push_text(e, "    movabsq $" + to_string(c.val) + ", %rax\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movabsq $" + to_string(c.val) + ", %rax\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::ConstFloat(c) => {
             let fl = e_intern_float(e, to_string(c.val));
@@ -1304,16 +1188,16 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             if (c.val) {
                 v = "1";
             }
-            e = e_push_text(e, "    movq $" + v + ", %rax\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq $" + v + ", %rax\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::ConstUnit(dst) => {
-            e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+            e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
         }
         Inst::ConstStr(c) => {
             let ir = e_intern(e, c.bytes);
             let __h7_val = ir.val;
             e = ir.e;
-            e = e_push_text(e, "    leaq " + __h7_val + "(%rip), %rdi;movq $" + to_string(len(c.bytes)) + ", %rsi;call vice_str_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    leaq " + __h7_val + "(%rip), %rdi;movq $" + to_string(len(c.bytes)) + ", %rsi;call vice_str_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::Mov(m) => {
             let so = offs[m.src];
@@ -1322,7 +1206,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         }
         Inst::Dup(d) => {
             let so = offs[d.src];
-            e = e_push_text(e, "    movq " + so + "(%rbp), %rdi;call vice_dup\n" + "    movq %rax, " + offs[d.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq " + so + "(%rbp), %rdi;call vice_dup\n    movq %rax, " + offs[d.dst] + "(%rbp)\n");
         }
         Inst::Drop(s) => {
             let so = offs[s];
@@ -1368,7 +1252,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             let size = 24 + 8 * len(c.captures);
             let ops = "vops_lambda_" + to_string(c.lambda_id);
             let fn_label = mangle_fn(c.lambda_name);
-            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
             let doff = offs[c.dst];
             e = e_push_text(e, "    leaq " + fn_label + "(%rip), %rax;movq " + doff + "(%rbp), %rcx;movq %rax, 16(%rcx)\n");
             var i = 0;
@@ -1411,7 +1295,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         Inst::MakeStruct(c) => {
             let ops = "vops_t" + to_string(tids[c.dst]);
             let size = 16 + 8 * len(c.args);
-            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
             var i = 0;
             while (i<len(c.args)) {
                 let ao = offs[c.args[i]];
@@ -1422,19 +1306,19 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         }
         Inst::MakeEnum(c) => {
             let id = tids[c.dst];
-            let vr = layouts_enum_variants_ir(e.prog.layouts, c.enum_name, c.type_args);
-            let tl = layouts_tagless_ir(e.prog.layouts, c.enum_name, c.type_args);
+            let vr = layouts_enum_variants(e.prog.layouts, c.enum_name, c.type_args);
+            let tl = layouts_tagless_info(e.prog.layouts, c.enum_name, c.type_args);
             if (len(c.args) == 0) {
                 var label = "vsingle_t" + to_string(id) + "_v" + to_string(c.variant_idx);
                 if (tl.has) {
                     label = "vsingle_t" + to_string(id);
                 }
-                e = e_push_text(e, "    leaq " + label + "(%rip), %rax\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+                e = e_push_text(e, "    leaq " + label + "(%rip), %rax\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
             } else {
                 let ops = "vops_t" + to_string(id);
                 if (tl.has) {
                     let size = 16 + 8 * len(c.args);
-                    e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+                    e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
                     let doff = offs[c.dst];
                     var i = 0;
                     while (i<len(c.args)) {
@@ -1452,7 +1336,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
                         vi = vi + 1;
                     }
                     let size = 24 + 8 * max_fields;
-                    e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+                    e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
                     let doff = offs[c.dst];
                     e = e_push_text(e, "    movq " + doff + "(%rbp), %rcx;movq $" + to_string(c.variant_idx) + ", 16(%rcx)\n");
                     var i = 0;
@@ -1467,7 +1351,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         Inst::MakeArray(c) => {
             let ops = "vops_t" + to_string(tids[c.dst]);
             let size = 24 + 8 * len(c.elems);
-            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
             let doff = offs[c.dst];
             e = e_push_text(e, "    movq " + doff + "(%rbp), %rcx;movq $" + to_string(len(c.elems)) + ", 16(%rcx)\n");
             var i = 0;
@@ -1480,7 +1364,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
         Inst::ArrayRepeat(c) => {
             let ops = "vops_t" + to_string(tids[c.dst]);
             let size = 24 + 8 * c.count;
-            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi;leaq " + ops + "(%rip), %rsi;call vice_obj_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
             let doff = offs[c.dst];
             let eo = offs[c.elem];
             if (c.count == 0) {
@@ -1506,7 +1390,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             let __k20011_val = el.val;
             e = el.e;
             let eops = __k20011_val;
-            e = e_push_text(e, "    xorl %edi, %edi;leaq " + eops + "(%rip), %rsi;leaq " + vops + "(%rip), %rdx;call vice_vec_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    xorl %edi, %edi;leaq " + eops + "(%rip), %rsi;leaq " + vops + "(%rip), %rdx;call vice_vec_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::VecWithCapacity(c) => {
             let vops = "vops_t" + to_string(tids[c.dst]);
@@ -1519,7 +1403,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             e = sr.e;
             let stub = __k20013_lbl;
             let co = offs[c.cap];
-            e = e_push_text(e, "    movq " + co + "(%rbp), %rdi;leaq " + eops + "(%rip), %rsi;leaq " + vops + "(%rip), %rdx;leaq " + stub + "(%rip), %rcx;call vice_vec_with_capacity\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq " + co + "(%rbp), %rdi;leaq " + eops + "(%rip), %rsi;leaq " + vops + "(%rip), %rdx;leaq " + stub + "(%rip), %rcx;call vice_vec_with_capacity\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::MapNew(c) => {
             let mops = "vops_t" + to_string(tids[c.dst]);
@@ -1531,7 +1415,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             let __k20015_val = vl.val;
             e = vl.e;
             let vops = __k20015_val;
-            e = e_push_text(e, "    leaq " + kops + "(%rip), %rdi;leaq " + vops + "(%rip), %rsi;leaq " + mops + "(%rip), %rdx;call vice_map_new\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    leaq " + kops + "(%rip), %rdi;leaq " + vops + "(%rip), %rsi;leaq " + mops + "(%rip), %rdx;call vice_map_new\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::LoadField(c) => {
             let oo = offs[c.obj];
@@ -1552,7 +1436,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             var tl_payload = 0;
             match (ety) {
                 Ty::Enum(n, a) => {
-                    let tl = layouts_tagless_ir(e.prog.layouts, n, a);
+                    let tl = layouts_tagless_info(e.prog.layouts, n, a);
                     if (tl.has) {
                         tl_has = true;
                         tl_unit = tl.unit_idx;
@@ -1573,7 +1457,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             let oo = offs[c.obj];
             let vo = offs[c.value];
             let fops = "vops_t" + to_string(tids[c.value]);
-            e = e_push_text(e, "    movq " + oo + "(%rbp), %rdi;movq $" + to_string(c.offset) + ", %rsi;movq " + vo + "(%rbp), %rdx;leaq " + fops + "(%rip), %rcx;call vice_struct_store\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq " + oo + "(%rbp), %rdi;movq $" + to_string(c.offset) + ", %rsi;movq " + vo + "(%rbp), %rdx;leaq " + fops + "(%rip), %rcx;call vice_struct_store\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
         Inst::LoadIndex(c) => {
             let oo = offs[c.obj];
@@ -1617,7 +1501,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst, tids: Vec<i64>) -> Emitter {
             if (c.is_vec) {
                 helper = "vice_vec_set";
             }
-            e = e_push_text(e, "    movq " + oo + "(%rbp), %rdi;movq " + io + "(%rbp), %rsi;movq " + vo + "(%rbp), %rdx;leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call " + helper + "\n" + "    movq %rax, " + offs[c.dst] + "(%rbp)\n");
+            e = e_push_text(e, "    movq " + oo + "(%rbp), %rdi;movq " + io + "(%rbp), %rsi;movq " + vo + "(%rbp), %rdx;leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call " + helper + "\n    movq %rax, " + offs[c.dst] + "(%rbp)\n");
         }
     }
     return e;
@@ -1657,13 +1541,13 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let ao = offs[args[0]];
         match (t) {
             Ty::I64 => {
-                e = e_push_text(e, "    movq " + ao + "(%rbp), %rdi;call vice_i64_to_string\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ao + "(%rbp), %rdi;call vice_i64_to_string\n    movq %rax, " + offs[dst] + "(%rbp)\n");
             }
             Ty::F64 => {
-                e = e_push_text(e, "    movsd " + ao + "(%rbp), %xmm0;call vice_f64_to_string\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movsd " + ao + "(%rbp), %xmm0;call vice_f64_to_string\n    movq %rax, " + offs[dst] + "(%rbp)\n");
             }
             Ty::Bool => {
-                e = e_push_text(e, "    movq " + ao + "(%rbp), %rdi;call vice_bool_to_string\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ao + "(%rbp), %rdi;call vice_bool_to_string\n    movq %rax, " + offs[dst] + "(%rbp)\n");
             }
             Ty::String => {
                 let doff = offs[dst];
@@ -1681,7 +1565,7 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let stub = __h19_lbl;
         let so = offs[args[0]];
         let io = offs[args[1]];
-        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;movq " + io + "(%rbp), %rsi;leaq " + stub + "(%rip), %rdx;call vice_str_byte_at\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;movq " + io + "(%rbp), %rsi;leaq " + stub + "(%rip), %rdx;call vice_str_byte_at\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "slice") {
         let sr = make_error_stub(e, "E0702", "invalid string slice", "invalid string slice", span);
@@ -1691,12 +1575,12 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let so = offs[args[0]];
         let ao = offs[args[1]];
         let bo = offs[args[2]];
-        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;movq " + ao + "(%rbp), %rsi;movq " + bo + "(%rbp), %rdx;leaq " + stub + "(%rip), %rcx;call vice_str_slice\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;movq " + ao + "(%rbp), %rsi;movq " + bo + "(%rbp), %rdx;leaq " + stub + "(%rip), %rcx;call vice_str_slice\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "join") {
         let vo = offs[args[0]];
         let so = offs[args[1]];
-        return e_push_text(e, "    movq " + vo + "(%rbp), %rdi;movq " + so + "(%rbp), %rsi;call vice_str_join\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + vo + "(%rbp), %rdi;movq " + so + "(%rbp), %rsi;call vice_str_join\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "get") {
         let t = f.slots[args[0]];
@@ -1718,29 +1602,29 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
     if (callee == "contains_key") {
         let mo = offs[args[0]];
         let ko = offs[args[1]];
-        return e_push_text(e, "    movq " + mo + "(%rbp), %rdi;movq " + ko + "(%rbp), %rsi;call vice_map_contains_key\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + mo + "(%rbp), %rdi;movq " + ko + "(%rbp), %rsi;call vice_map_contains_key\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "exit") {
         let co = offs[args[0]];
-        e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
         e = e_push_text(e, "    movq " + co + "(%rbp), %rdi;call exit@PLT\n");
         return e;
     }
     if (callee == "read_file") {
         let ops = "vops_t" + to_string(dst_tid);
         let po = offs[args[0]];
-        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_read_file\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_read_file\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "remove_file") {
         let ops = "vops_t" + to_string(dst_tid);
         let po = offs[args[0]];
-        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_remove_file\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_remove_file\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "write_file") {
         let ops = "vops_t" + to_string(dst_tid);
         let po = offs[args[0]];
         let co = offs[args[1]];
-        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;movq " + co + "(%rbp), %rsi;leaq " + ops + "(%rip), %rdx;call vice_write_file\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;movq " + co + "(%rbp), %rsi;leaq " + ops + "(%rip), %rdx;call vice_write_file\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "run_process") {
         let ops = "vops_t" + to_string(dst_tid);
@@ -1752,7 +1636,7 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         let rrops = __k20023_val;
         let po = offs[args[0]];
         let ao = offs[args[1]];
-        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;movq " + ao + "(%rbp), %rsi;leaq " + ops + "(%rip), %rdx;leaq " + rrops + "(%rip), %rcx;call vice_run_process\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;movq " + ao + "(%rbp), %rsi;leaq " + ops + "(%rip), %rdx;leaq " + rrops + "(%rip), %rcx;call vice_run_process\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "from_byte") {
         let sr = make_error_stub(e, "E0704", "byte value out of range", "byte value out of range", span);
@@ -1760,34 +1644,34 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = sr.e;
         let stub = __h23_lbl;
         let co = offs[args[0]];
-        return e_push_text(e, "    movq " + co + "(%rbp), %rdi;leaq " + stub + "(%rip), %rsi;call vice_str_from_byte\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + co + "(%rbp), %rdi;leaq " + stub + "(%rip), %rsi;call vice_str_from_byte\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "args") {
         let eops = "vops_t" + to_string(e.pid_string);
         let vops = "vops_t" + to_string(dst_tid);
-        return e_push_text(e, "    leaq " + eops + "(%rip), %rdi;leaq " + vops + "(%rip), %rsi;call vice_args\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    leaq " + eops + "(%rip), %rdi;leaq " + vops + "(%rip), %rsi;call vice_args\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "get_env") {
         let ops = "vops_t" + to_string(dst_tid);
         let no = offs[args[0]];
-        return e_push_text(e, "    movq " + no + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_get_env\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + no + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_get_env\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "read_line") {
         let ops = "vops_t" + to_string(dst_tid);
-        return e_push_text(e, "    leaq " + ops + "(%rip), %rdi;call vice_read_line\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    leaq " + ops + "(%rip), %rdi;call vice_read_line\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "write_stdout") {
         let so = offs[args[0]];
-        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;call vice_write_stdout;xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;call vice_write_stdout;xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "file_exists") {
         let po = offs[args[0]];
-        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;call vice_file_exists\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + po + "(%rbp), %rdi;call vice_file_exists\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "is_empty") {
         let t = f.slots[args[0]];
         e = emit_len_rax(e, f, args[0], t);
-        return e_push_text(e, "    testq %rax, %rax;sete %al;movzbl %al, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    testq %rax, %rax;sete %al;movzbl %al, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "assert") {
         let sr = make_error_stub(e, "E0703", "assertion failed", "assertion failed", span);
@@ -1800,7 +1684,7 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = okr.e;
         let ok = __k20019_val;
         e = e_push_text(e, "    movq " + co + "(%rbp), %rax;testq %rax, %rax;jne " + ok + ";call " + stub + "\n" + ok + ":\n");
-        return e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "assert_eq") {
         let sr = make_error_stub(e, "E0703", "assertion failed", "assertion failed", span);
@@ -1819,28 +1703,28 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = okr.e;
         let ok = __k20021_val;
         e = e_push_text(e, "    movq " + ao + "(%rbp), %rdi;movq " + bo + "(%rbp), %rsi;call vtype_t" + to_string(eq_id) + "_eq;testq %rax, %rax;jne " + ok + ";call " + stub + "\n" + ok + ":\n");
-        return e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "to_i64") {
         let ops = "vops_t" + to_string(dst_tid);
         let so = offs[args[0]];
-        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_str_to_i64\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_str_to_i64\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "to_f64") {
         let ops = "vops_t" + to_string(dst_tid);
         let so = offs[args[0]];
-        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_str_to_f64\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + so + "(%rbp), %rdi;leaq " + ops + "(%rip), %rsi;call vice_str_to_f64\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "time_now_ms") {
-        return e_push_text(e, "    call vice_time_now_ms\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    call vice_time_now_ms\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "sleep_ms") {
         let mo = offs[args[0]];
-        return e_push_text(e, "    movq " + mo + "(%rbp), %rdi;call vice_sleep_ms;xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        return e_push_text(e, "    movq " + mo + "(%rbp), %rdi;call vice_sleep_ms;xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
     }
     if (callee == "exit_now") {
         let co = offs[args[0]];
-        e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+        e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
         e = e_push_text(e, "    movq " + co + "(%rbp), %rdi;call exit@PLT\n");
         return e;
     }
@@ -1858,8 +1742,8 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
                 let __h34_val = el.val;
                 e = el.e;
                 let eops = __h34_val;
-                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;movq " + xo + "(%rbp), %rsi;leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + "    movq %rax, " + offs[recv_out] + "(%rbp)\n");
-                e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;movq " + xo + "(%rbp), %rsi;leaq " + eops + "(%rip), %rdx;call vice_vec_push\n    movq %rax, " + offs[recv_out] + "(%rbp)\n");
+                e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
                 return e;
             }
             _ => {
@@ -1895,8 +1779,8 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
                 let __k20024_val = el.val;
                 e = el.e;
                 let eops = __k20024_val;
-                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;movq " + io + "(%rbp), %rsi;movq " + xo + "(%rbp), %rdx;leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + "    movq %rax, " + offs[recv_out] + "(%rbp)\n");
-                e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;movq " + io + "(%rbp), %rsi;movq " + xo + "(%rbp), %rdx;leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n    movq %rax, " + offs[recv_out] + "(%rbp)\n");
+                e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
                 return e;
             }
             _ => {
@@ -1911,14 +1795,14 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
                 let __h37_val = el.val;
                 e = el.e;
                 let eops = __h37_val;
-                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;leaq " + eops + "(%rip), %rsi;call vice_vec_clear\n" + "    movq %rax, " + offs[recv_out] + "(%rbp)\n");
-                e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;leaq " + eops + "(%rip), %rsi;call vice_vec_clear\n    movq %rax, " + offs[recv_out] + "(%rbp)\n");
+                e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
                 return e;
             }
             Ty::Map(_, _) => {
                 let ro = offs[recv_in];
-                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;call vice_map_clear\n" + "    movq %rax, " + offs[recv_out] + "(%rbp)\n");
-                e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;call vice_map_clear\n    movq %rax, " + offs[recv_out] + "(%rbp)\n");
+                e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
                 return e;
             }
             _ => {
@@ -1931,8 +1815,8 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
                 let ro = offs[recv_in];
                 let ko = offs[args[0]];
                 let vo = offs[args[1]];
-                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;movq " + ko + "(%rbp), %rsi;movq " + vo + "(%rbp), %rdx;call vice_map_insert\n" + "    movq %rax, " + offs[recv_out] + "(%rbp)\n");
-                e = e_push_text(e, "    xorl %eax, %eax\n" + "    movq %rax, " + offs[dst] + "(%rbp)\n");
+                e = e_push_text(e, "    movq " + ro + "(%rbp), %rdi;movq " + ko + "(%rbp), %rsi;movq " + vo + "(%rbp), %rdx;call vice_map_insert\n    movq %rax, " + offs[recv_out] + "(%rbp)\n");
+                e = e_push_text(e, "    xorl %eax, %eax\n    movq %rax, " + offs[dst] + "(%rbp)\n");
                 return e;
             }
             _ => {
@@ -2097,14 +1981,14 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
             e = e_push_text(e, "vtype_t" + to_string(id) + "_drop:;movq 16(%rdi), %rsi;addq $25, %rsi;jmp vice_obj_free\n\nvtype_t" + to_string(id) + "_clone:;jmp vice_str_clone\n\nvtype_t" + to_string(id) + "_eq:;jmp vice_str_eq\n\n");
         }
         Ty::Struct(name, _) => {
-            let fo = layouts_struct_fields_ir(e.prog.layouts, name);
+            let fo = layouts_struct_fields(e.prog.layouts, name);
             e = emit_struct_drop(e, id, fo.fields);
             e = emit_struct_clone(e, id, fo.fields);
             e = emit_struct_eq(e, id, fo.fields);
         }
         Ty::Enum(name, args) => {
-            let vr = layouts_enum_variants_ir(e.prog.layouts, name, args);
-            let tl = layouts_tagless_ir(e.prog.layouts, name, args);
+            let vr = layouts_enum_variants(e.prog.layouts, name, args);
+            let tl = layouts_tagless_info(e.prog.layouts, name, args);
             if (tl.has) {
                 e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + to_string(id) + ":;.quad 0x4000000000000000;.quad vops_t" + to_string(id) + "\n.section .rodata\n");
             } else {
@@ -2161,7 +2045,7 @@ fn emit_struct_drop(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     push(parts, "    movq -8(%rbp), %rdi;movq $" + to_string(size) + ", %rsi;call vice_obj_free;leave;ret\n\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bool) -> Emitter {
+fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
     if (tagless) {
@@ -2238,7 +2122,7 @@ fn emit_struct_clone(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     push(parts, "    movq -16(%rbp), %rax;leave;ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tl: TaglessB) -> Emitter {
+fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: TaglessInfo) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
     if (tl.has) {
@@ -2395,7 +2279,7 @@ fn emit_struct_eq(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     e = e_push_text(e, join(parts, ""));
     return e;
 }
-fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bool) -> Emitter {
+fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
     if (tagless) {
@@ -2489,7 +2373,7 @@ fn emit_map_eq(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
 }
 fn emit_closure_helpers(e_in: Emitter) -> Emitter {
     var e = e_in;
-    var ids = sort_i64_b(e.closure_ids);
+    var ids = sort_i64(e.closure_ids);
     var ki = 0;
     while (ki<len(ids)) {
         let lid = ids[ki];
@@ -2530,26 +2414,6 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
         ki = ki + 1;
     }
     return e;
-}
-fn sort_i64_b(v: Vec<i64>) -> Vec<i64> {
-    var out = v;
-    var i = 1;
-    while (i<len(out)) {
-        let key = out[i];
-        var j = i - 1;
-        var placing = true;
-        while (j >= 0 && placing) {
-            if (out[j]> key) {
-                out[j + 1] = out[j];
-                j = j - 1;
-            } else {
-                placing = false;
-            }
-        }
-        out[j + 1] = key;
-        i = i + 1;
-    }
-    return out;
 }
 fn is_digit_b(b: i64) -> bool {
     return b >= 48 && b <= 57;

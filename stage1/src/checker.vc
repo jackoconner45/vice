@@ -2421,12 +2421,22 @@ fn is_exhaustive(ck: Checker, ty: Ty, pats: Vec<Pattern>) -> bool {
 }
 fn block(ck_in: Checker, b_in: Block) -> BlockRes {
     var c = ck_in;
-    c = ck_push_scope_empty(c);
+    var has_scope = false;
     var diverged = false;
     var stmts: Vec<Stmt> = Vec::new();
     var i = 0;
     while (i<len(b_in.stmts)) {
         let s = b_in.stmts[i];
+        if (!has_scope) {
+            match (s) {
+                Stmt::Let(_) => {
+                    c = ck_push_scope_empty(c);
+                    has_scope = true;
+                }
+                _ => {
+                }
+            }
+        }
         if (len(c.diags) >= 20) {
             push(stmts, s);
         } else if (diverged) {
@@ -2443,7 +2453,9 @@ fn block(ck_in: Checker, b_in: Block) -> BlockRes {
         }
         i = i + 1;
     }
-    c = ck_pop_scope(c);
+    if (has_scope) {
+        c = ck_pop_scope(c);
+    }
     return BlockRes {
         ck: c, block: Block {
             stmts: stmts

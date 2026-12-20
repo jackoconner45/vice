@@ -1,7 +1,7 @@
 // Vice stage1 compiler CLI.
 use diag::{Diag, diag_new, diag_to_json, diag_to_human};
 use loader::{load_project, LoadResult, SourceMap, source_resolve, source_combined};
-use checker::{check_full, CheckOutput};
+use checker::{check_full, CheckOutput, rsplit_dollar};
 use ir::{lower, lower_tests, TestEntry, IrProgram};
 use backend::{backend_build};
 use format::{format_source};
@@ -114,13 +114,6 @@ fn emit_captured(s: String, to_stderr: bool) {
     } else {
         print(s);
     }
-}
-fn rsplit_dollar(s: String) -> String {
-    let idx = str_last_index_of(s, "$");
-    if (idx<0) {
-        return s;
-    }
-    return slice(s, idx + 1, len(s));
 }
 fn replace_dollar(s: String) -> String {
     var parts: Vec<String> = Vec::new();

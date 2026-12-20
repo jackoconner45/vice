@@ -280,7 +280,6 @@ fn is_item_start(p: Parser) -> bool {
 }
 fn sync_top(p_in: Parser) -> Parser {
     var p = p_in;
-    let tags = p.tags;
     var looping = true;
     while (looping && !(p.cur == 51)) {
         if (is_item_start(p) ||(p.cur == 21)) {
@@ -293,7 +292,6 @@ fn sync_top(p_in: Parser) -> Parser {
 }
 fn sync_stmt(p_in: Parser, start: i64) -> SyncRes {
     var p = p_in;
-    let tags = p.tags;
     if (p.pos == start) {
         p = p_skip(p);
     }
@@ -372,7 +370,6 @@ fn p_expect_ident(p_in: Parser, what: String) -> PIdentSpan {
 }
 fn parse_use(p_in: Parser) -> PUse {
     var p = p_in;
-    let tags = p.tags;
     let kw = p_expect(p, 17, "`use`");
     let __h0_val = kw.val;
     p = kw.p;
@@ -446,7 +443,6 @@ fn parse_use(p_in: Parser) -> PUse {
 }
 fn parse_type_params(p_in: Parser) -> PTypeParams {
     var p = p_in;
-    let tags = p.tags;
     var out: Vec<TypeParam> = Vec::new();
     if (!(p.cur == 44)) {
         return PTypeParams {
@@ -516,7 +512,6 @@ fn parse_type_params(p_in: Parser) -> PTypeParams {
 }
 fn parse_params(p_in: Parser) -> PParams {
     var p = p_in;
-    let tags = p.tags;
     var params: Vec<Param> = Vec::new();
     p = p_require(p, 22, "`(` after function name");
     if (p.failed) {
@@ -579,7 +574,6 @@ fn parse_params(p_in: Parser) -> PParams {
 }
 fn parse_fn_decl(p_in: Parser) -> PFunc {
     var p = p_in;
-    let tags = p.tags;
     let kw = p_expect(p, 5, "`fn`");
     let __h3_val = kw.val;
     p = kw.p;
@@ -646,7 +640,6 @@ fn parse_fn_decl(p_in: Parser) -> PFunc {
 }
 fn parse_trait_decl(p_in: Parser) -> PTrait {
     var p = p_in;
-    let tags = p.tags;
     let kw = p_expect(p, 18, "`trait`");
     let __h4_val = kw.val;
     p = kw.p;
@@ -733,7 +726,6 @@ fn parse_trait_decl(p_in: Parser) -> PTrait {
 }
 fn parse_impl_decl(p_in: Parser) -> PImpl {
     var p = p_in;
-    let tags = p.tags;
     let kw = p_expect(p, 19, "`impl`");
     let __h5_val = kw.val;
     p = kw.p;
@@ -797,7 +789,6 @@ fn parse_impl_decl(p_in: Parser) -> PImpl {
 }
 fn parse_path(p_in: Parser, what: String) -> PPath {
     var p = p_in;
-    let tags = p.tags;
     let first = p_expect_ident(p, what);
     let __h6_val = first.val;
     let __h6_span = first.span;
@@ -1049,7 +1040,6 @@ fn parse_type(p_in: Parser) -> PTy {
 }
 fn parse_struct_decl(p_in: Parser) -> PStruct {
     var p = p_in;
-    let tags = p.tags;
     let kw = p_expect(p, 14, "`struct`");
     let __h11_val = kw.val;
     p = kw.p;
@@ -1152,7 +1142,6 @@ fn parse_struct_decl(p_in: Parser) -> PStruct {
 }
 fn parse_enum_decl(p_in: Parser) -> PEnum {
     var p = p_in;
-    let tags = p.tags;
     let kw = p_expect(p, 15, "`enum`");
     let __h12_val = kw.val;
     p = kw.p;
@@ -1268,7 +1257,6 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
 }
 fn parse_block(p_in: Parser) -> PBlock {
     var p = p_in;
-    let tags = p.tags;
     p = p_require(p, 24, "`{`");
     if (p.failed) {
         return PBlock {
@@ -1318,7 +1306,6 @@ fn parse_block(p_in: Parser) -> PBlock {
 }
 fn parse_else_branch(p_in: Parser) -> PElse {
     var p = p_in;
-    let tags = p.tags;
     if (!(p.cur == 9)) {
         return PElse {
             p: p, val: Option::None
@@ -1356,7 +1343,6 @@ fn parse_else_branch(p_in: Parser) -> PElse {
 }
 fn parse_stmt(p_in: Parser) -> PStmt {
     var p = p_in;
-    let tags = p.tags;
     if ((p.cur == 6) ||(p.cur == 7)) {
         let mutable =(p.cur == 7);
         p = p_skip(p);
@@ -1659,7 +1645,6 @@ fn parse_stmt(p_in: Parser) -> PStmt {
 }
 fn parse_pattern(p_in: Parser) -> PPat {
     var p = p_in;
-    let tags = p.tags;
     let t = p.toks[p.pos];
     let tag = p.cur;
     let sp = span_new(t.start, t.end);
@@ -1841,7 +1826,6 @@ fn bin_op_of(tag: i64) -> BinInfo {
 }
 fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
     var p = p_in;
-    let tags = p.tags;
     let lr = parse_unary(p);
     p = lr.p;
     if (p.failed) {
@@ -1880,7 +1864,6 @@ fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
 }
 fn parse_unary(p_in: Parser) -> PExpr {
     var p = p_in;
-    let tags = p.tags;
     if ((p.cur == 37)) {
         let tr = p_bump(p);
         let __h25_val = tr.val;
@@ -1919,7 +1902,6 @@ fn parse_unary(p_in: Parser) -> PExpr {
 }
 fn parse_postfix(p_in: Parser) -> PExpr {
     var p = p_in;
-    let tags = p.tags;
     let pr = parse_primary(p);
     p = pr.p;
     if (p.failed) {
