@@ -2506,10 +2506,12 @@ fn extract_self_obj_name() -> String {
         }
         Result::Ok(bin) => {
             let n = len(bin);
-            var i = 0;
+            // The object-name symbol lives near the end of the binary; scan
+            // backwards so we do not walk the whole executable each build.
+            var i = n - 6;
             var found = "";
             var looping = true;
-            while (i + 5<n && looping) {
+            while (i >= 0 && looping) {
                 if (byte_at(bin, i) == 118 && byte_at(bin, i + 1) == 105 && byte_at(bin, i + 2) == 99 && byte_at(bin, i + 3) == 101 && byte_at(bin, i + 4) == 45) {
                     var j = i + 5;
                     var d1 = 0;
@@ -2546,7 +2548,7 @@ fn extract_self_obj_name() -> String {
                     }
                 }
                 if (looping) {
-                    i = i + 1;
+                    i = i - 1;
                 }
             }
             return found;

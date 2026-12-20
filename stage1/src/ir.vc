@@ -672,63 +672,63 @@ fn v_err(msg: String) -> VerifyRes {
         ok: false, msg: msg
     };
 }
-fn verify_slot(f: IrFunc, slot: i64) -> bool {
-    return slot >= 0 && slot<len(f.slots);
+fn verify_slot(nslots: i64, slot: i64) -> bool {
+    return slot >= 0 && slot<nslots;
 }
-fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
+fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
     match (inst) {
         Inst::ConstInt(c) => {
-            return verify_slot(f, c.dst);
+            return(c.dst >= 0 && c.dst<nslots);
         }
         Inst::ConstFloat(c) => {
-            return verify_slot(f, c.dst);
+            return(c.dst >= 0 && c.dst<nslots);
         }
         Inst::ConstBool(c) => {
-            return verify_slot(f, c.dst);
+            return(c.dst >= 0 && c.dst<nslots);
         }
         Inst::ConstUnit(d) => {
-            return verify_slot(f, d);
+            return(d >= 0 && d<nslots);
         }
         Inst::ConstStr(c) => {
-            return verify_slot(f, c.dst);
+            return(c.dst >= 0 && c.dst<nslots);
         }
         Inst::Mov(m) => {
-            if (!verify_slot(f, m.dst)) {
+            if (!(m.dst >= 0 && m.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, m.src);
+            return(m.src >= 0 && m.src<nslots);
         }
         Inst::Dup(d) => {
-            if (!verify_slot(f, d.dst)) {
+            if (!(d.dst >= 0 && d.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, d.src);
+            return(d.src >= 0 && d.src<nslots);
         }
         Inst::Drop(s) => {
-            return verify_slot(f, s);
+            return(s >= 0 && s<nslots);
         }
         Inst::Unary(u) => {
-            if (!verify_slot(f, u.dst)) {
+            if (!(u.dst >= 0 && u.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, u.src);
+            return(u.src >= 0 && u.src<nslots);
         }
         Inst::Binary(b) => {
-            if (!verify_slot(f, b.dst)) {
+            if (!(b.dst >= 0 && b.dst<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, b.lhs)) {
+            if (!(b.lhs >= 0 && b.lhs<nslots)) {
                 return false;
             }
-            return verify_slot(f, b.rhs);
+            return(b.rhs >= 0 && b.rhs<nslots);
         }
         Inst::Call(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.args)) {
-                if (!verify_slot(f, c.args[i])) {
+                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -736,18 +736,18 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::MutCall(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.recv_in)) {
+            if (!(c.recv_in >= 0 && c.recv_in<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.recv_out)) {
+            if (!(c.recv_out >= 0 && c.recv_out<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.args)) {
-                if (!verify_slot(f, c.args[i])) {
+                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -755,15 +755,15 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::Print(p) => {
-            return verify_slot(f, p.arg);
+            return(p.arg >= 0 && p.arg<nslots);
         }
         Inst::MakeClosure(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.captures)) {
-                if (!verify_slot(f, c.captures[i])) {
+                if (!(c.captures[i] >= 0 && c.captures[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -771,15 +771,15 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::CallClosure(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.closure)) {
+            if (!(c.closure >= 0 && c.closure<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.args)) {
-                if (!verify_slot(f, c.args[i])) {
+                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -787,12 +787,12 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::MakeStruct(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.args)) {
-                if (!verify_slot(f, c.args[i])) {
+                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -800,12 +800,12 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::MakeEnum(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.args)) {
-                if (!verify_slot(f, c.args[i])) {
+                if (!(c.args[i] >= 0 && c.args[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -813,12 +813,12 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::MakeArray(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
             var i = 0;
             while (i<len(c.elems)) {
-                if (!verify_slot(f, c.elems[i])) {
+                if (!(c.elems[i] >= 0 && c.elems[i]<nslots)) {
                     return false;
                 }
                 i = i + 1;
@@ -826,64 +826,64 @@ fn verify_inst_slots(f: IrFunc, inst: Inst) -> bool {
             return true;
         }
         Inst::ArrayRepeat(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.elem);
+            return(c.elem >= 0 && c.elem<nslots);
         }
         Inst::VecNew(c) => {
-            return verify_slot(f, c.dst);
+            return(c.dst >= 0 && c.dst<nslots);
         }
         Inst::VecWithCapacity(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.cap);
+            return(c.cap >= 0 && c.cap<nslots);
         }
         Inst::MapNew(c) => {
-            return verify_slot(f, c.dst);
+            return(c.dst >= 0 && c.dst<nslots);
         }
         Inst::LoadField(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.obj);
+            return(c.obj >= 0 && c.obj<nslots);
         }
         Inst::LoadTag(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.obj);
+            return(c.obj >= 0 && c.obj<nslots);
         }
         Inst::StoreField(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.obj)) {
+            if (!(c.obj >= 0 && c.obj<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.value);
+            return(c.value >= 0 && c.value<nslots);
         }
         Inst::LoadIndex(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.obj)) {
+            if (!(c.obj >= 0 && c.obj<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.index);
+            return(c.index >= 0 && c.index<nslots);
         }
         Inst::StoreIndex(c) => {
-            if (!verify_slot(f, c.dst)) {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.obj)) {
+            if (!(c.obj >= 0 && c.obj<nslots)) {
                 return false;
             }
-            if (!verify_slot(f, c.index)) {
+            if (!(c.index >= 0 && c.index<nslots)) {
                 return false;
             }
-            return verify_slot(f, c.value);
+            return(c.value >= 0 && c.value<nslots);
         }
     }
 }
@@ -897,9 +897,10 @@ fn verify_ir(prog: IrProgram) -> VerifyRes {
         if (f.entry<0 || f.entry >= len(f.blocks)) {
             return v_err("`" + f.name + "`: bad entry block");
         }
+        let nslots = len(f.slots);
         var pi = 0;
         while (pi<len(f.params)) {
-            if (f.params[pi] != pi || pi >= len(f.slots)) {
+            if (f.params[pi] != pi || pi >= nslots) {
                 return v_err("`" + f.name + "`: parameter slot layout mismatch at " + to_string(pi));
             }
             pi = pi + 1;
@@ -919,10 +920,11 @@ fn verify_ir(prog: IrProgram) -> VerifyRes {
                             }
                         }
                         Terminator::Br(br) => {
-                            if (!verify_slot(f, br.cond)) {
+                            if (!verify_slot(nslots, br.cond)) {
                                 return v_err("`" + f.name + "`: branch condition out-of-range slot");
                             }
-                            if (f.slots[br.cond] != Ty::Bool) {
+                            let cond_ty = f.slots[br.cond];
+                            if (cond_ty != Ty::Bool) {
                                 return v_err("`" + f.name + "`: branch condition is not bool");
                             }
                             if (br.then_block<0 || br.then_block >= len(f.blocks) || br.else_block<0 || br.else_block >= len(f.blocks)) {
@@ -935,10 +937,11 @@ fn verify_ir(prog: IrProgram) -> VerifyRes {
                             }
                             match (rt.value) {
                                 Option::Some(v) => {
-                                    if (!verify_slot(f, v)) {
+                                    if (!verify_slot(nslots, v)) {
                                         return v_err("`" + f.name + "`: return value out-of-range slot");
                                     }
-                                    if (f.slots[v] != rt.ty) {
+                                    let vty = f.slots[v];
+                                    if (vty != rt.ty) {
                                         return v_err("`" + f.name + "`: block " + to_string(bi) + " return slot type mismatch");
                                     }
                                 }
@@ -957,7 +960,7 @@ fn verify_ir(prog: IrProgram) -> VerifyRes {
             var ii = 0;
             while (ii<len(b.instructions)) {
                 let inst = b.instructions[ii];
-                if (!verify_inst_slots(f, inst)) {
+                if (!verify_inst_slots(nslots, inst)) {
                     return v_err("`" + f.name + "`: invalid slot reference in instruction");
                 }
                 ii = ii + 1;
@@ -1436,16 +1439,20 @@ fn set_index(s: Vec<i64>, x: i64) -> i64 {
     return- 1;
 }
 fn set_add(s: Vec<i64>, x: i64) -> Vec<i64> {
-    if (set_has(s, x)) {
+    let n = len(s);
+    var i = 0;
+    while (i<n && s[i]<x) {
+        i = i + 1;
+    }
+    if (i<n && s[i] == x) {
         return s;
     }
     var out = s;
-    let n = len(out);
     push(out, x);
-    var i = n;
-    while (i> 0 && out[i - 1]> x) {
-        out[i] = out[i - 1];
-        i = i - 1;
+    var j = n;
+    while (j> i) {
+        out[j] = out[j - 1];
+        j = j - 1;
     }
     out[i] = x;
     return out;
@@ -1516,7 +1523,7 @@ struct UsesDefs {
     uses: Vec<i64>, defs: Vec<i64>,
 }
 struct Liveness {
-    live_in: Vec<Vec<i64>>, live_out: Vec<Vec<i64>>, after: Vec<Vec<Vec<i64>>>,
+    live_in: Vec<Vec<i64>>, live_out: Vec<Vec<i64>>,
 }
 fn live_add_owned(f: IrFunc, slot: i64, live: Vec<i64>) -> Vec<i64> {
     var out = live;
@@ -1527,29 +1534,30 @@ fn live_add_owned(f: IrFunc, slot: i64, live: Vec<i64>) -> Vec<i64> {
 }
 fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
     var live = live_in;
+    let slots = f.slots;
     match (inst) {
         Inst::ConstStr(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::VecNew(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::MapNew(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::VecWithCapacity(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 live = set_remove(live, c.dst);
             }
         }
         Inst::Mov(m) => {
-            if (is_owned(f.slots[m.dst])) {
+            if (is_owned(slots[m.dst])) {
                 if (m.dst == m.src) {
                     live = set_add(live, m.src);
                 } else {
@@ -1669,7 +1677,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             }
         }
         Inst::Binary(b) => {
-            if (is_owned(f.slots[b.dst])) {
+            if (is_owned(slots[b.dst])) {
                 live = set_remove(live, b.dst);
             }
             if (is_owned(b.operand_ty)) {
@@ -1684,29 +1692,30 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
 }
 fn inst_defs_add(f: IrFunc, inst: Inst, defs_in: Vec<i64>) -> Vec<i64> {
     var defs = defs_in;
+    let slots = f.slots;
     match (inst) {
         Inst::ConstStr(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::VecNew(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::MapNew(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::VecWithCapacity(c) => {
-            if (is_owned(f.slots[c.dst])) {
+            if (is_owned(slots[c.dst])) {
                 defs = set_add(defs, c.dst);
             }
         }
         Inst::Mov(m) => {
-            if (is_owned(f.slots[m.dst]) && m.dst != m.src) {
+            if (is_owned(slots[m.dst]) && m.dst != m.src) {
                 defs = set_add(defs, m.dst);
             }
         }
@@ -1763,7 +1772,7 @@ fn inst_defs_add(f: IrFunc, inst: Inst, defs_in: Vec<i64>) -> Vec<i64> {
             defs = set_add(defs, c.dst);
         }
         Inst::Binary(b) => {
-            if (is_owned(f.slots[b.dst])) {
+            if (is_owned(slots[b.dst])) {
                 defs = set_add(defs, b.dst);
             }
         }
@@ -1944,52 +1953,76 @@ fn compute_liveness(f: IrFunc) -> Liveness {
             }
         }
     }
-    var after: Vec<Vec<Vec<i64>>> = Vec::new();
-    var bi2 = 0;
-    while (bi2<n) {
-        var live = live_out[bi2];
-        let b = f.blocks[bi2];
-        match (b.terminator) {
-            Option::Some(t) => {
-                match (t) {
-                    Terminator::Ret(rt) => {
-                        match (rt.value) {
-                            Option::Some(v) => {
-                                if (is_owned(f.slots[v])) {
-                                    live = set_add(live, v);
-                                }
-                            }
-                            Option::None => {
+    return Liveness {
+        live_in: live_in, live_out: live_out
+    };
+}
+struct BlockAfter {
+    flat: Vec<i64>, starts: Vec<i64>, lens: Vec<i64>,
+}
+fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
+    var live = live_out0;
+    match (b.terminator) {
+        Option::Some(t) => {
+            match (t) {
+                Terminator::Ret(rt) => {
+                    match (rt.value) {
+                        Option::Some(v) => {
+                            if (is_owned(f.slots[v])) {
+                                live = set_add(live, v);
                             }
                         }
-                    }
-                    _ => {
+                        Option::None => {
+                        }
                     }
                 }
-            }
-            Option::None => {
+                _ => {
+                }
             }
         }
-        let m = len(b.instructions);
-        var ba: Vec<Vec<i64>> = Vec::new();
-        var i = m - 1;
-        while (i >= 0) {
-            push(ba, live);
-            live = live_update(f, b.instructions[i], live);
-            i = i - 1;
-        } // ba was built in reverse order; invert it to match instruction order.
-        var ba2: Vec<Vec<i64>> = Vec::new();
-        var bi_rev = len(ba) - 1;
-        while (bi_rev >= 0) {
-            push(ba2, ba[bi_rev]);
-            bi_rev = bi_rev - 1;
+        Option::None => {
         }
-        push(after, ba2);
-        bi2 = bi2 + 1;
     }
-    return Liveness {
-        live_in: live_in, live_out: live_out, after: after
+    let m = len(b.instructions);
+    var starts: Vec<i64> = Vec::new();
+    var lens: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<m) {
+        push(starts, 0);
+        push(lens, 0);
+        zi = zi + 1;
+    }
+    var flat: Vec<i64> = Vec::new();
+    var i = m - 1;
+    while (i >= 0) {
+        starts[i] = len(flat);
+        lens[i] = len(live);
+        var k = 0;
+        while (k<len(live)) {
+            push(flat, live[k]);
+            k = k + 1;
+        }
+        live = live_update(f, b.instructions[i], live);
+        i = i - 1;
+    }
+    return BlockAfter {
+        flat: flat, starts: starts, lens: lens
     };
+}
+fn la_has(v: Vec<i64>, start: i64, n: i64, slot: i64) -> bool {
+    var i = start;
+    let e = start + n;
+    while (i<e) {
+        let x = v[i];
+        if (x == slot) {
+            return true;
+        }
+        if (x> slot) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return false;
 }
 struct FSlot {
     f: IrFunc, slot: i64,
@@ -2018,7 +2051,7 @@ fn args_repeated_later(args: Vec<i64>, from: i64, slot: i64) -> bool {
     }
     return false;
 }
-fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, dups_in: Vec<Inst>) -> FArgs {
+fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, la_start: i64, la_len: i64, dups_in: Vec<Inst>) -> FArgs {
     var f = f_in;
     var args = args_in;
     var dups = dups_in;
@@ -2027,7 +2060,7 @@ fn consume_args(f_in: IrFunc, args_in: Vec<i64>, live_after: Vec<i64>, dups_in: 
         let slot = args[k];
         if (is_owned(f.slots[slot])) {
             let repeated = args_repeated_later(args, k + 1, slot);
-            if (set_has(live_after, slot) || repeated) {
+            if (la_has(live_after, la_start, la_len, slot) || repeated) {
                 let ty = f.slots[slot];
                 let tr = alloc_temp(f, ty);
                 f = tr.f;
@@ -2063,7 +2096,7 @@ fn drops_has_slot(drops: Vec<Inst>, slot: i64) -> bool {
 struct TransRes {
     f: IrFunc, out: Vec<Inst>,
 }
-fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec<Inst>) -> TransRes {
+fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i64, la_len: i64, out_in: Vec<Inst>) -> TransRes {
     var f = f_in;
     var out = out_in;
     var dups: Vec<Inst> = Vec::new();
@@ -2074,12 +2107,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         Inst::Mov(m) => {
             if (is_owned(f.slots[m.dst])) {
                 if (m.dst == m.src) {
-                    if (!set_has(live_after, m.dst)) {
+                    if (!la_has(live_after, la_start, la_len, m.dst)) {
                         push(drops, Inst::Drop(m.dst));
                     }
                 } else {
                     var src = m.src;
-                    if (set_has(live_after, src)) {
+                    if (la_has(live_after, la_start, la_len, src)) {
                         let ty = f.slots[src];
                         let tr = alloc_temp(f, ty);
                         f = tr.f;
@@ -2091,39 +2124,39 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
                     inst = Inst::Mov(IrMov {
                         dst: m.dst, src: src
                     });
-                    if (!set_has(live_after, m.dst)) {
+                    if (!la_has(live_after, la_start, la_len, m.dst)) {
                         push(def_drops, Inst::Drop(m.dst));
                     }
                 }
             }
         }
         Inst::ConstStr(c) => {
-            if (!set_has(live_after, c.dst)) {
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
                 push(def_drops, Inst::Drop(c.dst));
             }
         }
         Inst::VecNew(c) => {
-            if (!set_has(live_after, c.dst)) {
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
                 push(def_drops, Inst::Drop(c.dst));
             }
         }
         Inst::VecWithCapacity(c) => {
-            if (!set_has(live_after, c.dst)) {
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
                 push(def_drops, Inst::Drop(c.dst));
             }
         }
         Inst::MapNew(c) => {
-            if (!set_has(live_after, c.dst)) {
+            if (!la_has(live_after, la_start, la_len, c.dst)) {
                 push(def_drops, Inst::Drop(c.dst));
             }
         }
         Inst::Dup(d) => {
             let b1_slot = d.src;
-            if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                 push(drops, Inst::Drop(b1_slot));
             }
             let d1_slot = d.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
         }
@@ -2133,20 +2166,20 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
                 var i = 0;
                 while (i<len(args)) {
                     let b1_slot = args[i];
-                    if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+                    if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                         push(drops, Inst::Drop(b1_slot));
                     }
                     i = i + 1;
                 }
             } else {
-                let ca = consume_args(f, args, live_after, dups);
+                let ca = consume_args(f, args, live_after, la_start, la_len, dups);
                 f = ca.f;
                 args = ca.args;
                 dups = ca.dups;
             }
             if (is_owned(c.ret_ty)) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(def_drops, Inst::Drop(d1_slot));
                 }
             }
@@ -2156,7 +2189,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::MutCall(c) => {
             var new_recv = c.recv_in;
-            if (is_owned(f.slots[new_recv]) && set_has(live_after, new_recv)) {
+            if (is_owned(f.slots[new_recv]) && la_has(live_after, la_start, la_len, new_recv)) {
                 let new_recv_ty = f.slots[new_recv];
                 let new_recv_tr = alloc_temp(f, new_recv_ty);
                 f = new_recv_tr.f;
@@ -2166,19 +2199,19 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
                 new_recv = new_recv_tr.slot;
             }
             var args = c.args;
-            let ca = consume_args(f, args, live_after, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
             f = ca.f;
             args = ca.args;
             dups = ca.dups;
             if (is_owned(c.recv_ty)) {
                 let d1_slot = c.recv_out;
-                if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(def_drops, Inst::Drop(d1_slot));
                 }
             }
             if (is_owned(c.ret_ty)) {
                 let d2_slot = c.dst;
-                if (is_owned(f.slots[d2_slot]) && !set_has(live_after, d2_slot)) {
+                if (is_owned(f.slots[d2_slot]) && !la_has(live_after, la_start, la_len, d2_slot)) {
                     push(def_drops, Inst::Drop(d2_slot));
                 }
             }
@@ -2188,36 +2221,36 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::Print(p) => {
             let b1_slot = p.arg;
-            if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                 push(drops, Inst::Drop(b1_slot));
             }
         }
         Inst::LoadTag(c) => {
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                 push(drops, Inst::Drop(b1_slot));
             }
         }
         Inst::LoadField(c) => {
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                 push(drops, Inst::Drop(b1_slot));
             }
             if (is_owned(c.ty)) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(def_drops, Inst::Drop(d1_slot));
                 }
             }
         }
         Inst::LoadIndex(c) => {
             let b1_slot = c.obj;
-            if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                 push(drops, Inst::Drop(b1_slot));
             }
             if (is_owned(c.elem_ty)) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(def_drops, Inst::Drop(d1_slot));
                 }
             }
@@ -2226,12 +2259,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
             var vals: Vec<i64> = Vec::new();
             push(vals, c.obj);
             push(vals, c.value);
-            let ca = consume_args(f, vals, live_after, dups);
+            let ca = consume_args(f, vals, live_after, la_start, la_len, dups);
             f = ca.f;
             vals = ca.args;
             dups = ca.dups;
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::StoreField(IrStoreField {
@@ -2242,12 +2275,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
             var vals: Vec<i64> = Vec::new();
             push(vals, c.obj);
             push(vals, c.value);
-            let ca = consume_args(f, vals, live_after, dups);
+            let ca = consume_args(f, vals, live_after, la_start, la_len, dups);
             f = ca.f;
             vals = ca.args;
             dups = ca.dups;
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::StoreIndex(IrStoreIndex {
@@ -2261,7 +2294,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
                 let slot = caps[k];
                 if (is_owned(f.slots[slot])) {
                     let repeated = args_repeated_later(caps, k + 1, slot);
-                    if (set_has(live_after, slot) || repeated) {
+                    if (la_has(live_after, la_start, la_len, slot) || repeated) {
                         let ty = f.slots[slot];
                         let tr = alloc_temp(f, ty);
                         f = tr.f;
@@ -2274,7 +2307,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
                 k = k + 1;
             }
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::MakeClosure(IrMakeClosure {
@@ -2283,17 +2316,17 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::CallClosure(c) => {
             var args = c.args;
-            let ca = consume_args(f, args, live_after, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
             f = ca.f;
             args = ca.args;
             dups = ca.dups;
             let b1_slot = c.closure;
-            if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+            if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                 push(drops, Inst::Drop(b1_slot));
             }
             if (is_owned(f.slots[c.dst])) {
                 let d1_slot = c.dst;
-                if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(def_drops, Inst::Drop(d1_slot));
                 }
             }
@@ -2303,12 +2336,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::MakeStruct(c) => {
             var args = c.args;
-            let ca = consume_args(f, args, live_after, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
             f = ca.f;
             args = ca.args;
             dups = ca.dups;
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::MakeStruct(IrMakeStruct {
@@ -2317,12 +2350,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::MakeEnum(c) => {
             var args = c.args;
-            let ca = consume_args(f, args, live_after, dups);
+            let ca = consume_args(f, args, live_after, la_start, la_len, dups);
             f = ca.f;
             args = ca.args;
             dups = ca.dups;
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::MakeEnum(IrMakeEnum {
@@ -2331,12 +2364,12 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::MakeArray(c) => {
             var elems = c.elems;
-            let ca = consume_args(f, elems, live_after, dups);
+            let ca = consume_args(f, elems, live_after, la_start, la_len, dups);
             f = ca.f;
             elems = ca.args;
             dups = ca.dups;
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::MakeArray(IrMakeArray {
@@ -2345,7 +2378,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         }
         Inst::ArrayRepeat(c) => {
             var ne = c.elem;
-            if (is_owned(f.slots[ne]) && set_has(live_after, ne)) {
+            if (is_owned(f.slots[ne]) && la_has(live_after, la_start, la_len, ne)) {
                 let ne_ty = f.slots[ne];
                 let ne_tr = alloc_temp(f, ne_ty);
                 f = ne_tr.f;
@@ -2355,7 +2388,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
                 ne = ne_tr.slot;
             }
             let d1_slot = c.dst;
-            if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+            if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                 push(def_drops, Inst::Drop(d1_slot));
             }
             inst = Inst::ArrayRepeat(IrArrayRepeat {
@@ -2365,7 +2398,7 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         Inst::Unary(u) => {
             if (is_owned(u.operand_ty)) {
                 let b1_slot = u.src;
-                if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                     push(drops, Inst::Drop(b1_slot));
                 }
             }
@@ -2373,19 +2406,19 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, out_in: Vec
         Inst::Binary(b) => {
             if (is_owned(b.operand_ty)) {
                 let b1_slot = b.lhs;
-                if (is_owned(f.slots[b1_slot]) && !set_has(live_after, b1_slot) && !drops_has_slot(drops, b1_slot)) {
+                if (is_owned(f.slots[b1_slot]) && !la_has(live_after, la_start, la_len, b1_slot) && !drops_has_slot(drops, b1_slot)) {
                     push(drops, Inst::Drop(b1_slot));
                 }
                 if (b.rhs != b.lhs) {
                     let b2_slot = b.rhs;
-                    if (is_owned(f.slots[b2_slot]) && !set_has(live_after, b2_slot) && !drops_has_slot(drops, b2_slot)) {
+                    if (is_owned(f.slots[b2_slot]) && !la_has(live_after, la_start, la_len, b2_slot) && !drops_has_slot(drops, b2_slot)) {
                         push(drops, Inst::Drop(b2_slot));
                     }
                 }
             }
             if (is_owned(f.slots[b.dst])) {
                 let d1_slot = b.dst;
-                if (is_owned(f.slots[d1_slot]) && !set_has(live_after, d1_slot)) {
+                if (is_owned(f.slots[d1_slot]) && !la_has(live_after, la_start, la_len, d1_slot)) {
                     push(def_drops, Inst::Drop(d1_slot));
                 }
             }
@@ -2508,9 +2541,10 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
                 ei = ei + 1;
             }
         }
+        let ab = block_after(f, lv.live_out[bi], f.blocks[bi]);
         var ii = 0;
         while (ii<len(old)) {
-            let tr = transform_inst(f, old[ii], lv.after[bi][ii], new_insts);
+            let tr = transform_inst(f, old[ii], ab.flat, ab.starts[ii], ab.lens[ii], new_insts);
             f = tr.f;
             new_insts = tr.out;
             ii = ii + 1;

@@ -234,68 +234,95 @@ fn keyword_tok(s: String) -> Tok {
     let l = len(s);
     if (l >= 2 && l <= 6) {
         let b0 = byte_at(s, 0);
-        if (b0 == 102) {
-            if (s == "fn") {
-                return Tok::Fn;
+        if (b0 == 101) {
+            if (l == 4) {
+                if (byte_at(s, 1) == 108 && byte_at(s, 2) == 115 && byte_at(s, 3) == 101) {
+                    return Tok::Else;
+                } else if (byte_at(s, 1) == 110 && byte_at(s, 2) == 117 && byte_at(s, 3) == 109) {
+                    return Tok::Enum;
+                }
             }
-            if (s == "false") {
-                return Tok::False;
-            }
-            if (s == "for") {
-                return Tok::For;
+        } else if (b0 == 102) {
+            if (l == 2) {
+                if (byte_at(s, 1) == 110) {
+                    return Tok::Fn;
+                }
+            } else if (l == 3) {
+                if (byte_at(s, 1) == 111 && byte_at(s, 2) == 114) {
+                    return Tok::For;
+                }
+            } else if (l == 5) {
+                if (byte_at(s, 1) == 97 && byte_at(s, 2) == 108 && byte_at(s, 3) == 115 && byte_at(s, 4) == 101) {
+                    return Tok::False;
+                }
             }
         } else if (b0 == 105) {
-            if (s == "if") {
-                return Tok::If;
-            }
-            if (s == "impl") {
-                return Tok::Impl;
+            if (l == 2) {
+                if (byte_at(s, 1) == 102) {
+                    return Tok::If;
+                }
+            } else if (l == 4) {
+                if (byte_at(s, 1) == 109 && byte_at(s, 2) == 112 && byte_at(s, 3) == 108) {
+                    return Tok::Impl;
+                }
             }
         } else if (b0 == 108) {
-            if (s == "let") {
-                return Tok::Let;
-            }
-        } else if (b0 == 118) {
-            if (s == "var") {
-                return Tok::Var;
-            }
-        } else if (b0 == 101) {
-            if (s == "else") {
-                return Tok::Else;
-            }
-            if (s == "enum") {
-                return Tok::Enum;
-            }
-        } else if (b0 == 119) {
-            if (s == "while") {
-                return Tok::While;
-            }
-        } else if (b0 == 114) {
-            if (s == "return") {
-                return Tok::Return;
-            }
-        } else if (b0 == 116) {
-            if (s == "true") {
-                return Tok::True;
-            }
-            if (s == "trait") {
-                return Tok::Trait;
-            }
-        } else if (b0 == 115) {
-            if (s == "struct") {
-                return Tok::Struct;
+            if (l == 3) {
+                if (byte_at(s, 1) == 101 && byte_at(s, 2) == 116) {
+                    return Tok::Let;
+                }
             }
         } else if (b0 == 109) {
-            if (s == "match") {
-                return Tok::Match;
-            }
-        } else if (b0 == 117) {
-            if (s == "use") {
-                return Tok::Use;
+            if (l == 5) {
+                if (byte_at(s, 1) == 97 && byte_at(s, 2) == 116 && byte_at(s, 3) == 99 && byte_at(s, 4) == 104) {
+                    return Tok::Match;
+                }
             }
         } else if (b0 == 112) {
-            if (s == "pub") {
-                return Tok::Pub;
+            if (l == 3) {
+                if (byte_at(s, 1) == 117 && byte_at(s, 2) == 98) {
+                    return Tok::Pub;
+                }
+            }
+        } else if (b0 == 114) {
+            if (l == 6) {
+                if (byte_at(s, 1) == 101 && byte_at(s, 2) == 116 && byte_at(s, 3) == 117 && byte_at(s, 4) == 114 && byte_at(s, 5) == 110) {
+                    return Tok::Return;
+                }
+            }
+        } else if (b0 == 115) {
+            if (l == 6) {
+                if (byte_at(s, 1) == 116 && byte_at(s, 2) == 114 && byte_at(s, 3) == 117 && byte_at(s, 4) == 99 && byte_at(s, 5) == 116) {
+                    return Tok::Struct;
+                }
+            }
+        } else if (b0 == 116) {
+            if (l == 4) {
+                if (byte_at(s, 1) == 114 && byte_at(s, 2) == 117 && byte_at(s, 3) == 101) {
+                    return Tok::True;
+                }
+            } else if (l == 5) {
+                if (byte_at(s, 1) == 114 && byte_at(s, 2) == 97 && byte_at(s, 3) == 105 && byte_at(s, 4) == 116) {
+                    return Tok::Trait;
+                }
+            }
+        } else if (b0 == 117) {
+            if (l == 3) {
+                if (byte_at(s, 1) == 115 && byte_at(s, 2) == 101) {
+                    return Tok::Use;
+                }
+            }
+        } else if (b0 == 118) {
+            if (l == 3) {
+                if (byte_at(s, 1) == 97 && byte_at(s, 2) == 114) {
+                    return Tok::Var;
+                }
+            }
+        } else if (b0 == 119) {
+            if (l == 5) {
+                if (byte_at(s, 1) == 104 && byte_at(s, 2) == 105 && byte_at(s, 3) == 108 && byte_at(s, 4) == 101) {
+                    return Tok::While;
+                }
             }
         }
     }
@@ -327,6 +354,7 @@ fn lex(src: String) -> LexResult {
     while (i<n && len(diags)<20 && !stop) {
         let b = byte_at(src, i);
         if (b == 32 || b == 9 || b == 13 || b == 10) {
+            i = i + 1;
             var ws = true;
             while (i<n && ws) {
                 let w = byte_at(src, i);
@@ -358,6 +386,7 @@ fn lex(src: String) -> LexResult {
             }
         } else if ((b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95) {
             let start = i;
+            i = i + 1;
             var cont = true;
             while (i<n && cont) {
                 let c = byte_at(src, i);
@@ -373,6 +402,7 @@ fn lex(src: String) -> LexResult {
             });
         } else if (b >= 48 && b <= 57) {
             let start = i;
+            i = i + 1;
             var dcont = true;
             while (i<n && dcont) {
                 let c = byte_at(src, i);
