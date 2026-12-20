@@ -1605,13 +1605,15 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
                 match (t) {
                     Terminator::Jmp(target) => {
                         let drops = edge_drops(lv.live_out[bi], lv.live_in[target]);
-                        var dins: Vec<Inst> = Vec::new();
-                        var di = 0;
-                        while (di<len(drops)) {
-                            push(dins, Inst::Drop(drops[di]));
-                            di = di + 1;
+                        if (len(drops)> 0) {
+                            var dins: Vec<Inst> = Vec::new();
+                            var di = 0;
+                            while (di<len(drops)) {
+                                push(dins, Inst::Drop(drops[di]));
+                                di = di + 1;
+                            }
+                            f = blocks_append_insts(f, bi, dins);
                         }
-                        f = blocks_append_insts(f, bi, dins);
                     }
                     Terminator::Br(br) => {
                         let then_drops = edge_drops(lv.live_out[bi], lv.live_in[br.then_block]);
@@ -1628,9 +1630,11 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
                             f = er2.f;
                             new_else = er2.id;
                         }
-                        f = blocks_set_term(f, bi, Option::Some(Terminator::Br(IrBr {
-                            cond: br.cond, then_block: new_then, else_block: new_else
-                        })));
+                        if (new_then != br.then_block || new_else != br.else_block) {
+                            f = blocks_set_term(f, bi, Option::Some(Terminator::Br(IrBr {
+                                cond: br.cond, then_block: new_then, else_block: new_else
+                            })));
+                        }
                     }
                     _ => {
                     }

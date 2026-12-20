@@ -268,7 +268,7 @@ fn ty_key(ty: Ty) -> String {
         }
         Ty::Named(n, a) => {
             if (len(a) == 0) {
-                return "N_" + n + "<>";
+                return "N_" + n;
             }
             var ps: Vec<String> = Vec::new();
             var i = 0;
@@ -280,7 +280,7 @@ fn ty_key(ty: Ty) -> String {
         }
         Ty::Struct(n, a) => {
             if (len(a) == 0) {
-                return "S_" + n + "<>";
+                return "S_" + n;
             }
             var ps: Vec<String> = Vec::new();
             var i = 0;
@@ -292,7 +292,7 @@ fn ty_key(ty: Ty) -> String {
         }
         Ty::Enum(n, a) => {
             if (len(a) == 0) {
-                return "E_" + n + "<>";
+                return "E_" + n;
             }
             var ps: Vec<String> = Vec::new();
             var i = 0;
@@ -342,6 +342,9 @@ fn ty_key(ty: Ty) -> String {
     }
 }
 fn type_list_key(args: Vec<Ty>) -> String {
+    if (len(args) == 0) {
+        return "[]";
+    }
     var ps: Vec<String> = Vec::new();
     var i = 0;
     while (i<len(args)) {

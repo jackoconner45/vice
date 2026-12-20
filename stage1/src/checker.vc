@@ -2677,30 +2677,22 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
     match (k) {
         ExprKind::Int(v) => {
             return ExprRes {
-                ck: c, expr: Expr {
-                    kind: ExprKind::Int(v), span: span, ty: ety
-                }, ty: Ty::I64
+                ck: c, expr: e, ty: Ty::I64
             };
         }
         ExprKind::Float(v) => {
             return ExprRes {
-                ck: c, expr: Expr {
-                    kind: ExprKind::Float(v), span: span, ty: ety
-                }, ty: Ty::F64
+                ck: c, expr: e, ty: Ty::F64
             };
         }
         ExprKind::Bool(v) => {
             return ExprRes {
-                ck: c, expr: Expr {
-                    kind: ExprKind::Bool(v), span: span, ty: ety
-                }, ty: Ty::Bool
+                ck: c, expr: e, ty: Ty::Bool
             };
         }
         ExprKind::Str(v) => {
             return ExprRes {
-                ck: c, expr: Expr {
-                    kind: ExprKind::Str(v), span: span, ty: ety
-                }, ty: Ty::String
+                ck: c, expr: e, ty: Ty::String
             };
         }
         ExprKind::Var(name) => {
@@ -2714,9 +2706,7 @@ fn expr_inner(ck_in: Checker, e: Expr, expected: Option<Ty>) -> ExprRes {
                 };
             }
             return ExprRes {
-                ck: c, expr: Expr {
-                    kind: ExprKind::Var(name), span: span, ty: ety
-                }, ty: lk.v.ty
+                ck: c, expr: e, ty: lk.v.ty
             };
         }
         ExprKind::Path(path) => {
