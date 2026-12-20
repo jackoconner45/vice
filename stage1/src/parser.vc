@@ -1657,44 +1657,7 @@ fn parse_pattern(p_in: Parser) -> PPat {
     let t = p.toks[p.pos];
     let tag = tags[p.pos];
     let sp = span_new(t.start, t.end);
-    if (tag == 1) {
-        let v = t.ival;
-        p = p_skip(p);
-        return PPat {
-            p: p, val: Pattern::Int(v, sp)
-        };
-    } else if (tag == 2) {
-        match (to_f64(t.sval)) {
-            Option::Some(v) => {
-                p = p_skip(p);
-                return PPat {
-                    p: p, val: Pattern::Float(v, sp)
-                };
-            }
-            Option::None => {
-                let d = p_err_now(p, "invalid float literal");
-                return PPat {
-                    p: p_set_fail(p, d), val: dummy_pattern()
-                };
-            }
-        }
-    } else if (tag == 3) {
-        let s = t.sval;
-        p = p_skip(p);
-        return PPat {
-            p: p, val: Pattern::Str(s, sp)
-        };
-    } else if (tag == 12) {
-        p = p_skip(p);
-        return PPat {
-            p: p, val: Pattern::Bool(true, sp)
-        };
-    } else if (tag == 13) {
-        p = p_skip(p);
-        return PPat {
-            p: p, val: Pattern::Bool(false, sp)
-        };
-    } else if (tag == 4) {
+    if (tag == 4) {
         let name = t.sval;
         p = p_skip(p);
         if (name == "_") {
@@ -1763,6 +1726,43 @@ fn parse_pattern(p_in: Parser) -> PPat {
         return PPat {
             p: p, val: Pattern::Binding(name, sp)
         };
+    } else if (tag == 1) {
+        let v = t.ival;
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Int(v, sp)
+        };
+    } else if (tag == 3) {
+        let s = t.sval;
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Str(s, sp)
+        };
+    } else if (tag == 12) {
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Bool(true, sp)
+        };
+    } else if (tag == 13) {
+        p = p_skip(p);
+        return PPat {
+            p: p, val: Pattern::Bool(false, sp)
+        };
+    } else if (tag == 2) {
+        match (to_f64(t.sval)) {
+            Option::Some(v) => {
+                p = p_skip(p);
+                return PPat {
+                    p: p, val: Pattern::Float(v, sp)
+                };
+            }
+            Option::None => {
+                let d = p_err_now(p, "invalid float literal");
+                return PPat {
+                    p: p_set_fail(p, d), val: dummy_pattern()
+                };
+            }
+        }
     } else {
         let d = p_err_now(p, "expected pattern, found " + p_cur_desc(p));
         return PPat {
@@ -1771,21 +1771,26 @@ fn parse_pattern(p_in: Parser) -> PPat {
     }
 }
 fn bin_op_of(tag: i64) -> BinInfo {
-    if (tag == 49) {
+    if (tag<36 || tag> 49 || tag == 41) {
         return BinInfo {
-            found: true, op: BinOp::Or, prec: 1
+            found: false, op: BinOp::Add, prec: 0
         };
-    } else if (tag == 48) {
-        return BinInfo {
-            found: true, op: BinOp::And, prec: 2
-        };
-    } else if (tag == 42) {
+    }
+    if (tag == 42) {
         return BinInfo {
             found: true, op: BinOp::Eq, prec: 3
         };
     } else if (tag == 43) {
         return BinInfo {
             found: true, op: BinOp::Ne, prec: 3
+        };
+    } else if (tag == 36) {
+        return BinInfo {
+            found: true, op: BinOp::Add, prec: 5
+        };
+    } else if (tag == 37) {
+        return BinInfo {
+            found: true, op: BinOp::Sub, prec: 5
         };
     } else if (tag == 44) {
         return BinInfo {
@@ -1803,13 +1808,13 @@ fn bin_op_of(tag: i64) -> BinInfo {
         return BinInfo {
             found: true, op: BinOp::Ge, prec: 4
         };
-    } else if (tag == 36) {
+    } else if (tag == 48) {
         return BinInfo {
-            found: true, op: BinOp::Add, prec: 5
+            found: true, op: BinOp::And, prec: 2
         };
-    } else if (tag == 37) {
+    } else if (tag == 49) {
         return BinInfo {
-            found: true, op: BinOp::Sub, prec: 5
+            found: true, op: BinOp::Or, prec: 1
         };
     } else if (tag == 38) {
         return BinInfo {
@@ -1978,87 +1983,7 @@ fn parse_primary(p_in: Parser) -> PExpr {
     let tags = p.tags;
     let t = p.toks[p.pos];
     let tag = tags[p.pos];
-    if (tag == 1) {
-        let v = t.ival;
-        let span = span_new(t.start, t.end);
-        p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Int(v), span)
-        };
-    } else if (tag == 2) {
-        let span = span_new(t.start, t.end);
-        match (to_f64(t.sval)) {
-            Option::Some(v) => {
-                p = p_skip(p);
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::Float(v), span)
-                };
-            }
-            Option::None => {
-                let d = p_err_now(p, "invalid float literal");
-                return PExpr {
-                    p: p_set_fail(p, d), val: dummy_expr()
-                };
-            }
-        }
-    } else if (tag == 12) {
-        let span = span_new(t.start, t.end);
-        p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Bool(true), span)
-        };
-    } else if (tag == 13) {
-        let span = span_new(t.start, t.end);
-        p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Bool(false), span)
-        };
-    } else if (tag == 3) {
-        let s = t.sval;
-        let span = span_new(t.start, t.end);
-        p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Str(s), span)
-        };
-    } else if (tag == 5) {
-        let span = span_new(t.start, t.end);
-        p = p_skip(p);
-        let pr = parse_params(p);
-        let __h28_val = pr.val;
-        p = pr.p;
-        if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
-        }
-        var ret = Ty::Unit;
-        if ((tags[p.pos] == 32)) {
-            p = p_skip(p);
-            let rt = parse_type(p);
-            let __k20057_val = rt.val;
-            p = rt.p;
-            if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
-            }
-            ret = __k20057_val;
-        }
-        let br = parse_block(p);
-        let __k20058_val = br.val;
-        p = br.p;
-        if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
-        }
-        var caps: Vec<Capture> = Vec::new();
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Closure(ClosureExpr {
-                params: __h28_val, ret: ret, body: __k20058_val, captures: caps
-            }), span),
-        };
-    } else if (tag == 4) {
+    if (tag == 4) {
         let next_tag = tags[p.pos + 1];
         if (next_tag != 30 && next_tag != 24 && next_tag != 22) {
             let pspan = span_new(t.start, t.end);
@@ -2180,6 +2105,13 @@ fn parse_primary(p_in: Parser) -> PExpr {
         return PExpr {
             p: p, val: expr_new(ExprKind::Path(path), pspan)
         };
+    } else if (tag == 1) {
+        let v = t.ival;
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Int(v), span)
+        };
     } else if (tag == 22) {
         p = p_skip(p);
         let inner = parse_bin_expr(p, 1);
@@ -2198,6 +2130,25 @@ fn parse_primary(p_in: Parser) -> PExpr {
         }
         return PExpr {
             p: p, val: __h30_val
+        };
+    } else if (tag == 3) {
+        let s = t.sval;
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Str(s), span)
+        };
+    } else if (tag == 12) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Bool(true), span)
+        };
+    } else if (tag == 13) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Bool(false), span)
         };
     } else if (tag == 26) {
         let span = span_new(t.start, t.end);
@@ -2284,6 +2235,60 @@ fn parse_primary(p_in: Parser) -> PExpr {
         return PExpr {
             p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end)),
         };
+    } else if (tag == 5) {
+        let span = span_new(t.start, t.end);
+        p = p_skip(p);
+        let pr = parse_params(p);
+        let __h28_val = pr.val;
+        p = pr.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        var ret = Ty::Unit;
+        if ((tags[p.pos] == 32)) {
+            p = p_skip(p);
+            let rt = parse_type(p);
+            let __k20057_val = rt.val;
+            p = rt.p;
+            if (p.failed) {
+                return PExpr {
+                    p: p, val: dummy_expr()
+                };
+            }
+            ret = __k20057_val;
+        }
+        let br = parse_block(p);
+        let __k20058_val = br.val;
+        p = br.p;
+        if (p.failed) {
+            return PExpr {
+                p: p, val: dummy_expr()
+            };
+        }
+        var caps: Vec<Capture> = Vec::new();
+        return PExpr {
+            p: p, val: expr_new(ExprKind::Closure(ClosureExpr {
+                params: __h28_val, ret: ret, body: __k20058_val, captures: caps
+            }), span),
+        };
+    } else if (tag == 2) {
+        let span = span_new(t.start, t.end);
+        match (to_f64(t.sval)) {
+            Option::Some(v) => {
+                p = p_skip(p);
+                return PExpr {
+                    p: p, val: expr_new(ExprKind::Float(v), span)
+                };
+            }
+            Option::None => {
+                let d = p_err_now(p, "invalid float literal");
+                return PExpr {
+                    p: p_set_fail(p, d), val: dummy_expr()
+                };
+            }
+        }
     } else {
         let d = p_err_now(p, "expected expression, found " + p_cur_desc(p));
         return PExpr {
