@@ -2,10 +2,16 @@
 # RC benchmark smoke check (non-gating in v0.3; v0.6 measures against C).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VICE=${VICE:-target/release/vice}
-if [[ ! -x "$VICE" ]]; then
+if [[ -n "${VICE:-}" ]]; then
+  if [[ ! -x "$VICE" ]]; then
+    echo "bench: VICE not executable: $VICE" >&2
+    exit 2
+  fi
+else
   cargo build --release --offline --quiet
-  VICE=target/release/vice
+  mkdir -p build
+  target/release/vice build stage1/src/main.vc -o build/vice
+  VICE=build/vice
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

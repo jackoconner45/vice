@@ -1,0 +1,9 @@
+name = "stdlib-demo"
+version = "0.1.0"
+
+[deps]
+math
+string
+path
+convert
+io

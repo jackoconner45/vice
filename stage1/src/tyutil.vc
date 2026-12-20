@@ -2,10 +2,10 @@
 use diag::{Span, span_new, Diag, diag_new, Label, label_new};
 use ast::{Ty, TypeParam, Param, Field, VariantDef, TraitMethod, Block, MatchArm, Pattern, EnumPattern, LetStmt, AssignStmt, IfStmt, WhileStmt, MatchStmt, ReturnStmt, Stmt, CallExpr, FieldExpr, IndexExpr, FieldInit, StructLit, Capture, ClosureExpr, ExprKind, Expr, Func, StructDef, EnumDef, TraitDef, ImplDef, Item};
 fn is_reserved(name: String) -> bool {
-    return name == "print" || name == "eprint" || name == "len" || name == "byte_at" || name == "slice" || name == "to_i64" || name == "to_f64" || name == "from_byte" || name == "join" || name == "to_string" || name == "push" || name == "pop" || name == "get" || name == "set" || name == "is_empty" || name == "clear" || name == "insert" || name == "contains_key" || name == "remove" || name == "read_file" || name == "write_file" || name == "remove_file" || name == "args" || name == "get_env" || name == "exit" || name == "run_process" || name == "assert" || name == "assert_eq" || name == "Vec" || name == "Map" || name == "Option" || name == "Result" || name == "RunResult" || name == "main" || name == "Self";
+    return name == "print" || name == "eprint" || name == "len" || name == "byte_at" || name == "slice" || name == "to_i64" || name == "to_f64" || name == "from_byte" || name == "join" || name == "to_string" || name == "push" || name == "pop" || name == "get" || name == "set" || name == "is_empty" || name == "clear" || name == "insert" || name == "contains_key" || name == "remove" || name == "read_file" || name == "write_file" || name == "remove_file" || name == "args" || name == "get_env" || name == "exit" || name == "run_process" || name == "assert" || name == "assert_eq" || name == "read_line" || name == "write_stdout" || name == "file_exists" || name == "time_now_ms" || name == "sleep_ms" || name == "exit_now" || name == "Vec" || name == "Map" || name == "Option" || name == "Result" || name == "RunResult" || name == "main" || name == "Self";
 }
 fn is_builtin_fn(name: String) -> bool {
-    return name == "print" || name == "eprint" || name == "len" || name == "byte_at" || name == "slice" || name == "to_i64" || name == "to_f64" || name == "from_byte" || name == "join" || name == "to_string" || name == "push" || name == "pop" || name == "get" || name == "set" || name == "is_empty" || name == "clear" || name == "insert" || name == "contains_key" || name == "remove" || name == "read_file" || name == "write_file" || name == "remove_file" || name == "args" || name == "get_env" || name == "exit" || name == "run_process" || name == "assert" || name == "assert_eq";
+    return name == "print" || name == "eprint" || name == "len" || name == "byte_at" || name == "slice" || name == "to_i64" || name == "to_f64" || name == "from_byte" || name == "join" || name == "to_string" || name == "push" || name == "pop" || name == "get" || name == "set" || name == "is_empty" || name == "clear" || name == "insert" || name == "contains_key" || name == "remove" || name == "read_file" || name == "write_file" || name == "remove_file" || name == "args" || name == "get_env" || name == "exit" || name == "run_process" || name == "assert" || name == "assert_eq" || name == "read_line" || name == "write_stdout" || name == "file_exists" || name == "time_now_ms" || name == "sleep_ms" || name == "exit_now";
 }
 fn is_mutating_builtin(name: String) -> bool {
     return name == "push" || name == "pop" || name == "set" || name == "clear" || name == "insert" || name == "remove";
@@ -563,7 +563,7 @@ fn stmt_diverges(s: Stmt) -> bool {
 fn expr_diverges(e: Expr) -> bool {
     match (e.kind) {
         ExprKind::Call(c) => {
-            return len(c.path) == 1 && c.path[0] == "exit";
+            return len(c.path) == 1 &&(c.path[0] == "exit" || c.path[0] == "exit_now");
         }
         _ => {
             return false;

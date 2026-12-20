@@ -1,0 +1,6 @@
+use util::{clamp, Pair};
+fn main() {
+    let p = Pair { first: "x", second: 1 };
+    print(clamp(5, 0, 10));
+    print(p.first);
+}

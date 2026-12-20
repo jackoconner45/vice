@@ -1,0 +1,41 @@
+// Time helpers (UTC formatting).
+fn now() -> i64 {
+    return time_now_ms();
+}
+fn sleep(ms: i64) {
+    sleep_ms(ms);
+}
+fn timestamp() -> i64 {
+    return now() / 1000;
+}
+fn pad2(x: i64) -> String {
+    if (x<10) {
+        return "0" + to_string(x);
+    }
+    return to_string(x);
+}
+fn format(epoch_seconds: i64) -> String {
+    var sec = epoch_seconds;
+    if (sec<0) {
+        sec = 0;
+    }
+    let days = sec / 86400;
+    let rem = sec % 86400;
+    let hour = rem / 3600;
+    let minute =(rem % 3600) / 60;
+    let second = rem % 60;
+    let z = days + 719468;
+    let era = z / 146097;
+    let doe = z - era * 146097;
+    let yoe =(doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    var year = yoe + era * 400;
+    let doy = doe -(365 * yoe + yoe / 4 - yoe / 100);
+    let mp =(5 * doy + 2) / 153;
+    let day = doy -(153 * mp + 2) / 5 + 1;
+    var month = mp + 3;
+    if (month> 12) {
+        month = month - 12;
+        year = year + 1;
+    }
+    return to_string(year) + "-" + pad2(month) + "-" + pad2(day) + " " + pad2(hour) + ":" + pad2(minute) + ":" + pad2(second);
+}

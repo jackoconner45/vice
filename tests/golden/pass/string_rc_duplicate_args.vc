@@ -1,0 +1,6 @@
+fn both(a: String, b: String) -> String { return a; }
+fn reuse(s: String) -> String { return both(s, s); }
+fn main() {
+    print(reuse("both"));
+    print(both("a", "b"));
+}

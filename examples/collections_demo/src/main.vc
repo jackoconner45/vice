@@ -1,0 +1,52 @@
+use collections::{List, list_new, list_push, list_len, list_get, Stack, stack_new, stack_push, stack_pop, stack_peek, stack_len, Queue, queue_new, queue_push, queue_pop, queue_peek, queue_len, Set, set_new, set_add, set_contains, set_len, Map, map_new, map_set, map_get, map_len};
+use random::{seed, next, int, shuffle};
+use convert::{toString};
+fn main() {
+    var list: List<i64> = list_new();
+    list = list_push(list, 10);
+    list = list_push(list, 20);
+    print(list_len(list));
+    match (list_get(list, 1)) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(-1); }
+    }
+    var st: Stack<i64> = stack_new();
+    st = stack_push(st, 1);
+    st = stack_push(st, 2);
+    match (stack_peek(st)) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(-1); }
+    }
+    st = stack_pop(st);
+    print(stack_len(st));
+    var q: Queue<i64> = queue_new();
+    q = queue_push(q, 7);
+    match (queue_peek(q)) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(-1); }
+    }
+    q = queue_pop(q);
+    print(queue_len(q));
+    var s: Set<i64> = set_new();
+    s = set_add(s, 3);
+    s = set_add(s, 3);
+    print(set_contains(s, 3));
+    print(set_len(s));
+    var m: Map = map_new();
+    m = map_set(m, "hello", "vice");
+    match (map_get(m, "hello")) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print("none"); }
+    }
+    print(map_len(m));
+    var state = seed(42);
+    print(int(state, 1, 10) >= 1);
+    state = next(state);
+    var items: Vec<i64> = Vec::new();
+    push(items, 1);
+    push(items, 2);
+    push(items, 3);
+    let shuffled = shuffle(items, state);
+    print(len(shuffled));
+    print(toString(true));
+}

@@ -1,0 +1,1 @@
+trait T { fn m(x: Self) -> i64; } impl T for i64 { } fn main() {}

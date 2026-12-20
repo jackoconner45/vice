@@ -1,0 +1,17 @@
+fn pick(flag: bool, s: String) -> String {
+    var out = "init";
+    if (flag) { out = s; return out; }
+    out = "else";
+    return out;
+}
+fn main() {
+    var i = 0;
+    var s = "a";
+    while (i < 1000) {
+        if (i % 2 == 0) { s = "even"; } else { s = s; }
+        i = i + 1;
+    }
+    print(s);
+    print(pick(true, "yes"));
+    print(pick(false, "no"));
+}

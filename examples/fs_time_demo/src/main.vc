@@ -1,0 +1,27 @@
+use fs::{read, write, delete, exists};
+use path::{join, extension};
+use time::{now, timestamp, format};
+use os::{platform};
+fn main() {
+    let p = join("/tmp", "vice-fs-time-demo.txt");
+    match (write(p, "hello")) {
+        Result::Ok(_) => { print("write ok"); }
+        Result::Err(e) => { print(e); }
+    }
+    print(exists(p));
+    match (read(p)) {
+        Result::Ok(s) => { print(s); }
+        Result::Err(e) => { print(e); }
+    }
+    match (delete(p)) {
+        Result::Ok(_) => { print("delete ok"); }
+        Result::Err(e) => { print(e); }
+    }
+    print(exists(p));
+    print(extension(p));
+    print(format(0));
+    print(format(86400));
+    print(now() > 0);
+    print(timestamp() > 0);
+    print(platform());
+}

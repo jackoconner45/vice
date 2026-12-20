@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Compile-time budget gate (docs/decisions.md §5). Medians only; no flaky single runs.
+# Compile-time budget gate for the bootstrapped self-hosted stage1 compiler.
+# Frozen stage0 is built only as the offline bootstrap prerequisite, never gated.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,44 +28,25 @@ median() {
   }'
 }
 
-probe_rc() {
-  set +e
-  "$@" >/dev/null 2>&1
-  local rc=$?
-  set -e
-  echo "$rc"
-}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 
-tmp_release=$(mktemp -d)
-tmp_debug=$(mktemp -d)
-trap 'rm -rf "$tmp_release" "$tmp_debug"' EXIT
-
-clean_release=$(CARGO_TARGET_DIR="$tmp_release" time_ms cargo build --release --offline --quiet)
-clean_debug=$(CARGO_TARGET_DIR="$tmp_debug" time_ms cargo build --offline --quiet)
-
-inc_runs=()
-for _ in 1 2 3 4 5; do
-  touch src/main.rs
-  inc_runs+=("$(CARGO_TARGET_DIR="$tmp_debug" time_ms cargo build --offline --quiet)")
-done
-incremental=$(median "${inc_runs[@]}")
-
-test_ms=$(time_ms cargo test --offline --quiet)
-
-bin="$tmp_release/release/vice"
-run_runs=()
-for _ in 1 2 3 4 5; do
-  run_runs+=("$(time_ms "$bin" run hello.vc)")
-done
-run_median=$(median "${run_runs[@]}")
-
-check_median=""
-if [[ "$(probe_rc "$bin" check hello.vc)" != "2" ]]; then
-  check_runs=()
-  for _ in 1 2 3 4 5; do
-    check_runs+=("$(time_ms "$bin" check hello.vc)")
-  done
-  check_median=$(median "${check_runs[@]}")
+# --- Bootstrap stage1 using the frozen stage0 prerequisite -------------------
+if [[ -n "${STAGE0:-}" ]]; then
+  stage0=$STAGE0
+else
+  cargo build --release --offline --quiet
+  stage0="$PWD/target/release/vice"
+fi
+if [[ ! -x "$stage0" ]]; then
+  echo "compile budget: stage0 binary not executable: $stage0" >&2
+  exit 2
+fi
+"$stage0" build stage1/src/main.vc -o "$tmp/vice"
+bin="$tmp/vice"
+if [[ ! -x "$bin" ]]; then
+  echo "compile budget: stage1 bootstrap failed" >&2
+  exit 2
 fi
 
 fail=0
@@ -83,46 +65,56 @@ report() { # name value ceiling (empty ceiling = info)
   fi
 }
 
-echo "compile budget ($(uname -sr), $(nproc) cores, $(rustc --version | cut -d' ' -f2), $(cc --version 2>/dev/null | head -1))"
-report "clean release build" "$clean_release" 10000
-report "clean debug build" "$clean_debug" 5000
-report "incremental build (median 5)" "$incremental" 500
-report "cargo test" "$test_ms" 3000
-report "vice run hello.vc (median 5)" "$run_median" ""
-if [[ -n "$check_median" ]]; then
-  report "vice check hello.vc (median 5)" "$check_median" 25
-else
-  echo "vice check hello.vc               skipped (subcommand not implemented yet)"
-fi
+echo "compile budget (stage1, $(uname -sr), $(nproc) cores, $(rustc --version | cut -d' ' -f2), $(cc --version 2>/dev/null | head -1))"
+
+self_check_runs=()
+for _ in 1 2 3 4 5; do
+  self_check_runs+=("$(time_ms "$bin" check stage1/src/main.vc)")
+done
+report "stage1 self check (median 5)" "$(median "${self_check_runs[@]}")" 500
+
+self_build_runs=()
+for _ in 1 2 3 4 5; do
+  self_build_runs+=("$(time_ms "$bin" build stage1/src/main.vc -o "$tmp/self-bin")")
+done
+report "stage1 self build (median 5)" "$(median "${self_build_runs[@]}")" 5000
+
+run_runs=()
+for _ in 1 2 3 4 5; do
+  run_runs+=("$(time_ms "$bin" run hello.vc)")
+done
+report "vice run hello.vc (median 5)" "$(median "${run_runs[@]}")" ""
+
+check_runs=()
+for _ in 1 2 3 4 5; do
+  check_runs+=("$(time_ms "$bin" check hello.vc)")
+done
+report "vice check hello.vc (median 5)" "$(median "${check_runs[@]}")" 25
 
 build_runs=()
 for _ in 1 2 3 4 5; do
-  build_runs+=("$(time_ms "$bin" build hello.vc -o "$tmp_release/hello-bin")")
+  build_runs+=("$(time_ms "$bin" build hello.vc -o "$tmp/hello-bin")")
 done
-build_median=$(median "${build_runs[@]}")
-report "vice build hello.vc (median 5)" "$build_median" 150
+report "vice build hello.vc (median 5)" "$(median "${build_runs[@]}")" 150
 
 if [[ -f corpus/main.vc ]]; then
   ccheck_runs=()
   for _ in 1 2 3 4 5; do
     ccheck_runs+=("$(time_ms "$bin" check corpus/main.vc)")
   done
-  ccheck_median=$(median "${ccheck_runs[@]}")
-  report "vice check corpus (median 5)" "$ccheck_median" 250
+  report "vice check corpus (median 5)" "$(median "${ccheck_runs[@]}")" 250
   cbuild_runs=()
   for _ in 1 2 3 4 5; do
-    cbuild_runs+=("$(time_ms "$bin" build corpus/main.vc -o "$tmp_release/corpus-bin")")
+    cbuild_runs+=("$(time_ms "$bin" build corpus/main.vc -o "$tmp/corpus-bin")")
   done
-  cbuild_median=$(median "${cbuild_runs[@]}")
-  report "vice build corpus (median 5)" "$cbuild_median" 1000
+  report "vice build corpus (median 5)" "$(median "${cbuild_runs[@]}")" 1000
 fi
 
 t_runs=()
 for _ in 1 2 3 4 5; do
   t_runs+=("$(time_ms "$bin" test tests/golden/test_suite.vc)")
 done
-t_median=$(median "${t_runs[@]}")
-report "vice test golden suite (median 5)" "$t_median" 2000
+report "vice test golden suite (median 5)" "$(median "${t_runs[@]}")" 2000
 
 if [[ "$check" -eq 1 && "$fail" -eq 1 ]]; then
   echo "compile budget: FAIL"

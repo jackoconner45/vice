@@ -1,0 +1,1 @@
+trait T { fn m(x: Self) -> i64; } impl T for i64 { fn m(x: i64) -> i64 { return 1; } } impl T for i64 { fn m(x: i64) -> i64 { return 2; } } fn main() {}

@@ -1,0 +1,3 @@
+fn test_first() { assert_eq(1 + 1, 2, "one"); }
+fn test_second() { assert(true, "two"); }
+fn main() { print("MAIN MUST NOT RUN"); }

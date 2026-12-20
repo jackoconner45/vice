@@ -1,0 +1,14 @@
+fn main() {
+    match (write_file("/tmp/vice-golden-file-io.txt", "hello")) {
+        Result::Ok(u) => { }
+        Result::Err(e) => { print(e); }
+    }
+    match (read_file("/tmp/vice-golden-file-io.txt")) {
+        Result::Ok(s) => { print(s); }
+        Result::Err(e) => { print(e); }
+    }
+    match (remove_file("/tmp/vice-golden-file-io.txt")) {
+        Result::Ok(u) => { print("removed"); }
+        Result::Err(e) => { print(e); }
+    }
+}

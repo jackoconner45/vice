@@ -13,6 +13,7 @@ VICE=$(cd "$(dirname "$VICE")" && pwd)/$(basename "$VICE")
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+repo_libs="$PWD/libs"
 
 pass=0
 fail=0
@@ -73,12 +74,57 @@ for vc in tests/golden/check_ok/*.vc; do
   if [[ $rc -ne 0 || -s "$work/out" || -s "$work/err" ]]; then bad "check $vc should be silent success"; continue; fi
   "$VICE" run "$vc" >"$work/out" 2>"$work/err"; rc=$?
   if [[ $rc -eq 0 ]]; then bad "run $vc should fail at runtime"; continue; fi
+  if [[ -f "${vc%.vc}.code" ]]; then
+    code=$(<"${vc%.vc}.code")
+    "$VICE" --json run "$vc" >"$work/out" 2>"$work/err"; rc=$?
+    if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "\"code\":\"$code\"" "$work/err" && [[ $(wc -l <"$work/err") -eq 1 ]]; then
+      ok
+    else
+      bad "--json run $vc expected $code (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"
+    fi
+  else
+    ok
+  fi
+done
+
+# --- Warnings (exit 0, JSON snapshot) ---------------------------------------
+for vc in tests/golden/warnings/*.vc; do
+  base=$(basename "$vc")
+  "$VICE" --json check "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
+  if [[ $rc -ne 0 || -s "$work/$base.out" ]]; then bad "--json check $vc should exit 0 silently on stdout"; continue; fi
+  if ! cmp -s "${vc%.vc}.json" "$work/$base.err"; then
+    bad "--json check $vc warning snapshot mismatch"
+    diff -u "${vc%.vc}.json" "$work/$base.err" >&2 || true
+    continue
+  fi
+  ok
+done
+
+# --- Modules ----------------------------------------------------------------
+"$VICE" check tests/golden/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/out" && ! -s "$work/err" ]]; then ok; else bad "check module ok project"; fi
+"$VICE" run tests/golden/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/modules/ok/main.stdout; then ok; else bad "run module ok project"; fi
+for vc in tests/golden/modules/cycle/cyc.vc tests/golden/modules/missing/missing.vc tests/golden/modules/badname/badname.vc; do
+  base=$(basename "$vc")
+  "$VICE" check "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
+  if [[ $rc -ne 1 || -s "$work/$base.out" ]]; then bad "check $vc exit $rc (want 1)"; continue; fi
+  sed -n 's/^\(error\|warning\)\[\(E[0-9][0-9]*\)\].*/\2/p' "$work/$base.err" >"$work/$base.codes"
+  if ! diff -u "${vc%.vc}.codes" "$work/$base.codes" >&2; then bad "check $vc codes mismatch"; continue; fi
   ok
 done
 
 # --- Test runner ------------------------------------------------------------
 "$VICE" test tests/golden/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi
+"$VICE" test tests/golden/cli/test_order.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/cli/test_order.stdout; then ok; else bad "test runner order/output"; fi
+"$VICE" test tests/golden/cli/test_fail.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0703" "$work/err"; then ok; else bad "test runner failure contract"; fi
+"$VICE" test tests/golden/cli/test_sig.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0106" "$work/err"; then ok; else bad "test runner signature contract"; fi
+"$VICE" test tests/golden/cli/reach_test.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/cli/reach_test.stdout; then ok; else bad "test roots skip main"; fi
 
 # --- Corpus ----------------------------------------------------------------
 "$VICE" check corpus/main.vc >"$work/out" 2>"$work/err"; rc=$?
@@ -105,6 +151,15 @@ EOF
 "$VICE" build "$work/prog.vc" -o "$work/prog" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && -x "$work/prog" && "$("$work/prog")" == "built" ]]; then ok; else bad "build native executable"; fi
 
+# Missing output parent must fail like stage0 and must not create directories.
+missing_parent="$work/missing-parent"
+"$VICE" build "$work/prog.vc" -o "$missing_parent/sub/prog" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 ]] && grep -q "linker failed" "$work/err" && [[ ! -e "$missing_parent" ]]; then
+  ok
+else
+  bad "build missing output parent (rc=$rc err=$(<"$work/err"))"
+fi
+
 cat >"$work/rt.vc" <<'EOF'
 fn main() { print("hello"); print(1 / 0); }
 EOF
@@ -127,29 +182,167 @@ if [[ $rc -eq 0 ]]; then
 else
   bad "fmt examples/v02_syntax.vc exit $rc"
 fi
+cp tests/golden/cli/fmt_comments.vc "$work/fmtc.vc"
+"$VICE" fmt "$work/fmtc.vc" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -q '// hello' "$work/fmtc.vc" && grep -q '/\* c \*/' "$work/fmtc.vc"; then ok; else bad "fmt preserves comments"; fi
+cp "$work/fmtc.vc" "$work/fmtc.once.vc"
+"$VICE" fmt "$work/fmtc.vc" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && cmp -s "$work/fmtc.vc" "$work/fmtc.once.vc"; then ok; else bad "fmt comments idempotence"; fi
+"$VICE" fmt --check "$work/fmtc.vc" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]]; then ok; else bad "fmt --check formatted file"; fi
+"$VICE" fmt --check tests/golden/cli/fmt_comments.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]]; then ok; else bad "fmt --check unformatted file exit $rc (want 1)"; fi
+stage1_fmt_ok=1
+for vc in stage1/src/*.vc; do
+  if ! "$VICE" fmt --check "$vc" >"$work/out" 2>"$work/err"; then
+    stage1_fmt_ok=0
+    break
+  fi
+done
+if [[ $stage1_fmt_ok -eq 1 ]]; then ok; else bad "stage1 source formatting"; fi
+
+# --- Ported CLI behavior cases ----------------------------------------------
+cat >"$work/badvar.vc" <<'EOF'
+fn main() { print(missing); }
+EOF
+"$VICE" --json check "$work/badvar.vc" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" && $(wc -l <"$work/err") -eq 1 ]] && grep -q '"code":"E0201"' "$work/err" && grep -q '^{' "$work/err" && grep -q '}$' "$work/err"; then
+  ok
+else
+  bad "--json check single diagnostic contract"
+fi
+
+"$VICE" build tests/golden/cli/dead_roots.vc -o "$work/deadbin" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && -x "$work/deadbin" ]]; then
+  nm "$work/deadbin" >"$work/syms" 2>/dev/null
+  if grep -q 'vfn_dead' "$work/syms" || grep -q 'vfn_id' "$work/syms"; then
+    bad "dead functions emitted by build"
+  elif [[ "$("$work/deadbin")" == "1" ]]; then
+    ok
+  else
+    bad "dead_roots binary output"
+  fi
+else
+  bad "build dead_roots exit $rc"
+fi
+
+VICE_TEST_VAR=world "$VICE" run tests/golden/cli/args_env.vc hello >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 5 && ! -s "$work/err" && "$(<"$work/out")" == $'2\nhello\nworld' ]]; then ok; else bad "run args/env/exit contract (rc=$rc out=$(<"$work/out"))"; fi
 
 # --- Manifest-aware commands ------------------------------------------------
-mkdir -p "$work/proj/src"
-cat >"$work/proj/vice.toml" <<'EOF'
-name = "demo"
-version = "0.1.0"
-EOF
-cat >"$work/proj/src/main.vc" <<'EOF'
-fn test_one() {
-    assert_eq(1 + 1, 2, "one");
-}
-fn main() {
-    print("proj");
-}
-EOF
+rm -rf "$work/proj"
+cp -R tests/golden/manifest_project "$work/proj"
 (
   cd "$work/proj" || exit 1
-  "$VICE" check >"$work/out" 2>"$work/err" && [[ ! -s "$work/err" ]] || exit 1
-  "$VICE" run >"$work/out" 2>"$work/err" && [[ "$(<"$work/out")" == "proj" ]] || exit 1
-  "$VICE" test >"$work/out" 2>"$work/err" || exit 1
+  "$VICE" check >"$work/out" 2>"$work/err" && [[ ! -s "$work/out" && ! -s "$work/err" ]] || exit 1
+  "$VICE" run >"$work/out" 2>"$work/err" && [[ "$(<"$work/out")" == "42" && ! -s "$work/err" ]] || exit 1
+  "$VICE" test >"$work/out" 2>"$work/err" && [[ "$(<"$work/out")" == $'ok test_demo\n1 tests passed' && ! -s "$work/err" ]] || exit 1
+  "$VICE" build >"$work/out" 2>"$work/err" || exit 1
+  [[ -x ./demo && "$(./demo)" == "42" ]] || exit 1
   "$VICE" fmt --check >"$work/out" 2>"$work/err" || exit 1
 )
-if [[ $? -eq 0 ]]; then ok; else bad "manifest-aware check/run/test/fmt"; fi
+if [[ $? -eq 0 ]]; then ok; else bad "manifest-aware check/run/test/build/fmt"; fi
+
+# --- Bundled standard libraries / examples / install layout -----------------
+libs_fmt_ok=1
+for vc in libs/*.vc; do
+  if ! "$VICE" fmt --check "$vc" >"$work/out" 2>"$work/err"; then
+    libs_fmt_ok=0
+    bad "stdlib formatting: $vc"
+  fi
+done
+if [[ $libs_fmt_ok -eq 1 ]]; then ok; fi
+
+VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "stdlib test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
+
+for ex in stdlib_demo collections_demo fs_time_demo; do
+  (
+    cd "examples/$ex" || exit 1
+    VICE_LIBS="$repo_libs" "$VICE" check >"$work/out" 2>"$work/err" || exit 1
+    VICE_LIBS="$repo_libs" "$VICE" run >"$work/$ex.out" 2>"$work/err" || exit 1
+    cmp -s "$work/$ex.out" expected.stdout || exit 1
+  )
+  if [[ $? -eq 0 ]]; then ok; else bad "example project $ex"; fi
+done
+
+cat >"$work/readline.vc" <<'EOF'
+use io::{print, println, readLine};
+fn main() {
+    print("p:");
+    match (readLine()) {
+        Option::Some(s) => { println("got:" + s); }
+        Option::None => { println("eof"); }
+    }
+}
+EOF
+printf '%s\n' 'from stdin' | VICE_LIBS="$repo_libs" "$VICE" run "$work/readline.vc" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && "$(<"$work/out")" == "p:got:from stdin" && ! -s "$work/err" ]]; then ok; else bad "io print/println/readLine stdin (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
+
+cat >"$work/osexit.vc" <<'EOF'
+use os::{exit, platform};
+fn main() {
+    if (platform() == "linux") {
+        exit(7);
+    }
+}
+EOF
+VICE_LIBS="$repo_libs" "$VICE" run "$work/osexit.vc" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 7 && ! -s "$work/err" ]]; then ok; else bad "os.exit code (rc=$rc)"; fi
+
+rm -rf "$work/versioned_dep"
+mkdir -p "$work/versioned_dep/src"
+printf 'name = "dep-demo"\nversion = "0.1.0"\n\n[deps]\nmath = "0.1.0"\n' >"$work/versioned_dep/vice.toml"
+cat >"$work/versioned_dep/src/main.vc" <<'EOF'
+use math::{sqrt};
+fn main() { print(sqrt(9.0)); }
+EOF
+(
+  cd "$work/versioned_dep" || exit 1
+  VICE_LIBS="$repo_libs" "$VICE" check >"$work/out" 2>"$work/err" || exit 1
+  VICE_LIBS="$repo_libs" "$VICE" run >"$work/vdep.out" 2>"$work/err" || exit 1
+  [[ "$(<"$work/vdep.out")" == "3" ]] || exit 1
+)
+if [[ $? -eq 0 ]]; then ok; else bad "manifest [deps] version syntax"; fi
+
+rm -rf "$work/deps_undeclared"
+mkdir -p "$work/deps_undeclared/src"
+printf 'name = "dep-undeclared"\nversion = "0.1.0"\n\n[deps]\nmath\n' >"$work/deps_undeclared/vice.toml"
+cat >"$work/deps_undeclared/src/main.vc" <<'EOF'
+use string::{trim};
+fn main() { print(trim(" x ")); }
+EOF
+(
+  cd "$work/deps_undeclared" || exit 1
+  VICE_LIBS="$repo_libs" "$VICE" check
+) >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "\[E0124\]" "$work/err"; then ok; else bad "manifest [deps] undeclared import (rc=$rc err=$(<"$work/err"))"; fi
+
+rm -rf "$work/deps_missing"
+mkdir -p "$work/deps_missing/src"
+printf 'name = "dep-missing"\nversion = "0.1.0"\n\n[deps]\ndoes_not_exist\n' >"$work/deps_missing/vice.toml"
+cat >"$work/deps_missing/src/main.vc" <<'EOF'
+fn main() { print(1); }
+EOF
+(
+  cd "$work/deps_missing" || exit 1
+  VICE_LIBS="$repo_libs" "$VICE" check
+) >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "\[E0125\]" "$work/err"; then ok; else bad "manifest [deps] missing dependency (rc=$rc err=$(<"$work/err"))"; fi
+
+rm -rf "$work/home"
+HOME="$work/home" VICE_BIN="$VICE" bash scripts/install.sh >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && -x "$work/home/.vice/bin/vice" && $(find "$work/home/.vice/libs" -maxdepth 1 -name '*.vc' | wc -l) -eq 10 ]] && grep -Fq "$work/home/.vice/bin" "$work/home/.bashrc"; then
+  (
+    cd examples/stdlib_demo || exit 1
+    env -u VICE_LIBS HOME="$work/home" "$work/home/.vice/bin/vice" check >"$work/out" 2>"$work/err" || exit 1
+    env -u VICE_LIBS HOME="$work/home" "$work/home/.vice/bin/vice" run >"$work/installed.out" 2>"$work/err" || exit 1
+    cmp -s "$work/installed.out" expected.stdout || exit 1
+  )
+  if [[ $? -eq 0 ]]; then ok; else bad "installed ~/.vice layout"; fi
+else
+  bad "install script (rc=$rc err=$(<"$work/err"))"
+fi
 
 echo "conformance: $pass passed, $fail failed"
 if [[ $fail -ne 0 ]]; then exit 1; fi

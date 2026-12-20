@@ -1,0 +1,30 @@
+fn parse_positive(s: String) -> Result<i64, String> {
+    match (to_i64(s)) {
+        Option::Some(n) => {
+            if (n > 0) { return Result::Ok(n); }
+            return Result::Err("not positive");
+        }
+        Option::None => { return Result::Err("not a number"); }
+    }
+}
+fn double_positive(s: String) -> Result<i64, String> {
+    let n = parse_positive(s)?;
+    return Result::Ok(n * 2);
+}
+fn main() {
+    var s = "ok";
+    match (double_positive("21")) {
+        Result::Ok(n) => { print(n); }
+        Result::Err(e) => { print(e); }
+    }
+    match (double_positive("0")) {
+        Result::Ok(n) => { print(n); }
+        Result::Err(e) => { print(e); }
+    }
+    let none: Option<i64> = Option::None;
+    match (none) {
+        Option::Some(n) => { print(n); }
+        Option::None => { print("none"); }
+    }
+    print(s);
+}

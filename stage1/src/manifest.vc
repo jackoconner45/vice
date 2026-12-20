@@ -5,6 +5,7 @@ struct Manifest {
     version: String,
     entry: String,
     root: String,
+    deps: Vec<String>,
 }
 fn manifest_unquote(s: String) -> String {
     let t = str_trim(s);
@@ -57,6 +58,8 @@ fn parse_manifest(src: String, root: String) -> Result<Manifest, String> {
     var name = "";
     var version = "";
     var entry: Option<String> = Option::None;
+    var deps: Vec<String> = Vec::new();
+    var in_deps = false;
     let lines = split_lines(src);
     var ln = 0;
     while (ln<len(lines)) {
@@ -70,31 +73,45 @@ fn parse_manifest(src: String, root: String) -> Result<Manifest, String> {
         if (len(line) == 0) {
             skip = true;
         } else if (str_starts_with(line, "[") && str_ends_with(line, "]")) {
+            let section = str_trim(slice(line, 1, len(line) - 1));
+            in_deps = section == "deps";
             skip = true;
         }
         if (!skip) {
-            let eq = str_index_of(line, "=");
-            if (eq<0) {
-                return Result::Err("vice.toml:" + to_string(ln + 1) + ": expected `key = value`");
-            }
-            let key = str_trim(slice(line, 0, eq));
-            let val = manifest_unquote(slice(line, eq + 1, len(line)));
-            if (key == "name") {
-                name = val;
-            } else if (key == "version") {
-                version = val;
-            } else if (key == "entry") {
-                entry = Option::Some(val);
-            } else if (key == "package.name") {
-                name = val;
-            } else if (key == "package.version") {
-                version = val;
-            } else if (key == "package.entry") {
-                entry = Option::Some(val);
-            } else if (key == "edition") {
-                // ignored
+            if (in_deps) {
+                let eq = str_index_of(line, "=");
+                var dep = line;
+                if (eq >= 0) {
+                    dep = str_trim(slice(line, 0, eq));
+                }
+                if (len(dep) == 0) {
+                    return Result::Err("vice.toml:" + to_string(ln + 1) + ": expected dependency name");
+                }
+                push(deps, dep);
             } else {
-                return Result::Err("vice.toml:" + to_string(ln + 1) + ": unknown key `" + key + "`");
+                let eq = str_index_of(line, "=");
+                if (eq<0) {
+                    return Result::Err("vice.toml:" + to_string(ln + 1) + ": expected `key = value`");
+                }
+                let key = str_trim(slice(line, 0, eq));
+                let val = manifest_unquote(slice(line, eq + 1, len(line)));
+                if (key == "name") {
+                    name = val;
+                } else if (key == "version") {
+                    version = val;
+                } else if (key == "entry") {
+                    entry = Option::Some(val);
+                } else if (key == "package.name") {
+                    name = val;
+                } else if (key == "package.version") {
+                    version = val;
+                } else if (key == "package.entry") {
+                    entry = Option::Some(val);
+                } else if (key == "edition") {
+                    // ignored
+                } else {
+                    return Result::Err("vice.toml:" + to_string(ln + 1) + ": unknown key `" + key + "`");
+                }
             }
         }
         ln = ln + 1;
@@ -118,7 +135,7 @@ fn parse_manifest(src: String, root: String) -> Result<Manifest, String> {
     }
     let entry_path = path_join(root, entry_rel);
     return Result::Ok(Manifest {
-        name: name, version: version, entry: entry_path, root: root
+        name: name, version: version, entry: entry_path, root: root, deps: deps
     });
 }
 fn manifest_details(start: String) -> Result<Manifest, String> {

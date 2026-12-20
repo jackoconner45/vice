@@ -1,0 +1,2 @@
+use nope::x;
+fn main() {}

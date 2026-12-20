@@ -1,0 +1,45 @@
+struct Node { label: String, items: Vec<i64>, meta: Map<String, i64>, }
+enum Choice { One(String), Many(Vec<i64>), None, }
+fn pick(flag: bool, n: Node, c: Choice) -> String {
+    let before = n;
+    if (flag) {
+        var copy = n;
+        var items = copy.items;
+        push(items, 99);
+        copy.items = items;
+        return copy.label + ":" + to_string(len(copy.items)) + ":" + to_string(len(before.items));
+    }
+    match (c) {
+        Choice::One(s) => { return s; }
+        Choice::Many(vs) => { return to_string(len(vs)); }
+        Choice::None => { return "none"; }
+    }
+}
+fn main() {
+    var items: Vec<i64> = Vec::new();
+    push(items, 1);
+    var meta: Map<String, i64> = Map::new();
+    insert(meta, "k", 1);
+    let n = Node { label: "n", items: items, meta: meta };
+    let alias = n;
+    insert(meta, "k", 2);
+    print(len(meta));
+    print(get(alias.meta, "k") == Option::Some(1));
+    print(pick(true, n, Choice::None));
+    print(pick(false, n, Choice::One("one")));
+    match (Choice::Many(items)) {
+        Choice::Many(vs) => { print(len(vs)); }
+        Choice::One(s) => { print(s); }
+        Choice::None => { print("none"); }
+    }
+    var loop_items: Vec<String> = Vec::new();
+    var i = 0;
+    while (i < 5) {
+        let shared = loop_items;
+        push(loop_items, to_string(i));
+        if (i == 2) { print(len(shared)); }
+        i = i + 1;
+    }
+    print(len(loop_items));
+    assert_eq(join(loop_items, ","), "0,1,2,3,4", "loop");
+}

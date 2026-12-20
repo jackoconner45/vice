@@ -729,26 +729,25 @@ fn rewrite_program(prog: Program, bindings: Map<String, String>, prefix: String,
         items: items, uses: uses
     };
 }
-
 fn source_combined(sm: SourceMap) -> String {
     var parts: Vec<String> = Vec::new();
     var i = 0;
-    while (i < len(sm.files)) {
+    while (i<len(sm.files)) {
         let f = sm.files[i];
         var built = 0;
         var j = 0;
-        while (j < len(parts)) {
+        while (j<len(parts)) {
             built = built + len(parts[j]);
             j = j + 1;
         }
         var pad = f.base - built;
-        while (pad > 0) {
+        while (pad> 0) {
             push(parts, "\n");
             pad = pad - 1;
         }
         push(parts, f.src);
         built = built + len(f.src);
-        while (built < f.end) {
+        while (built<f.end) {
             push(parts, "\n");
             built = built + 1;
         }
@@ -756,9 +755,30 @@ fn source_combined(sm: SourceMap) -> String {
     }
     return join(parts, "");
 }
-
-fn load_project(entry: String, entry_src: String) -> LoadResult {
+fn libs_root() -> String {
+    match (get_env("VICE_LIBS")) {
+        Option::Some(v) => {
+            if (len(v)> 0) {
+                return v;
+            }
+        }
+        Option::None => {
+        }
+    }
+    match (get_env("HOME")) {
+        Option::Some(h) => {
+            if (len(h)> 0) {
+                return path_join(h, ".vice/libs");
+            }
+        }
+        Option::None => {
+        }
+    }
+    return "";
+}
+fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_libs: bool) -> LoadResult {
     let dir = path_dirname(entry);
+    let libs_dir = libs_root();
     let entry_name = path_stem(entry);
     let er = parse_src(entry_src);
     if (len(er.diags)> 0) {
@@ -795,6 +815,36 @@ fn load_project(entry: String, entry_src: String) -> LoadResult {
     push(stack, 0);
     var diags: Vec<Diag> = Vec::new();
     var failed = false;
+    if (restrict_libs) {
+        let idx = line_index_new(entry_src);
+        var di = 0;
+        while (di<len(deps)) {
+            let dep = deps[di];
+            var dep_path = "~/.vice/libs/" + dep + ".vc";
+            if (len(libs_dir)> 0) {
+                dep_path = path_join(libs_dir, dep + ".vc");
+            }
+            var dep_ok = false;
+            if (len(libs_dir)> 0) {
+                match (read_file(dep_path)) {
+                    Result::Ok(_) => {
+                        dep_ok = true;
+                    }
+                    Result::Err(_) => {
+                    }
+                }
+            }
+            if (!dep_ok) {
+                let d = diag_new("E0125", "dependency `" + dep + "` not found (looked for " + dep_path + ")", span_new(0, 0));
+                var rd = resolve_diag(d, idx, entry_src);
+                if (len(diags)<20) {
+                    push(diags, rd);
+                }
+                failed = true;
+            }
+            di = di + 1;
+        }
+    }
     while (len(stack)> 0) {
         let mi = stack[len(stack) - 1];
         let uses = progs[mi].uses;
@@ -824,44 +874,74 @@ fn load_project(entry: String, entry_src: String) -> LoadResult {
                         failed = true;
                     }
                 } else {
-                    let mpath = path_join(dir, u.module + ".vc");
-                    match (read_file(mpath)) {
-                        Result::Ok(msrc) => {
-                            let mr = parse_src(msrc);
-                            if (len(mr.diags)> 0) {
-                                let idx = line_index_new(msrc);
-                                var mdi = 0;
-                                while (mdi<len(mr.diags)) {
-                                    var d = resolve_diag(mr.diags[mdi], idx, msrc);
-                                    d = diag_add_note(d, "in module `" + u.module + "`");
-                                    if (len(diags)<20) {
-                                        push(diags, d);
-                                    }
-                                    mdi = mdi + 1;
-                                }
-                                failed = true;
-                            } else {
-                                let idx = len(names);
-                                push(names, u.module);
-                                push(paths, mpath);
-                                push(srcs, msrc);
-                                push(progs, mr.program);
-                                push(prefixes, u.module + "$");
-                                push(states, 0);
-                                push(next_ui, 0);
-                                push(bases, 0);
-                                push(ends, 0);
-                                push(stack, idx);
-                            }
+                    let local_path = path_join(dir, u.module + ".vc");
+                    var mpath = local_path;
+                    var msrc = "";
+                    var found = false;
+                    match (read_file(local_path)) {
+                        Result::Ok(s0) => {
+                            msrc = s0;
+                            found = true;
                         }
                         Result::Err(_) => {
-                            let d = diag_new("E0120", "cannot find module `" + u.module + "` (looked for " + mpath + ")", u.span);
-                            let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
-                            if (len(diags)<20) {
-                                push(diags, rd);
+                        }
+                    }
+                    var declared_ok = true;
+                    if (!found && restrict_libs && vec_find_str(deps, u.module)<0) {
+                        declared_ok = false;
+                        let d = diag_new("E0124", "module `" + u.module + "` is not declared in vice.toml `[deps]`", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        failed = true;
+                    }
+                    if (!found && declared_ok && len(libs_dir)> 0) {
+                        let lp = path_join(libs_dir, u.module + ".vc");
+                        match (read_file(lp)) {
+                            Result::Ok(s0) => {
+                                mpath = lp;
+                                msrc = s0;
+                                found = true;
+                            }
+                            Result::Err(_) => {
+                            }
+                        }
+                    }
+                    if (found) {
+                        let mr = parse_src(msrc);
+                        if (len(mr.diags)> 0) {
+                            let idx = line_index_new(msrc);
+                            var mdi = 0;
+                            while (mdi<len(mr.diags)) {
+                                var d = resolve_diag(mr.diags[mdi], idx, msrc);
+                                d = diag_add_note(d, "in module `" + u.module + "`");
+                                if (len(diags)<20) {
+                                    push(diags, d);
+                                }
+                                mdi = mdi + 1;
                             }
                             failed = true;
+                        } else {
+                            let idx = len(names);
+                            push(names, u.module);
+                            push(paths, mpath);
+                            push(srcs, msrc);
+                            push(progs, mr.program);
+                            push(prefixes, u.module + "$");
+                            push(states, 0);
+                            push(next_ui, 0);
+                            push(bases, 0);
+                            push(ends, 0);
+                            push(stack, idx);
                         }
+                    } else if (declared_ok) {
+                        let d = diag_new("E0120", "cannot find module `" + u.module + "` (looked for " + local_path + ")", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        failed = true;
                     }
                 }
             }

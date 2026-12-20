@@ -1,0 +1,9 @@
+fn main() {
+    var i = 0;
+    var s = "";
+    while (i < 50000) {
+        s = "a";
+        i = i + 1;
+    }
+    print(s);
+}

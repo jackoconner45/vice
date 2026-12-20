@@ -1,0 +1,16 @@
+fn id(s: String) -> String { return s; }
+fn greet(prefix: String) -> String { let out = prefix; return out; }
+fn main() {
+    var a = "hello";
+    let b = a;
+    a = "world";
+    print(a);
+    print(b);
+    print(id("passed"));
+    print(a == "world");
+    print(b != a);
+    let c = "hello";
+    print(b == c);
+    print(greet("greet"));
+    "unused literal";
+}

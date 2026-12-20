@@ -2,7 +2,7 @@
 
 Resolves the seven open questions in `vice.md` §7. Owner guidance for this pass: **functional first, not the absolute best** — pick the smallest decision that keeps Perceus-style RC (v0.3), the C99 backend (v0.3), self-hosting (v0.5), and fast compilation reachable. Surface syntax and module layout are pinned in [syntax.md](syntax.md) / [grammar.ebnf](grammar.ebnf); where an older snippet below differs, those documents win.
 
-Date: 2026-12-19. Status: implemented for the non-self-hosting roadmap (v0.2–v0.4 and v0.6 optimization/performance; v0.5 self-hosting is outside this build-out). Anything marked **Assumption** records the default used by the implementation.
+Date: 2026-12-19 (updated 2026-12-20 for self-hosted stage1). Status: implemented for v0.2–v0.6, including v0.5 self-hosting in `stage1/`. Stage1 is the development line; frozen Rust stage0 (`src/`, tag `stage0-freeze`) is kept only as the offline bootstrap and semantic oracle. Anything marked **Assumption** records the default used by the implementation.
 
 ---
 
@@ -160,7 +160,7 @@ Each program prints a checksum of its result and the C baseline uses the same ch
 
 The 2× target matches Koka's stated Perceus goal ("within 2x of C/C++") and is the owner's "C/Rust class within a small factor" resolution ([Koka book, Perceus section](https://koka-lang.github.io/koka/doc/book.html)).
 
-**Status (v0.6 implemented):** `bench/gate.py` measures all four workloads against the freed C baselines (fallback method: `perf_counter` wall medians, `/usr/bin/time` peak RSS medians). Latest recorded medians (`bench/RESULTS.md`, `bench/results.json`): `list_sum` 0.67x wall / 1.00x RSS, `string_build` 0.94x / 1.00x, `tree_fold` 1.20x / 1.24x, `mut_loop` 1.43x / 0.99x — all <=2.0x, so the gate passes. Implemented tier-1 ownership elision (borrowed builtin arguments), uniqueness fast-path COW mutation, compact 16-byte headers, tagless two-variant enums with static unit singletons, specialized per-type drop/clone/eq helpers, and a small-object pool/reuse allocator. Static Perceus reuse/reuse specialization was not needed for this gate; the documented >2.0x trigger remains the revisit condition.
+**Status (v0.6 implemented):** `bench/gate.py` measures all four workloads against the freed C baselines (fallback method: `perf_counter` wall medians, `/usr/bin/time` peak RSS medians). Latest recorded medians (`bench/RESULTS.md`, `bench/results.json`): `list_sum` 0.66x wall / 1.00x RSS, `string_build` 0.91x / 1.00x, `tree_fold` 1.20x / 1.24x, `mut_loop` 1.43x / 0.99x — all <=2.0x, so the gate passes. Implemented tier-1 ownership elision (borrowed builtin arguments), uniqueness fast-path COW mutation, compact 16-byte headers, tagless two-variant enums with static unit singletons, specialized per-type drop/clone/eq helpers, and a small-object pool/reuse allocator. Static Perceus reuse/reuse specialization was not needed for this gate; the documented >2.0x trigger remains the revisit condition.
 
 **Deferred:** running the gate automatically per-PR (benchmarks are noisy; CI does not run `bench/gate.py`, and `bench/run.sh` remains a non-gating smoke check), Koka/Roc/Go automated comparisons, microbenchmarks of individual RC ops, further allocator tuning, and any GC work.
 
@@ -248,34 +248,33 @@ This is option (a) "immutable COW values" at the language level, with option (b)
 
 Numbers are medians, not best-of-N; `vice build` emits native x86-64 assembly assembled with `as` and linked via `cc` (linker driver only) unless noted; "compiler-sized source" means the checked-in ~5,000-LOC Vice corpus at v0.3 and `stage1/` (10,000–20,000 LOC) at v0.5.
 
-| Metric | v0.3 | v0.5 (self-host) |
-|---|---|---|
-| stage0 clean `cargo build --release` (`--offline`, fresh target dir) | ≤ 10 s | ≤ 15 s |
-| stage0 clean `cargo build` (debug) | ≤ 5 s | ≤ 10 s |
-| stage0 incremental `cargo build` (touch one source file) | ≤ 1.5 s | ≤ 3 s |
-| `vice check hello.vc` (release binary) | ≤ 50 ms | ≤ 50 ms |
-| `vice build hello.vc` (release binary, native asm + `as`/`cc` link) | ≤ 250 ms | ≤ 250 ms |
-| `vice check` on compiler-sized source | ≤ 500 ms (5k-LOC corpus) | ≤ 1.0 s (`stage1/`) |
-| `vice build` on compiler-sized source (native asm + `as`/`cc` link) | ≤ 3 s (5k-LOC corpus) | ≤ 5 s (`stage1/`) |
-| `cargo test` (stage0 unit + integration) | ≤ 5 s | ≤ 10 s |
-| `vice test` on repo golden suite (≤ 100 small programs, native asm + `as`/`cc` link, build+run) | ≤ 10 s | ≤ 10 s |
+| Metric (bootstrapped stage1) | Active ceiling |
+|---|---|
+| stage1 `check` on its own source (`stage1/src/main.vc`) | ≤ 500 ms |
+| stage1 `build` on its own source (`stage1/src/main.vc`) | ≤ 5 s |
+| `vice check hello.vc` | ≤ 25 ms |
+| `vice build hello.vc` (native asm + `as`/`cc` link) | ≤ 150 ms |
+| `vice check` on 5k-LOC corpus (`corpus/main.vc`) | ≤ 250 ms |
+| `vice build` on 5k-LOC corpus (native asm + `as`/`cc` link) | ≤ 1.0 s |
+| `vice test` on repo golden suite (`tests/golden/test_suite.vc`) | ≤ 2.0 s |
+
+The historical v0.3/v0.5 stage0 Rust build and `cargo test` ceilings are retired from the active gate; frozen stage0 is built only as the offline bootstrap prerequisite.
 
 Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; the budget gate is CI-gated from v0.2 (see `vice.md` §5). `vice build` always emits native x86-64 assembly and links via `cc`; there is no external C compiler optimization stage. These numbers are deliberately generous ceilings (targets, not goals) with headroom for CI noise; tighten them at v0.4/v0.5 if the actuals are consistently far below.
 
 ### Methodology
 
 - `scripts/compile_budget.sh`:
-  - Clean build: use a fresh temp `CARGO_TARGET_DIR`, `cargo build --release --offline` (no deps, so no registry/cache noise).
-  - Incremental: clean build first, then `touch src/main.rs`, rebuild, take the median of 5 runs.
-  - CLI timings: warm runs timed with shell millisecond timestamps (`date +%s%N`), median of 5, for `vice run hello.vc`, `vice check hello.vc`, `vice build hello.vc` (into a temp output dir), the 5k-LOC corpus `check`/`build`, and `vice test tests/golden/test_suite.vc`; no hyperfine dependency.
+  - Bootstrap prerequisite: build frozen stage0 with `cargo build --release --offline` (or use `STAGE0`), then use it to build stage1; stage0 build/test timings are not gated.
+  - CLI timings: warm runs timed with shell millisecond timestamps (`date +%s%N`), median of 5, for stage1 self-check/self-build (`stage1/src/main.vc`), `vice run hello.vc`, `vice check hello.vc`, `vice build hello.vc` (into a temp output dir), the 5k-LOC corpus `check`/`build`, and `vice test tests/golden/test_suite.vc`; no hyperfine dependency.
   - Print the table (values, ceilings, ok/FAIL, plus OS, cores, `rustc`/`cc` versions) to stdout; `--check` exits 1 on any ceiling failure. No `budget.json` or job-summary artifact is written.
-- **CI:** `.github/workflows/ci.yml` runs `cargo test --locked --offline` and `scripts/compile_budget.sh --check` on a pinned `ubuntu-24.04` runner with a workflow concurrency group. Fail if any median exceeds its ceiling (80% warnings are not implemented).
+- **CI:** `.github/workflows/ci.yml` builds frozen stage0 only to bootstrap stage1, then runs stage1 source formatting, `bash scripts/bootstrap_gate.sh` (which runs conformance and differential parity against stage1), and `scripts/compile_budget.sh --check` on a pinned `ubuntu-24.04` runner with a workflow concurrency group. Fail if any median exceeds its ceiling (80% warnings are not implemented). `cargo test` is historical frozen-stage0 coverage and is not part of the active CI gate.
 - **Flakiness control:** medians of ≥5 runs; never gate on mean or single-run max; warm runs only for CLI commands (to remove first-run page-cache effects) and cold target dirs for clean builds; all timing ceilings include generous headroom; if the runner image/hardware changes, re-baseline and update this table in the same PR rather than loosening silently.
 - **On regression:** the PR must either fix the regression or include an owner-approved change to this table with measured justification and updated expected numbers. No bypass labels. Review the table at every milestone (v0.3, v0.4, v0.5) and tighten ceilings if actuals are comfortably below them.
 
-**Deferred:** per-function compile-time attribution, incremental compilation, caching of monomorphizations across invocations, measuring on macOS/Windows (target Linux CI), and `--release` (`-O2`) ceilings. Self-host compiler budget enforcement starts once `vice test`/`vice build` are self-hosted at v0.5.
+**Deferred:** per-function compile-time attribution, incremental compilation, caching of monomorphizations across invocations, measuring on macOS/Windows (target Linux CI), and `--release` (`-O2`) ceilings. Stage1 budget enforcement is active.
 
-**Status (v0.6):** `scripts/compile_budget.sh` includes the tightened ceilings used by the implementation: clean release <=10 s, clean debug <=5 s, incremental <=0.5 s, `cargo test` <=3 s, `vice check hello.vc` <=25 ms, `vice build hello.vc` <=150 ms, 5k-LOC corpus check <=250 ms / build <=1.0 s, `vice test` golden suite <=2.0 s. All pass on the pinned environment; clean build ceilings retain headroom for CI variance. The v0.5 `stage1/` row is not in scope until self-hosting.
+**Status (v0.6, stage1 primary):** `scripts/compile_budget.sh` bootstraps stage1 and enforces the active ceilings above: stage1 self-check <=500 ms / self-build <=5 s, `vice check hello.vc` <=25 ms, `vice build hello.vc` <=150 ms, 5k-LOC corpus check <=250 ms / build <=1.0 s, `vice test` golden suite <=2.0 s. All pass on the pinned environment; ceilings retain headroom for CI variance. Frozen stage0 is built only as the offline bootstrap prerequisite.
 
 **Risks:** shared CI runners are noisy, so a hard gate can occasionally fail a PR for a borderline measurement; the median + headroom + pinned image mitigate this. The 5,000-LOC corpus must be representative; a pathological corpus can hide or exaggerate frontend costs. No budget covers toolchain upgrades that slow `as` or the `cc` linker driver; the `vice build` ceilings include assembling and linking, so a binutils/linker change can shift them and trigger a re-baseline.
 
@@ -299,11 +298,11 @@ Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; th
 | Diagnostics / test helpers | `assert(cond: bool, msg: String)` and `assert_eq(a, b, msg: String)` (built-ins; failure aborts with a stable runtime code); `vice test` discovers and runs top-level `fn test_*(...) -> ()` functions in deterministic `(module, source order)` order, snapshot-friendly output. No external test framework, no test attributes/macros. |
 | Panics / formatting | No `panic` language construct; runtime checks (out-of-bounds, division by zero, assertion) abort with stable `E07xx`/`E06xx` codes and exit 1. Compiler formats its own diagnostics from `String` concatenation. |
 
-**Status (implemented):** the console, file IO, process/env/exit, `assert`/`assert_eq`, collection/string APIs and `vice test` `fn test_*` discovery above are implemented; the optional `starts_with`/`ends_with`/`contains` string helpers were not needed and are not implemented. The stdlib remains deliberately minimal; math/networking/packages remain out of scope.
+**Status (implemented):** the console, file IO, process/env/exit, `assert`/`assert_eq`, collection/string APIs and `vice test` `fn test_*` discovery above are implemented. Post-v0.6 adds bundled Vice-source libraries in `libs/` installed to `~/.vice/libs/` (`math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, `convert`), resolved by the loader after the project directory (`VICE_LIBS` overrides the libs root for development), plus `vice.toml` `[deps]` validation (manifest projects may only import declared bundled libraries and each dependency must exist; versions/registry still deferred). Networking/packages remain out of scope.
 
-Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (e.g. line-based key/value); a general TOML parser is not required. `cc` discovery uses `get_env("CC")` with a default of `cc`.
+Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (e.g. line-based key/value); a general TOML parser is not required. The compiler invokes host tools by fixed name: GNU `as`, linker driver `cc`, plus `find`, `mktemp`, `env`, and `rmdir` for project formatting, temporary paths, subprocess environment control, and cleanup; `CC` is not read. `/tmp`, `/dev/stdout`, and `/dev/stderr` are assumed (Linux x86-64). Both stage0 and stage1 hardcode `as`/`cc`.
 
-### Explicitly out until after self-hosting (v0.6+)
+### Explicitly out of scope (deferred)
 
 - Trait-based generic collections/formatting (`Display`, `Debug`, `Ord`, `Hash`), iterator/closure-based collection APIs; `Set`, deque, priority queue, sorted-map variants; sorting helpers until traits/closures exist.
 - Unicode text (char iteration, normalization, case folding, grapheme clusters), regex, locale, date/time, RNG, compression, crypto, encoding libraries, JSON/TOML/YAML parsers, logging frameworks, CLI-arg parser libraries.
@@ -339,7 +338,7 @@ Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (
 - **DEFER:** default outcome for anything not blocking v0.5; record the feature, the reason, and the revisit trigger (e.g. "post-v0.6 if profiling shows…").
 - **REJECT:** syntax sugar with no bootstrap need, operator overloading, user-definable macros/procedural codegen, implicit conversions/globals, exceptions, null, build scripts/plugins, default borrow checking, default tracing GC, or anything that makes iteration/diagnostics nondeterministic.
 - **Prefer library over syntax; prefer existing primitive over new type; prefer desugaring in lowering over a new checker/lowering special case.**
-- **Post-v0.5 fixpoint:** the bar rises. Any addition must also keep the stage0/stage1 fixpoint and parity tests passing and be implementable in the bootstrap subset (traits and closures remain outside the stage1 source even if available in the language). Changes to grammar/semantics are made in stage0 and stage1 together with a re-run of the bootstrap chain.
+- **Post-v0.5 fixpoint:** stage1 is the development line; frozen stage0 stays as the offline bootstrap and semantic oracle. Any addition must keep the byte-identical stage0→stage1→stage2→stage3 fixpoint and parity tests passing and be implementable in the bootstrap subset (stage1's own source avoids traits and closures even though the language and stage1 compiler support them). Grammar/semantic changes require explicit user approval, a documented update to the frozen stage0 baseline, and `git tag -f stage0-freeze`; never change stage0 silently. Stage1's x86-64 backend/runtime is authoritative; the frozen stage0 copy is kept only for bootstrap/oracle parity and any approved change follows the same baseline-retag process.
 
 **Risks:** the checklist is process, not enforcement; without owner discipline features can still creep in via "bootstrap emergencies". Keep accepted features as dated entries in this file and re-audit at each milestone; if a feature was accepted as a stopgap without an exit, remove it or record why the exit was cancelled.
 

@@ -1,0 +1,11 @@
+// Console input/output helpers.
+// shortcut: print/println take String only and readLine truncates over 4096 bytes, widen when text IO needs it.
+fn print(text: String) {
+    write_stdout(text);
+}
+fn println(text: String) {
+    write_stdout(text + "\n");
+}
+fn readLine() -> Option<String> {
+    return read_line();
+}

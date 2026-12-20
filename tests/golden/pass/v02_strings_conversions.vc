@@ -1,0 +1,28 @@
+fn main() {
+    print("a" + "b" + "c");
+    print("ab" < "b");
+    print("ab" == "ab");
+    print(len("héllo"));
+    print(byte_at("abc", 1));
+    print(from_byte(65));
+    print(slice("abcdef", 1, 4));
+    match (to_i64("123")) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print("bad"); }
+    }
+    match (to_i64("x")) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print("bad"); }
+    }
+    match (to_f64("1.25")) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print("bad"); }
+    }
+    var v: Vec<String> = Vec::new();
+    push(v, "a");
+    push(v, "b");
+    print(join(v, "-"));
+    print(to_string(12) + ":" + to_string(true) + ":" + to_string(1.5));
+    assert_eq(slice("abc", 0, 3), "abc", "slice");
+    assert(1 < 2, "cmp");
+}

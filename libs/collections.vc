@@ -1,0 +1,205 @@
+// Simple value-semantics data structures built on Vec and Map.
+trait KeyEq {
+    fn key_eq(a: Self, b: Self) -> bool;
+}
+impl KeyEq for i64 {
+    fn key_eq(a: i64, b: i64) -> bool {
+        return a == b;
+    }
+}
+impl KeyEq for String {
+    fn key_eq(a: String, b: String) -> bool {
+        return a == b;
+    }
+}
+impl KeyEq for bool {
+    fn key_eq(a: bool, b: bool) -> bool {
+        return a == b;
+    }
+}
+struct List<T> {
+    items: Vec<T>,
+}
+fn list_new<T>() -> List<T> {
+    let items: Vec<T> = Vec::new();
+    return List {
+        items: items
+    };
+}
+fn list_from<T>(items: Vec<T>) -> List<T> {
+    return List {
+        items: items
+    };
+}
+fn list_push<T>(l: List<T>, x: T) -> List<T> {
+    var items = l.items;
+    push(items, x);
+    return List {
+        items: items
+    };
+}
+fn list_len<T>(l: List<T>) -> i64 {
+    return len(l.items);
+}
+fn list_get<T>(l: List<T>, i: i64) -> Option<T> {
+    return get(l.items, i);
+}
+fn list_contains<T: KeyEq>(l: List<T>, x: T) -> bool {
+    var i = 0;
+    while (i<len(l.items)) {
+        if (KeyEq::key_eq(l.items[i], x)) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+struct Stack<T> {
+    items: Vec<T>,
+}
+fn stack_new<T>() -> Stack<T> {
+    let items: Vec<T> = Vec::new();
+    return Stack {
+        items: items
+    };
+}
+fn stack_from<T>(items: Vec<T>) -> Stack<T> {
+    return Stack {
+        items: items
+    };
+}
+fn stack_push<T>(s: Stack<T>, x: T) -> Stack<T> {
+    var items = s.items;
+    push(items, x);
+    return Stack {
+        items: items
+    };
+}
+fn stack_peek<T>(s: Stack<T>) -> Option<T> {
+    return get(s.items, len(s.items) - 1);
+}
+fn stack_pop<T>(s: Stack<T>) -> Stack<T> {
+    var items = s.items;
+    let ignored = pop(items);
+    return Stack {
+        items: items
+    };
+}
+fn stack_len<T>(s: Stack<T>) -> i64 {
+    return len(s.items);
+}
+struct Queue<T> {
+    items: Vec<T>,
+}
+fn queue_new<T>() -> Queue<T> {
+    let items: Vec<T> = Vec::new();
+    return Queue {
+        items: items
+    };
+}
+fn queue_from<T>(items: Vec<T>) -> Queue<T> {
+    return Queue {
+        items: items
+    };
+}
+fn queue_push<T>(q: Queue<T>, x: T) -> Queue<T> {
+    var items = q.items;
+    push(items, x);
+    return Queue {
+        items: items
+    };
+}
+fn queue_peek<T>(q: Queue<T>) -> Option<T> {
+    return get(q.items, 0);
+}
+fn queue_pop<T>(q: Queue<T>) -> Queue<T> {
+    var items: Vec<T> = Vec::new();
+    var i = 1;
+    while (i<len(q.items)) {
+        push(items, q.items[i]);
+        i = i + 1;
+    }
+    return Queue {
+        items: items
+    };
+}
+fn queue_len<T>(q: Queue<T>) -> i64 {
+    return len(q.items);
+}
+struct Set<T> {
+    items: Vec<T>,
+}
+fn set_new<T>() -> Set<T> {
+    let items: Vec<T> = Vec::new();
+    return Set {
+        items: items
+    };
+}
+fn set_contains<T: KeyEq>(s: Set<T>, x: T) -> bool {
+    var i = 0;
+    while (i<len(s.items)) {
+        if (KeyEq::key_eq(s.items[i], x)) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn set_add<T: KeyEq>(s: Set<T>, x: T) -> Set<T> {
+    if (set_contains(s, x)) {
+        return s;
+    }
+    var items = s.items;
+    push(items, x);
+    return Set {
+        items: items
+    };
+}
+fn set_remove<T: KeyEq>(s: Set<T>, x: T) -> Set<T> {
+    var items: Vec<T> = Vec::new();
+    var i = 0;
+    while (i<len(s.items)) {
+        if (!KeyEq::key_eq(s.items[i], x)) {
+            push(items, s.items[i]);
+        }
+        i = i + 1;
+    }
+    return Set {
+        items: items
+    };
+}
+fn set_len<T>(s: Set<T>) -> i64 {
+    return len(s.items);
+} // The builtin generic Map<K, V> remains available; this wrapper is the named
+// string map re-exported by the collections module.
+struct Map {
+    entries: Map<String, String>,
+}
+fn map_new() -> Map {
+    return Map {
+        entries: Map::new()
+    };
+}
+fn map_set(m: Map, k: String, v: String) -> Map {
+    var entries = m.entries;
+    insert(entries, k, v);
+    return Map {
+        entries: entries
+    };
+}
+fn map_get(m: Map, k: String) -> Option<String> {
+    return get(m.entries, k);
+}
+fn map_contains(m: Map, k: String) -> bool {
+    return contains_key(m.entries, k);
+}
+fn map_remove(m: Map, k: String) -> Map {
+    var entries = m.entries;
+    let ignored = remove(entries, k);
+    return Map {
+        entries: entries
+    };
+}
+fn map_len(m: Map) -> i64 {
+    return len(m.entries);
+}

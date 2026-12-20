@@ -1,0 +1,10 @@
+fn pick(flag: bool, s: String) -> String {
+    let local = "local";
+    if (flag) { return s; }
+    print(local);
+    return "other";
+}
+fn main() {
+    print(pick(true, "yes"));
+    print(pick(false, "no"));
+}

@@ -1028,7 +1028,7 @@ fn parse_type(p_in: Parser) -> PTy {
             p: p, val: Ty::Enum("Result", args)
         };
     }
-    if (name == "Vec" || name == "Map" || name == "Option" || name == "Result") {
+    if (name == "Vec" ||(name == "Map" && len(args)> 0) || name == "Option" || name == "Result") {
         let d = diag_new("E0111", "wrong number of type arguments for `" + name + "`", pr.span);
         return PTy {
             p: p_set_fail(p, d), val: Ty::Unit

@@ -46,6 +46,18 @@ compare_invocation() {
 compare_invocation "--version" --version
 compare_invocation "usage (no args)"
 compare_invocation "usage (bad command)" nope
+compare_invocation "usage (run no file)" run
+compare_invocation "usage (check a b)" check a b
+
+# Missing file contract: exit 2 and both diagnostics mention `cannot read`
+# (stage0 reports the Rust io::Error detail; stage1 reports the stdlib I/O error).
+"$A" check /definitely/not/a/file.vc >"$work/a.out" 2>"$work/a.err"; arc=$?
+"$B" check /definitely/not/a/file.vc >"$work/b.out" 2>"$work/b.err"; brc=$?
+if [[ $arc -eq 2 && $brc -eq 2 && ! -s "$work/a.out" && ! -s "$work/b.out" ]] && grep -q "cannot read" "$work/a.err" && grep -q "cannot read" "$work/b.err"; then
+  ok
+else
+  bad "missing file contract (exit $arc vs $brc)"
+fi
 
 # --- Check parity on all sources --------------------------------------------
 sources=(hello.vc corpus/main.vc examples/v02_syntax.vc)
@@ -56,16 +68,35 @@ for vc in "${sources[@]}"; do
   compare_invocation "check $vc" check "$vc"
   compare_invocation "--json check $vc" --json check "$vc"
 done
+for vc in tests/golden/warnings/*.vc; do
+  compare_invocation "check $vc" check "$vc"
+  compare_invocation "--json check $vc" --json check "$vc"
+done
+for vc in tests/golden/modules/ok/main.vc tests/golden/modules/cycle/cyc.vc tests/golden/modules/missing/missing.vc tests/golden/modules/badname/badname.vc; do
+  compare_invocation "check $vc" check "$vc"
+  compare_invocation "--json check $vc" --json check "$vc"
+done
 
 # --- Run parity --------------------------------------------------------------
-runs=(hello.vc corpus/main.vc examples/v02_syntax.vc)
+runs=(hello.vc corpus/main.vc examples/v02_syntax.vc tests/golden/modules/ok/main.vc)
 for vc in tests/golden/pass/*.vc tests/golden/check_ok/*.vc; do
   runs+=("$vc")
 done
 for vc in "${runs[@]}"; do
   compare_invocation "run $vc" run "$vc"
 done
+for vc in tests/golden/check_ok/*.vc; do
+  compare_invocation "--json run $vc" --json run "$vc"
+done
+compare_invocation "--json run json_runtime" --json run tests/golden/cli/json_runtime.vc
 compare_invocation "test test_suite.vc" test tests/golden/test_suite.vc
+compare_invocation "test test_order.vc" test tests/golden/cli/test_order.vc
+compare_invocation "test test_fail.vc" test tests/golden/cli/test_fail.vc
+compare_invocation "test test_sig.vc" test tests/golden/cli/test_sig.vc
+compare_invocation "test reach_test.vc" test tests/golden/cli/reach_test.vc
+export VICE_TEST_VAR=world
+compare_invocation "run args_env.vc" run tests/golden/cli/args_env.vc hello
+unset VICE_TEST_VAR
 
 # --- Format parity (on per-compiler copies) ---------------------------------
 format_pair() { # relative source path
@@ -83,7 +114,7 @@ format_pair() { # relative source path
     ok
   fi
 }
-for vc in hello.vc tests/golden/pass/*.vc tests/golden/errors/*.vc examples/v02_syntax.vc; do
+for vc in hello.vc tests/golden/pass/*.vc tests/golden/errors/*.vc tests/golden/warnings/*.vc tests/golden/cli/fmt_comments.vc examples/v02_syntax.vc; do
   format_pair "$vc"
 done
 
@@ -109,6 +140,44 @@ compare_build_run() { # label source
 compare_build_run "hello.vc" hello.vc
 compare_build_run "corpus/main.vc" corpus/main.vc
 compare_build_run "examples/v02_syntax.vc" examples/v02_syntax.vc
+compare_build_run "dead_roots.vc" tests/golden/cli/dead_roots.vc
+
+# --- Build failure parity: missing output parent ------------------------------
+missing_out="$work/missing-parent/sub/prog"
+"$A" build hello.vc -o "$missing_out" >"$work/a.out" 2>"$work/a.err"; arc=$?
+rm -rf "$work/missing-parent"
+"$B" build hello.vc -o "$missing_out" >"$work/b.out" 2>"$work/b.err"; brc=$?
+if [[ $arc -ne $brc ]]; then
+  bad "build missing output parent: exit $arc vs $brc"
+elif ! cmp -s "$work/a.out" "$work/b.out" || ! cmp -s "$work/a.err" "$work/b.err"; then
+  bad "build missing output parent: output differs"
+  diff -u "$work/a.err" "$work/b.err" >&2 || true
+else
+  ok
+fi
+rm -rf "$work/missing-parent"
+
+# --- Manifest project parity --------------------------------------------------
+manifest_transcript() { # compiler outdir outfile
+  local compiler=$1 dir=$2 outfile=$3
+  cp -R tests/golden/manifest_project "$dir"
+  {
+    (cd "$dir" && "$compiler" check); echo "check rc=$?"
+    (cd "$dir" && "$compiler" run); echo "run rc=$?"
+    (cd "$dir" && "$compiler" test); echo "test rc=$?"
+    (cd "$dir" && "$compiler" build); echo "build rc=$?"
+    (cd "$dir" && ./demo); echo "binary rc=$?"
+    (cd "$dir" && "$compiler" fmt --check); echo "fmt rc=$?"
+  } >"$outfile" 2>&1
+}
+manifest_transcript "$A" "$work/manifest-a" "$work/manifest.a.out"
+manifest_transcript "$B" "$work/manifest-b" "$work/manifest.b.out"
+if cmp -s "$work/manifest.a.out" "$work/manifest.b.out"; then
+  ok
+else
+  bad "manifest project parity"
+  diff -u "$work/manifest.a.out" "$work/manifest.b.out" >&2 || true
+fi
 
 echo "differential: $pass passed, $fail failed"
 if [[ $fail -ne 0 ]]; then exit 1; fi

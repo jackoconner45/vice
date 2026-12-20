@@ -1,0 +1,137 @@
+use math::{sqrt, pow, sin, cos, abs, floor};
+use io::{println, readLine};
+use string::{split, replace, trim, contains};
+use fs::{read, write, delete, exists};
+use path::{join, resolve, extension};
+use time::{now, sleep, format, timestamp};
+use random::{seed, next, int, float, shuffle};
+use os::{getenv, exit, platform};
+use collections::{List, list_new, list_push, list_len, list_get, list_contains, Stack, stack_new, stack_push, stack_pop, stack_peek, stack_len, Queue, queue_new, queue_push, queue_pop, queue_peek, queue_len, Set, set_new, set_add, set_remove, set_contains, set_len, Map, map_new, map_set, map_get, map_contains, map_remove, map_len};
+use convert::{parseInt, parseFloat, toString};
+fn test_math() {
+    assert_eq(sqrt(9.0), 3.0, "sqrt");
+    assert_eq(pow(2.0, 10.0), 1024.0, "pow");
+    assert_eq(pow(2.0, -1.0), 0.5, "pow negative");
+    assert_eq(sin(0.0), 0.0, "sin");
+    assert_eq(cos(0.0), 1.0, "cos");
+    assert_eq(abs(-2.5), 2.5, "abs");
+    assert_eq(floor(2.9), 2.0, "floor pos");
+    assert_eq(floor(-2.1), -3.0, "floor neg");
+}
+fn test_string() {
+    let parts = split("a,b,c", ",");
+    assert_eq(len(parts), 3, "split len");
+    assert_eq(parts[1], "b", "split item");
+    assert_eq(replace("a-b-c", "-", ":"), "a:b:c", "replace");
+    assert_eq(trim("  hi \n"), "hi", "trim");
+    assert(contains("hello", "ell"), "contains");
+    assert(!contains("hello", "xyz"), "not contains");
+}
+fn test_path() {
+    assert_eq(join("a", "b"), "a/b", "join");
+    assert_eq(join("a/", "b"), "a/b", "join slash");
+    assert_eq(extension("archive.tar.gz"), "gz", "ext");
+    assert_eq(extension("noext"), "", "no ext");
+    assert_eq(resolve("/a/b", "../c/./d"), "/a/c/d", "resolve");
+    assert_eq(resolve("/a", "/x/../y"), "/y", "resolve abs");
+}
+fn test_convert() {
+    match (parseInt("123")) {
+        Option::Some(n) => { assert_eq(n, 123, "parseInt"); }
+        Option::None => { assert(false, "parseInt none"); }
+    }
+    match (parseFloat("1.5")) {
+        Option::Some(f) => { assert_eq(f, 1.5, "parseFloat"); }
+        Option::None => { assert(false, "parseFloat none"); }
+    }
+    assert_eq(toString(42), "42", "toString i64");
+    assert_eq(toString(true), "true", "toString bool");
+    assert_eq(toString("x"), "x", "toString string");
+}
+fn test_collections() {
+    var l: List<i64> = list_new();
+    l = list_push(l, 1);
+    l = list_push(l, 2);
+    assert_eq(list_len(l), 2, "list len");
+    match (list_get(l, 1)) {
+        Option::Some(v) => { assert_eq(v, 2, "list get"); }
+        Option::None => { assert(false, "list get none"); }
+    }
+    assert(list_contains(l, 2), "list contains");
+    assert(!list_contains(l, 9), "list not contains");
+    var st: Stack<i64> = stack_new();
+    st = stack_push(st, 7);
+    match (stack_peek(st)) {
+        Option::Some(v) => { assert_eq(v, 7, "stack peek"); }
+        Option::None => { assert(false, "stack peek none"); }
+    }
+    st = stack_pop(st);
+    assert_eq(stack_len(st), 0, "stack pop");
+    var q: Queue<i64> = queue_new();
+    q = queue_push(q, 3);
+    q = queue_push(q, 4);
+    match (queue_peek(q)) {
+        Option::Some(v) => { assert_eq(v, 3, "queue peek"); }
+        Option::None => { assert(false, "queue peek none"); }
+    }
+    q = queue_pop(q);
+    assert_eq(queue_len(q), 1, "queue pop");
+    var s: Set<i64> = set_new();
+    s = set_add(s, 5);
+    s = set_add(s, 5);
+    assert(set_contains(s, 5), "set contains");
+    assert_eq(set_len(s), 1, "set dedup");
+    s = set_remove(s, 5);
+    assert(!set_contains(s, 5), "set remove");
+    var m: Map = map_new();
+    m = map_set(m, "k", "v");
+    assert(map_contains(m, "k"), "map contains");
+    match (map_get(m, "k")) {
+        Option::Some(v) => { assert_eq(v, "v", "map get"); }
+        Option::None => { assert(false, "map get none"); }
+    }
+    m = map_remove(m, "k");
+    assert_eq(map_len(m), 0, "map remove");
+}
+fn test_random() {
+    var state = seed(42);
+    let a = int(state, 0, 100);
+    assert(a >= 0 && a < 100, "random range");
+    state = next(state);
+    let f = float(state);
+    assert(f >= 0.0 && f < 1.0, "random float");
+    var items: Vec<i64> = Vec::new();
+    push(items, 1);
+    push(items, 2);
+    push(items, 3);
+    let shuffled = shuffle(items, state);
+    assert_eq(len(shuffled), 3, "shuffle len");
+}
+fn test_fs_time_os() {
+    let p = "/tmp/vice-stdlib-test.txt";
+    match (write(p, "hello")) {
+        Result::Ok(_) => { }
+        Result::Err(_) => { assert(false, "write"); }
+    }
+    assert(exists(p), "exists");
+    match (read(p)) {
+        Result::Ok(s) => { assert_eq(s, "hello", "read"); }
+        Result::Err(_) => { assert(false, "read err"); }
+    }
+    match (delete(p)) {
+        Result::Ok(_) => { }
+        Result::Err(_) => { assert(false, "delete"); }
+    }
+    assert(!exists(p), "deleted");
+    assert_eq(format(0), "1970-01-01 00:00:00", "format 0");
+    assert_eq(format(86400), "1970-01-02 00:00:00", "format day");
+    let a = now();
+    sleep(1);
+    assert(now() >= a, "time monotonic");
+    assert(timestamp() >= 0, "timestamp");
+    assert_eq(platform(), "linux", "platform");
+    match (getenv("VICE_TEST_SURELY_UNSET_VAR")) {
+        Option::Some(_) => { }
+        Option::None => { }
+    }
+}

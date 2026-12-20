@@ -1,0 +1,8 @@
+name = "fs-time-demo"
+version = "0.1.0"
+
+[deps]
+fs
+path
+time
+os

@@ -1,0 +1,1 @@
+{"severity":"error","code":"E0010","message":"expected `;` after expression, found `}`","line":1,"col":22,"end_line":1,"end_col":23,"notes":[],"fixits":[{"line":1,"col":22,"end_line":1,"end_col":22,"replacement":";","message":"insert `;`"}]}

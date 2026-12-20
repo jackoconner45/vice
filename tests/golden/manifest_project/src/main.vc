@@ -1,0 +1,7 @@
+use util::twice;
+fn test_demo() {
+    assert_eq(twice(2), 4, "twice");
+}
+fn main() {
+    print(twice(21));
+}

@@ -118,7 +118,7 @@ Things that measurably help a machine author (and don't hurt humans):
 - **Regularity over terseness:** one way to declare things, one way to call things, no overloaded keywords, no operator-overload magic, fixed precedence table, mandatory braces (no indentation significance), one statement per line encouraged.
 - **Canonical formatter** (`vice fmt`) whose output is idempotent and is the form the parser is tuned to; diffs stay stable across agents.
 - **Stable error codes + JSON diagnostics**, with spans and "expected/found" and grammar context; deterministic ordering; nonzero exit codes. Agents fix errors by code.
-- **Single toolchain binary** (`vice check|build|run|fmt|test|doc`), one manifest (`vice.toml`), one module layout (`src/`), semantic version in the manifest. No multiple entry points, no hidden build scripts, no plugins.
+- **Single toolchain binary** (`vice check|build|run|fmt|test`), one manifest (`vice.toml`), one module layout (`src/`), semantic version in the manifest. No multiple entry points, no hidden build scripts, no plugins.
 - **No hidden magic:** no implicit conversions, no implicit globals, no macros/procedural codegen, no null, no exceptions, no garbage collection pauses (determinism), no hash-order-dependent behavior, explicit visibility and imports (no globs), exhaustive match required, warnings deterministic.
 - **Strong static checks up front** (types, exhaustiveness, unused/unreachable) so the agent gets feedback without running; plus a `vice check` that is fast enough to run in a loop.
 - **Built-in test runner** with snapshot-friendly output; agents can self-check without extra frameworks.

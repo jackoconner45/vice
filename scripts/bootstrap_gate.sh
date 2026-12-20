@@ -74,6 +74,16 @@ if ! cmp -s "$work/stage1" "$work/stage2"; then
 fi
 echo "bootstrap: fixpoint ok (stage1 == stage2 == stage3)"
 
+# --- Stage1 source formatting ------------------------------------------------
+fmt_fail=0
+for vc in stage1/src/*.vc; do
+  if ! "$work/stage1" fmt --check "$vc" >/dev/null 2>&1; then
+    echo "bootstrap: stage1 source formatting differs: $vc" >&2
+    fmt_fail=1
+  fi
+done
+if [[ "$fmt_fail" -ne 0 ]]; then exit 1; fi
+
 if [[ "$skip_conformance" -eq 0 ]]; then
   scripts/conformance.sh "$work/stage1"
   scripts/differential_test.sh "$stage0" "$work/stage1"

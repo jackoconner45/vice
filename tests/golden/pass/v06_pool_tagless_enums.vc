@@ -1,0 +1,42 @@
+struct S { o: Option<String>, n: i64, }
+enum Tree { Leaf, Node(i64, Tree, Tree), }
+fn sum(t: Tree) -> i64 {
+    match (t) {
+        Tree::Leaf => { return 0; }
+        Tree::Node(v, l, r) => { return v + sum(l) + sum(r); }
+    }
+}
+fn main() {
+    var i = 0;
+    var total = 0;
+    while (i < 5000) {
+        let s = to_string(i);
+        let o: Option<String> = Option::Some(s);
+        match (o) {
+            Option::Some(v) => { total = total + len(v); }
+            Option::None => { total = total + 1; }
+        }
+        let none: Option<i64> = Option::None;
+        match (none) { Option::Some(x) => { total = total + x; } Option::None => { total = total + 0; } }
+        let t = Tree::Node(i, Tree::Leaf, Tree::Node(1, Tree::Leaf, Tree::Leaf));
+        total = total + sum(t);
+        i = i + 1;
+    }
+    print(total);
+    var a = S { o: Option::Some("hello"), n: 1 };
+    let alias = a;
+    a.n = 2;
+    var ov = Option::Some("world");
+    a.o = ov;
+    match (alias.o) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print("none"); }
+    }
+    print(alias.n);
+    print(a.n);
+    var long = "";
+    var j = 0;
+    while (j < 40) { long = long + "abcdefgh"; j = j + 1; }
+    print(len(long));
+    print(long == long);
+}

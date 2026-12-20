@@ -1,0 +1,4 @@
+fn unused<T>(x: T) -> T { return x + 1; }
+fn bad<T>(x: T) -> i64 { return x; }
+fn dead() -> i64 { return bad("x"); }
+fn main() { print(1); }

@@ -1,0 +1,105 @@
+// Path helpers for Linux-style paths.
+fn last_slash(s: String) -> i64 {
+    var i = len(s) - 1;
+    while (i >= 0) {
+        if (byte_at(s, i) == 47) {
+            return i;
+        }
+        i = i - 1;
+    }
+    return- 1;
+}
+fn join(a: String, b: String) -> String {
+    if (len(b) > 0 && byte_at(b, 0) == 47) {
+        return b;
+    }
+    if (len(a) == 0) {
+        return b;
+    }
+    if (len(b) == 0) {
+        return a;
+    }
+    if (byte_at(a, len(a) - 1) == 47) {
+        return a + b;
+    }
+    return a + "/" + b;
+}
+fn extension(p: String) -> String {
+    let slash = last_slash(p);
+    let start = slash + 1;
+    let base = slice(p, start, len(p));
+    var i = len(base) - 1;
+    while (i >= 0) {
+        if (byte_at(base, i) == 46) {
+            if (i == 0) {
+                return "";
+            }
+            return slice(base, i + 1, len(base));
+        }
+        i = i - 1;
+    }
+    return "";
+}
+fn normalize(p: String) -> String {
+    var absolute = false;
+    if (len(p) > 0 && byte_at(p, 0) == 47) {
+        absolute = true;
+    }
+    let parts = split_raw(p);
+    var stack: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(parts)) {
+        let part = parts[i];
+        if (part == "" || part == ".") {
+        } else if (part == "..") {
+            if (len(stack)> 0 && stack[len(stack) - 1] != "..") {
+                let ignored = pop(stack);
+            } else if (!absolute) {
+                push(stack, "..");
+            }
+        } else {
+            push(stack, part);
+        }
+        i = i + 1;
+    }
+    var joined = "";
+    var si = 0;
+    while (si<len(stack)) {
+        if (si> 0) {
+            joined = joined + "/";
+        }
+        joined = joined + stack[si];
+        si = si + 1;
+    }
+    if (absolute) {
+        return "/" + joined;
+    }
+    if (len(joined) == 0) {
+        return ".";
+    }
+    return joined;
+}
+fn split_raw(p: String) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    let n = len(p);
+    var start = 0;
+    var i = 0;
+    while (i<n) {
+        if (byte_at(p, i) == 47) {
+            push(out, slice(p, start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    push(out, slice(p, start, n));
+    return out;
+}
+fn resolve(base: String, p: String) -> String {
+    if (len(p)> 0 && byte_at(p, 0) == 47) {
+        return normalize(p);
+    }
+    if (len(base) == 0) {
+        return normalize(p);
+    }
+    return normalize(join(base, p));
+}

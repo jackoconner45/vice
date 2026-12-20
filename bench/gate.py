@@ -47,10 +47,20 @@ def measure_rss(cmd, runs):
 
 
 def main():
-    vice = os.environ.get("VICE", str(ROOT / "target/release/vice"))
-    if not Path(vice).exists():
+    vice = os.environ.get("VICE", "")
+    if vice:
+        if not os.access(vice, os.X_OK):
+            sys.exit(f"bench: VICE not executable: {vice}")
+    else:
+        # Bootstrap stage1 using frozen stage0 (bootstrap only; not measured).
         subprocess.run(["cargo", "build", "--release", "--offline", "--quiet"], cwd=ROOT, check=True)
-        vice = str(ROOT / "target/release/vice")
+        (ROOT / "build").mkdir(exist_ok=True)
+        vice = str(ROOT / "build" / "vice")
+        subprocess.run(
+            [str(ROOT / "target/release/vice"), "build", str(ROOT / "stage1/src/main.vc"), "-o", vice],
+            cwd=ROOT,
+            check=True,
+        )
 
     out_dir = ROOT / "bench" / "bin"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -63,6 +73,7 @@ def main():
             ),
             "nproc": os.cpu_count(),
             "cc": subprocess.run(["cc", "--version"], capture_output=True, text=True).stdout.splitlines()[0],
+            "vice": f"{Path(vice).relative_to(ROOT) if Path(vice).is_relative_to(ROOT) else vice} (stage1)",
             "method": f"perf_counter wall median ({WALL_RUNS} runs); /usr/bin/time peak RSS median ({RSS_RUNS} runs); warm binaries",
             "gate": GATE,
         },
@@ -111,7 +122,7 @@ def main():
         "# Vice v0.6 RC gate results",
         "",
         f"- Environment: {env['cpu']}, {env['nproc']} cores, {env['kernel']}",
-        f"- Compiler: `{env['cc']}`",
+        f"- Compiler: `{env['cc']}`; vice compiler: `{env['vice']}`",
         f"- Method: {env['method']}",
         f"- Gate: every workload median wall time and peak RSS <= {GATE:.1f}x hand-written C at `cc -O2`",
         "",

@@ -1,0 +1,2 @@
+// hello
+fn main(){let x:Vec<i64>=Vec::new();if(x==x){print(1);}else{print(2);}/* c */}

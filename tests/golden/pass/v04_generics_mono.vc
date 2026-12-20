@@ -1,0 +1,40 @@
+struct Box<T> { value: T, }
+enum Maybe<T> { Some(T), None, }
+fn id<T>(x: T) -> T { return x; }
+fn getv<T>(v: Vec<T>) -> Option<T> { return get(v, 0); }
+fn make_box<T>(x: T) -> Box<T> { return Box { value: x }; }
+fn unbox<T>(b: Box<T>) -> T { return b.value; }
+fn count<T>(x: T, n: i64) -> i64 {
+    if (n == 0) { return 0; }
+    return 1 + count(x, n - 1);
+}
+fn main() {
+    print(id(42));
+    print(id("hi"));
+    var v: Vec<i64> = Vec::new();
+    push(v, 7);
+    match (getv(v)) {
+        Option::Some(x) => { print(x); }
+        Option::None => { print(-1); }
+    }
+    let b: Box<i64> = make_box(5);
+    print(unbox(b));
+    let m: Maybe<i64> = Maybe::Some(9);
+    match (m) {
+        Maybe::Some(x) => { print(x); }
+        Maybe::None => { print(-1); }
+    }
+    let inferred = Box { value: 3 };
+    print(inferred.value);
+    let m2 = Maybe::Some(8);
+    match (m2) {
+        Maybe::Some(x) => { print(x); }
+        Maybe::None => { print(-1); }
+    }
+    let n: Maybe<String> = Maybe::None;
+    match (n) {
+        Maybe::Some(s) => { print(s); }
+        Maybe::None => { print("none"); }
+    }
+    print(count(true, 4));
+}

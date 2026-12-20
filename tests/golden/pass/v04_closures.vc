@@ -1,0 +1,24 @@
+fn apply(cb: fn (i64) -> i64, x: i64) -> i64 { return cb(x); }
+fn apply_g<T>(f: fn (T) -> T, x: T) -> T { return f(x); }
+fn main() {
+    let x = 10;
+    let add = fn (y: i64) -> i64 { return x + y; };
+    print(add(5));
+    print(add(7));
+    let s = "hi";
+    let greet = fn (name: String) -> String { return s + ":" + name; };
+    print(greet("bob"));
+    let mk = fn (n: i64) -> fn (i64) -> i64 {
+        return fn (m: i64) -> i64 { return n + m; };
+    };
+    let f = mk(3);
+    print(f(4));
+    print(apply(add, 2));
+    print(apply_g(add, 3));
+    var captured: Vec<i64> = Vec::new();
+    push(captured, 1);
+    let lenv = fn () -> i64 { return len(captured); };
+    push(captured, 2);
+    print(lenv());
+    print(len(captured));
+}

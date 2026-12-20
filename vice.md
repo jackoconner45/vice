@@ -34,7 +34,7 @@ Aimed at machine authors (and readable enough for humans):
 2. **Regularity.** One way to declare things, one way to call things, mandatory braces, mandatory parentheses around conditions, mandatory `;`, fixed precedence table. The grammar is published as EBNF and the parser follows it exactly.
 3. **Fail loudly and structurally.** Stable error codes (`Exxxx`, never renumbered), spans with line/col, deterministic diagnostic ordering, `--json` output for tools. Warnings are deterministic and never errors by default.
 4. **Strong static checks before running.** Types, exhaustiveness, mutability, uninitialized use, unused/unreachable checks all happen in `vice check`.
-5. **Single toolchain binary.** `vice check|build|run|fmt|test|doc`, one manifest (`vice.toml`), one module layout (`src/`), no plugins or build scripts.
+5. **Single toolchain binary.** `vice check|build|run|fmt|test`, one manifest (`vice.toml`), one module layout (`src/`), no plugins or build scripts.
 6. **Canonical formatter.** `vice fmt` is idempotent and matches the parser's preferred form so diffs stay stable.
 7. **Determinism.** No hash-order-dependent output, no GC pauses, fixed evaluation order.
 
@@ -94,7 +94,7 @@ The initial v0.1 subset below is kept for history; the compiler now also impleme
 2. **v0.2 (completed):** value semantics pinned; explicit `dup`/`drop` ownership and RC extended to `Vec` and aggregates.
 3. **v0.3 (completed):** COW/uniqueness mutation for `Vec`/aggregates and all owned types. v0.6 later added borrowed builtin ownership elision and specialized drop helpers; static Perceus reuse remains deferred under item 4.
 4. **v0.6 plan:** Perceus reuse analysis and reuse specialization, Lobster-style ownership inference/multiplicity to elide RC, opt-in `unique`; optional region analysis for hot paths and a tracing-GC design spike only if benchmarks require it. `unsafe`/`MutRef`/FFI for cyclic structures. The measured implementation (item 5) covers the ownership/drop/uniqueness/pool tier; static Perceus reuse specialization remains deferred until the >2.0x trigger.
-5. **v0.6 (implemented, non-self-hosting scope):** measured RC gate passes on all four workloads (worst median wall ratio 1.43x C, worst peak RSS ratio 1.24x C; see `bench/RESULTS.md`). Implemented optimizations: borrowed builtin arguments and ownership elision around non-consuming calls, uniqueness fast-path in-place COW mutation, 16-byte object headers, tagless two-variant enums with static unit singletons, specialized per-type drop/clone/eq helpers, and a small-object pool/reuse allocator. Full static Perceus reuse/reuse specialization was not required to pass the gate; the documented trigger to revisit it is a regression above 2.0x or allocation-bound RC samples above 25% (decisions §2).
+5. **v0.6 (implemented):** measured RC gate passes on all four workloads (worst median wall ratio 1.43x C, worst peak RSS ratio 1.24x C; see `bench/RESULTS.md`). Implemented optimizations: borrowed builtin arguments and ownership elision around non-consuming calls, uniqueness fast-path in-place COW mutation, 16-byte object headers, tagless two-variant enums with static unit singletons, specialized per-type drop/clone/eq helpers, and a small-object pool/reuse allocator. Full static Perceus reuse/reuse specialization was not required to pass the gate; the documented trigger to revisit it is a regression above 2.0x or allocation-bound RC samples above 25% (decisions §2).
 6. **Fallback kept open:** because ownership ops are explicit in the IR, a later backend could add a tracing GC for the heap graph without changing surface syntax. Not built now.
 
 If profiling ever shows RC is a bottleneck on a benchmark that matters, revisit with evidence; do not add a cycle collector speculatively.
@@ -144,7 +144,7 @@ Implemented in v0.4: optional multi-span `labels`, deterministic `warning` sever
 ## 5. Tooling
 
 - CLI: `vice run <file>`, `vice check <file>`, `vice build <file>`, `vice fmt`, `vice test`, `vice --version`; exit codes 0/1/2. All are implemented (v0.6), including program args for `run`, manifest-aware no-arg commands, and global `--json` before the subcommand.
-- Compile-time budget (CI-gated from v0.2; medians on a pinned `ubuntu-24.04` runner via `scripts/compile_budget.sh --check` in `.github/workflows/ci.yml`; full table in [docs/decisions.md](docs/decisions.md) §5): implemented v0.6 ceilings are clean release ≤10 s, clean debug ≤5 s, incremental ≤0.5 s, `cargo test` ≤3 s, `vice check hello.vc` ≤25 ms, `vice build hello.vc` ≤150 ms, 5k-LOC corpus check ≤250 ms / build ≤1.0 s, `vice test` golden suite ≤2.0 s (the v0.5 `stage1/` rows are out of scope until self-hosting). Regressions fixed in the same PR or the table is updated with owner approval.
+- Compile-time budget (CI-gated; medians on a pinned `ubuntu-24.04` runner via `scripts/compile_budget.sh --check` in `.github/workflows/ci.yml`; full table in [docs/decisions.md](docs/decisions.md) §5): active ceilings target the bootstrapped stage1 compiler — stage1 self-check ≤500 ms, stage1 self-build ≤5 s, `vice check hello.vc` ≤25 ms, `vice build hello.vc` ≤150 ms, 5k-LOC corpus check ≤250 ms / build ≤1.0 s, `vice test` golden suite ≤2.0 s. Regressions fixed in the same PR or the table is updated with owner approval.
 - Manifest `vice.toml`, module layout `src/`, explicit imports (no globs), semantic versioning.
 - Built-in test runner with snapshot-friendly output so agents can self-check without external frameworks.
 - Published `docs/grammar.ebnf` matching the parser; canonical formatter is the parser's preferred form.
@@ -181,23 +181,26 @@ Implemented in v0.4: optional multi-span `labels`, deterministic `warning` sever
 
 ### v0.4 — expressiveness, manifest, and diagnostics (implemented)
 - Bidirectional inference; monomorphized generics via whole-program worklist cache keyed on `(generic name, canonical concrete type args)`, reachable roots only (unreachable functions/impls/generic instantiations are neither checked nor emitted), hard error at 4,096 total / 256 per generic definition; no dictionary passing, no persistent cache ([decisions §3](docs/decisions.md)).
-- Traits/interfaces (not needed in stage1 source; `Map` keys stay `String`/`i64` through v0.5).
-- Closures (if bootstrap allows), `vice.toml` manifest, manifest-aware `vice build`.
+- Traits/interfaces (implemented in the language and stage1 compiler; stage1's own source does not use them, and `Map` keys stay `String`/`i64` in stage1 source).
+- Closures (implemented in the language and stage1 compiler; stage1's own source does not use them), `vice.toml` manifest, manifest-aware `vice build`.
 - Tighten compile budgets where actuals are comfortably below ceilings; extend diagnostics with multi-span labels, warnings, and fix-its.
 
 ### v0.5 — self-hosting (implemented in `stage1/`)
 - `stage1/` is a complete Vice-written compiler targeting the same native backend and runtime, with the full v0.6 language surface and CLI.
 - Bootstrap chain verified: stage0 builds stage1 → stage1 builds stage2 → stage2 builds stage3; stage1, stage2, and stage3 are byte-identical (`scripts/bootstrap_gate.sh`).
-- Stage0 stays in the repo as the frozen oracle at tag `stage0-freeze`.
-- Keep out of bootstrap until fixpoint: traits, closures, cycle handling, macros, optimizer passes, incremental compilation, LSP.
+- Stage1 is the development line. Stage0 stays in the repo only as the frozen offline bootstrap and semantic oracle at tag `stage0-freeze`; any approved semantic baseline change requires explicit user approval, a documented update to stage0, and moving the tag (see [docs/self-hosting.md](docs/self-hosting.md)).
+- Remaining post-fixpoint features (traits, closures, cycle handling, macros, optimizer passes, incremental compilation, LSP) are not used in the bootstrap compiler's own source even where the language and stage1 compiler support them.
 
-Bootstrapping feature order: primitives/IO → functions/control flow → structs + enums + match → arrays/strings → modules/imports → generics → (traits and closures probably never in the bootstrap; stage1 keeps `Map` keys to `String`/`i64` and avoids traits entirely). Pitfalls to watch: host/target integer width mismatch, relying on host map/string semantics, nondeterministic iteration order, forgetting stage1 needs good diagnostics to debug itself.
+Bootstrapping feature order: primitives/IO → functions/control flow → structs + enums + match → arrays/strings → modules/imports → generics. Stage1 implements the full v0.6 language surface (including traits and closures) so it can compile arbitrary v0.6 programs, but its own source avoids traits and closures and keeps `Map` keys to `String`/`i64`. Pitfalls to watch: host/target integer width mismatch, relying on host map/string semantics, nondeterministic iteration order, forgetting stage1 needs good diagnostics to debug itself.
 
 ### v0.6 — performance and optimization (implemented)
 - RC gate: run the four benchmarks (`list_sum`, `string_build`, `tree_fold`, `mut_loop`) against hand-written C at `cc -O2`, wall time + peak RSS via `bench/gate.py` (`perf_counter` wall medians and `/usr/bin/time` peak RSS); pass at ≤2.0× C. 2–3× triggers, in order: inferred borrows/ownership elision for non-escaping params and locals, Perceus reuse analysis + reuse specialization, verify the uniqueness in-place path on `mut_loop`. >3× after those (or RC >25% of samples) triggers an owner-reviewed tracing-GC design spike only ([decisions §2](docs/decisions.md)).
 - Perceus reuse and multiplicity analysis; Lobster-style ownership elision; opt-in `unique`; drop specialization; iterative drop for very deep values if needed.
 - Cranelift/QBE or custom backend only if benchmarks and the compile-time budget justify it.
 - `unsafe`, raw pointers, C FFI; package/ecosystem policy decided after fixpoint.
+
+### Post-v0.6 — deferred (not scheduled)
+Trait objects/dynamic dispatch, associated types, const generics, specialization, `unsafe`/FFI, package/registry policy, incremental/separate compilation, LSP, macOS/Windows/AArch64 support, static Perceus reuse specialization (revisit on >2.0x C or >25% RC profile), and any QBE/Cranelift or tracing-GC spike only under the documented triggers in [docs/decisions.md](docs/decisions.md).
 
 ---
 
@@ -211,8 +214,8 @@ All seven open questions from the planning pass are resolved in [docs/decisions.
 | RC overhead gate | Four workloads (`list_sum`, `string_build`, `tree_fold`, `mut_loop`) vs hand-written C at `cc -O2`; wall time + peak RSS via `bench/gate.py`. Pass ≤2.0× C; 2–3× enters the v0.6 optimization tier; >3× after optimizations triggers an owner GC design spike (not implementation). | decisions §2 |
 | Generics compile cost | Whole-program monomorphization worklist keyed on `(generic name, canonical concrete type args)`, reachable roots only (unreachable functions/impls/generic instantiations produce no diagnostics or code), in-memory cache; hard error at 4,096 total / 256 per generic definition. No dictionary passing, no persistent cache. | decisions §3 |
 | `String`/`Vec` semantics | Immutable value semantics with structural equality; RC-backed COW runtime with uniqueness-based in-place mutation; no moves/borrows/observable aliasing; mutation requires `var`; checked indexing (`v[i]` aborts, `.get` returns `Option`). | decisions §4 |
-| Compile-time budget | Medians on a pinned Linux runner, CI-gated from v0.3; tightened v0.6 ceilings implemented in `scripts/compile_budget.sh`: clean release ≤10 s / debug ≤5 s / incremental ≤0.5 s, `cargo test` ≤3 s, `vice check hello` ≤25 ms, `vice build hello` ≤150 ms, 5k-LOC check ≤250 ms / build ≤1.0 s, `vice test` golden suite ≤2.0 s. All pass; v0.5 `stage1/` row is out of scope until self-hosting. Regressions fixed in the same PR or ceilings updated with owner approval. | decisions §5 |
-| Stdlib scope | Only what stage1 needs: `Option`/`Result`, `String`, `Vec`, `Map` (`String`/`i64` keys, deterministic insertion order), `print`/`eprint`, file read/write/remove, `args`/`get_env`/`exit`, `run_process` (for invoking `cc`), `assert`/`assert_eq`, `fn test_*` discovery. No packages, registry, or build scripts before v0.5. | decisions §6 |
+| Compile-time budget | Medians on a pinned Linux runner, CI-gated; active ceilings in `scripts/compile_budget.sh` target bootstrapped stage1: stage1 self-check ≤500 ms / self-build ≤5 s, `vice check hello` ≤25 ms, `vice build hello` ≤150 ms, 5k-LOC check ≤250 ms / build ≤1.0 s, `vice test` golden suite ≤2.0 s. All pass; frozen stage0 is built only as the offline bootstrap prerequisite. Regressions fixed in the same PR or ceilings updated with owner approval. | decisions §5 |
+| Stdlib scope | Bootstrap builtins: `Option`/`Result`, `String`, `Vec`, `Map` (`String`/`i64` keys, deterministic insertion order), `print`/`eprint`, file read/write/remove, `args`/`get_env`/`exit`, `run_process`, `assert`/`assert_eq`, `fn test_*` discovery. Post-v0.6 bundled libraries live in `libs/` and install to `~/.vice/libs/`: `math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, `convert`; `vice.toml` accepts `[deps]` names (no versions/registry yet). | decisions §6 |
 | Surface growth policy | Six-point gate: named bootstrap/milestone need, long-term goal fit, compile-time cost, memory-model cost, exit/deferral plan, grammar/tests/docs. Default DEFER; owner approval required; accepted/deferred/rejected decisions recorded in decisions.md. | decisions §7 |
 
 ### Remaining risks
@@ -224,3 +227,4 @@ All seven open questions from the planning pass are resolved in [docs/decisions.
 - **Measured/enforced numbers**: the 2× RC gate is measured and passed (`bench/RESULTS.md`); 4,096/256 monomorphization limits are implemented with `E0801`/`E0802` unit tests; compile ceilings are enforced by `scripts/compile_budget.sh` on GitHub Actions `ubuntu-24.04`.
 - **COW and by-value indexing** can surprise on large aggregates and copy `T` on `v[i]`; accepted for bootstrap, revisit with references/borrows post-v0.6.
 - **Byte-oriented `String` APIs and `String`/`i64`-only `Map` keys** are intentional bootstrap tradeoffs, not a final stdlib design.
+- **Stage0 freeze policy:** stage1 is the development line; frozen Rust stage0 is the offline bootstrap and semantic oracle only. Any approved semantic change requires updating the stage0 baseline and moving `stage0-freeze`; the gate enforces the freeze.

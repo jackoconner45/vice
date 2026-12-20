@@ -1,0 +1,17 @@
+fn main() {
+    var a: Vec<String> = Vec::new();
+    push(a, "-c");
+    push(a, "echo out; echo err >&2; exit 3");
+    match (run_process("/bin/sh", a)) {
+        Result::Ok(r) => {
+            print(r.code);
+            print(r.stdout);
+            print(r.stderr);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match (run_process("/definitely/not/a/program", Vec::new())) {
+        Result::Ok(r) => { print(-r.code); }
+        Result::Err(e) => { print(e); }
+    }
+}

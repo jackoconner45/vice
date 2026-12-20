@@ -1,0 +1,194 @@
+// Basic math helpers implemented in Vice.
+fn abs(x: f64) -> f64 {
+    if (x<0.0) {
+        return 0.0 - x;
+    }
+    return x;
+}
+fn floor_pos(x: f64) -> f64 {
+    if (x<1.0) {
+        return 0.0;
+    }
+    var low = 0.0;
+    var step = 1.0;
+    while (low + step <= x) {
+        low = low + step;
+        step = step * 2.0;
+    }
+    var s = step / 2.0;
+    while (s >= 1.0) {
+        if (low + s <= x) {
+            low = low + s;
+        }
+        s = s / 2.0;
+    }
+    return low;
+}
+fn floor(x: f64) -> f64 {
+    if (x >= 0.0) {
+        return floor_pos(x);
+    }
+    let p = floor_pos(0.0 - x);
+    if (p == 0.0 - x) {
+        return 0.0 - p;
+    }
+    return 0.0 - p - 1.0;
+}
+fn sqrt(x: f64) -> f64 {
+    if (x<0.0) {
+        return 0.0 / 0.0;
+    }
+    if (x == 0.0) {
+        return 0.0;
+    }
+    var g = x;
+    if (g<1.0) {
+        g = 1.0;
+    }
+    var i = 0.0;
+    while (i<40.0) {
+        g = 0.5 *(g + x / g);
+        i = i + 1.0;
+    }
+    return g;
+}
+fn pow2_int(n: f64) -> f64 {
+    var e = n;
+    var neg = false;
+    if (e<0.0) {
+        neg = true;
+        e = 0.0 - e;
+    }
+    var base = 2.0;
+    var res = 1.0;
+    while (e> 0.0) {
+        let half = floor(e / 2.0);
+        if (e> half * 2.0) {
+            res = res * base;
+        }
+        base = base * base;
+        e = half;
+    }
+    if (neg) {
+        return 1.0 / res;
+    }
+    return res;
+}
+fn exp(x: f64) -> f64 {
+    let ln2 = 0.6931471805599453;
+    let k = floor(x / ln2 + 0.5);
+    let r = x - k * ln2;
+    var term = 1.0;
+    var sum = 1.0;
+    var i = 1.0;
+    while (i<24.0) {
+        term = term * r / i;
+        sum = sum + term;
+        i = i + 1.0;
+    }
+    return sum * pow2_int(k);
+}
+fn ln(x: f64) -> f64 {
+    if (x <= 0.0) {
+        return 0.0 / 0.0;
+    }
+    var y = x;
+    var k = 0.0;
+    while (y> 1.5) {
+        y = y / 2.0;
+        k = k + 1.0;
+    }
+    while (y<0.75) {
+        y = y * 2.0;
+        k = k - 1.0;
+    }
+    let z =(y - 1.0) /(y + 1.0);
+    let z2 = z * z;
+    var term = z;
+    var sum = z;
+    var i = 3.0;
+    while (i<40.0) {
+        term = term * z2;
+        sum = sum + term / i;
+        i = i + 2.0;
+    }
+    return 2.0 * sum + k * 0.6931471805599453;
+}
+fn int_pow(base_in: f64, e_in: f64) -> f64 {
+    var b = base_in;
+    var e = e_in;
+    var res = 1.0;
+    while (e> 0.0) {
+        let half = floor(e / 2.0);
+        if (e> half * 2.0) {
+            res = res * b;
+        }
+        b = b * b;
+        e = half;
+    }
+    return res;
+}
+fn pow(x: f64, y: f64) -> f64 {
+    if (y == 0.0) {
+        return 1.0;
+    }
+    if (x == 0.0) {
+        if (y> 0.0) {
+            return 0.0;
+        }
+        return 1.0 / 0.0;
+    }
+    if (floor(y) == y) {
+        var e = y;
+        var neg = false;
+        if (e<0.0) {
+            neg = true;
+            e = 0.0 - e;
+        }
+        var r = int_pow(x, e);
+        if (neg) {
+            return 1.0 / r;
+        }
+        return r;
+    }
+    if (x<0.0) {
+        return 0.0 / 0.0;
+    }
+    return exp(y * ln(x));
+}
+fn sin(x: f64) -> f64 {
+    var r = x;
+    while (r> 3.141592653589793) {
+        r = r - 6.283185307179586;
+    }
+    while (r<- 3.141592653589793) {
+        r = r + 6.283185307179586;
+    }
+    var term = r;
+    var sum = r;
+    var i = 1.0;
+    while (i<14.0) {
+        term = 0.0 - term * r * r /((2.0 * i) *(2.0 * i + 1.0));
+        sum = sum + term;
+        i = i + 1.0;
+    }
+    return sum;
+}
+fn cos(x: f64) -> f64 {
+    var r = x;
+    while (r> 3.141592653589793) {
+        r = r - 6.283185307179586;
+    }
+    while (r<- 3.141592653589793) {
+        r = r + 6.283185307179586;
+    }
+    var term = 1.0;
+    var sum = 1.0;
+    var i = 1.0;
+    while (i<14.0) {
+        term = 0.0 - term * r * r /((2.0 * i - 1.0) *(2.0 * i));
+        sum = sum + term;
+        i = i + 1.0;
+    }
+    return sum;
+}

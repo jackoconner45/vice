@@ -1,0 +1,10 @@
+// Operating-system helpers.
+fn getenv(name: String) -> Option<String> {
+    return get_env(name);
+}
+fn exit(code: i64) {
+    exit_now(code);
+}
+fn platform() -> String {
+    return "linux";
+}

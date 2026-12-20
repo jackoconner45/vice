@@ -1,0 +1,21 @@
+use math::{sqrt, pow, floor};
+use string::{split, replace, trim, contains};
+use path::{join, resolve, extension};
+use convert::{parseInt, toString};
+use io::{println};
+fn main() {
+    println("sqrt(9)=" + toString(sqrt(9.0)));
+    println("pow(2,10)=" + toString(pow(2.0, 10.0)));
+    println("floor(2.9)=" + toString(floor(2.9)));
+    let parts = split("a,b,c", ",");
+    println("parts=" + toString(len(parts)));
+    println(replace(trim("  a-b-c  "), "-", ":"));
+    println(toString(contains("hello", "ell")));
+    println(join("root", "file.txt"));
+    println(resolve("/a/b", "../c/./d"));
+    println(extension("archive.tar.gz"));
+    match (parseInt("123")) {
+        Option::Some(n) => { println("parsed=" + toString(n)); }
+        Option::None => { println("parse failed"); }
+    }
+}

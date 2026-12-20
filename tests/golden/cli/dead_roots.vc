@@ -1,0 +1,3 @@
+fn id<T>(x: T) -> T { return x; }
+fn dead() -> String { return id("x"); }
+fn main() { print(1); }

@@ -1,0 +1,1 @@
+fn main() { print("hello"); print(1 / 0); }

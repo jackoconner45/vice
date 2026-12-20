@@ -104,6 +104,8 @@ Codes `E0501`–`E0506` are historical v0.1 interpreter codes; the native compil
 | `E0121` | Import cycle. |
 | `E0122` | Import collides with a local or previously imported name. |
 | `E0123` | Imported name does not exist in the target module. |
+| `E0124` | Imported module is not declared in `vice.toml` `[deps]`. |
+| `E0125` | Declared `[deps]` dependency was not found in the library directory. |
 | `E0111` | Unknown type, wrong type-argument count, invalid array length, or unsupported `Map` key type (only `String`/`i64` in v0.2–v0.5). |
 
 ### Statements, patterns, and expressions

@@ -1,0 +1,1 @@
+fn main() { print(slice("héllo", 0, 2)); }

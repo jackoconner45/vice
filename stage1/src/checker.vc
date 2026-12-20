@@ -5032,6 +5032,128 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             ck: c, args: args, ty: Ty::Error
         };
     }
+    if (name == "read_line") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: option_ty(Ty::String)
+        };
+    }
+    if (name == "write_stdout") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "write_stdout", "text", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "file_exists") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::String));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "file_exists", "path", e0.ty, Ty::String, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Bool
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "time_now_ms") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::I64
+        };
+    }
+    if (name == "sleep_ms") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::I64));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "sleep_ms", "milliseconds", e0.ty, Ty::I64, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "exit_now") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let e0 = expr(c, args[0], Option::Some(Ty::I64));
+        c = e0.ck;
+        args[0] = e0.expr;
+        let k = expect_ty(c, "exit_now", "code", e0.ty, Ty::I64, s0);
+        c = k.ck;
+        if (k.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Unit
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
     if (name == "run_process") {
         let ar = builtin_arity(c, name, args, 2, span);
         c = ar.ck;

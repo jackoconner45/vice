@@ -1,0 +1,33 @@
+fn main() {
+    var a: Vec<i64> = Vec::new();
+    push(a, 1);
+    push(a, 2);
+    let b = a;
+    push(a, 3);
+    print(len(a));
+    print(len(b));
+    print(a[0] + b[1]);
+    var m: Map<String, i64> = Map::new();
+    insert(m, "a", 1);
+    insert(m, "b", 2);
+    insert(m, "a", 9);
+    print(len(m));
+    print(contains_key(m, "a"));
+    match (get(m, "b")) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(-1); }
+    }
+    let old = remove(m, "b");
+    match (old) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(-1); }
+    }
+    print(len(m));
+    var arr: [i64; 3] = [1, 2, 3];
+    let arr_alias = arr;
+    arr[1] = 20;
+    print(arr[1]);
+    print(arr_alias[1]);
+    clear(a);
+    print(len(a));
+}

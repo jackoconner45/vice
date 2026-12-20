@@ -1,0 +1,1 @@
+fn main() { let f = fn () -> i64 { return 1; }; let g = fn () -> i64 { return 1; }; print(f == g); }

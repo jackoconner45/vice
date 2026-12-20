@@ -3,13 +3,11 @@ use diag::{Span, span_new, LineIndex, line_index_new, line_col};
 use ast::{Ty, UnOp, BinOp, ty_name};
 use tyutil::{is_builtin_fn, ty_key};
 use ir::{is_owned, IrProgram, IrFunc, BasicBlock, Inst, Terminator, Layouts, IrConstInt, IrConstFloat, IrConstBool, IrConstStr, IrMov, IrDup, IrUnary, IrBinary, IrCall, IrMutCall, IrPrint, IrMakeClosure, IrCallClosure, IrMakeStruct, IrMakeEnum, IrMakeArray, IrArrayRepeat, IrVecNew, IrVecWithCapacity, IrMapNew, IrLoadField, IrLoadTag, IrStoreField, IrLoadIndex, IrStoreIndex};
-use util::{str_index_of};
-
+use util::{str_index_of, str_trim};
 struct ClosureInfo {
     name: String,
     caps: Vec<Ty>,
 }
-
 struct Emitter {
     prog: IrProgram,
     src: String,
@@ -17,42 +15,37 @@ struct Emitter {
     text: Vec<String>,
     stubs: Vec<String>,
     rodata: Vec<String>,
-    strings: Map<String,String>,
+    strings: Map<String, String>,
     label_counter: i64,
     types: Vec<Ty>,
-    ty_ids: Map<String,i64>,
-    closures: Map<String,ClosureInfo>,
+    ty_ids: Map<String, i64>,
+    closures: Map<String, ClosureInfo>,
     closure_ids: Vec<i64>,
 }
-
 struct EStr {
     e: Emitter,
     val: String,
 }
-
 struct EId {
     e: Emitter,
     val: i64,
 }
-
 struct ErrStub {
     e: Emitter,
     lbl: String,
 }
-
 struct BuildOk {
     ok: bool,
     err: String,
 }
-
 fn e_new(prog: IrProgram, src: String) -> Emitter {
     var text: Vec<String> = Vec::new();
     var stubs: Vec<String> = Vec::new();
     var rodata: Vec<String> = Vec::new();
-    var strings: Map<String,String> = Map::new();
+    var strings: Map<String, String> = Map::new();
     var types: Vec<Ty> = Vec::new();
-    var ty_ids: Map<String,i64> = Map::new();
-    var closures: Map<String,ClosureInfo> = Map::new();
+    var ty_ids: Map<String, i64> = Map::new();
+    var closures: Map<String, ClosureInfo> = Map::new();
     var closure_ids: Vec<i64> = Vec::new();
     var e = Emitter {
         prog: prog,
@@ -71,55 +64,77 @@ fn e_new(prog: IrProgram, src: String) -> Emitter {
     let rr = e_register_ty(e, Ty::String);
     return rr.e;
 }
-
 fn e_push_text(e_in: Emitter, s: String) -> Emitter {
     var e = e_in;
-    var v = e.text; e.text = Vec::new(); push(v, s); e.text = v;
+    var v = e.text;
+    e.text = Vec::new();
+    push(v, s);
+    e.text = v;
     return e;
 }
 fn e_push_stub(e_in: Emitter, s: String) -> Emitter {
     var e = e_in;
-    var v = e.stubs; e.stubs = Vec::new(); push(v, s); e.stubs = v;
+    var v = e.stubs;
+    e.stubs = Vec::new();
+    push(v, s);
+    e.stubs = v;
     return e;
 }
 fn e_push_rod(e_in: Emitter, s: String) -> Emitter {
     var e = e_in;
-    var v = e.rodata; e.rodata = Vec::new(); push(v, s); e.rodata = v;
+    var v = e.rodata;
+    e.rodata = Vec::new();
+    push(v, s);
+    e.rodata = v;
     return e;
 }
 fn e_push_type(e_in: Emitter, ty: Ty) -> Emitter {
     var e = e_in;
-    var v = e.types; e.types = Vec::new(); push(v, ty); e.types = v;
+    var v = e.types;
+    e.types = Vec::new();
+    push(v, ty);
+    e.types = v;
     return e;
 }
 fn e_set_string(e_in: Emitter, k: String, v: String) -> Emitter {
     var e = e_in;
-    var m = e.strings; e.strings = Map::new(); insert(m, k, v); e.strings = m;
+    var m = e.strings;
+    e.strings = Map::new();
+    insert(m, k, v);
+    e.strings = m;
     return e;
 }
 fn e_set_tyid(e_in: Emitter, k: String, v: i64) -> Emitter {
     var e = e_in;
-    var m = e.ty_ids; e.ty_ids = Map::new(); insert(m, k, v); e.ty_ids = m;
+    var m = e.ty_ids;
+    e.ty_ids = Map::new();
+    insert(m, k, v);
+    e.ty_ids = m;
     return e;
 }
 fn e_set_closure(e_in: Emitter, lid: i64, info: ClosureInfo) -> Emitter {
     var e = e_in;
     var key = to_string(lid);
     var first = !contains_key(e.closures, key);
-    var m = e.closures; e.closures = Map::new(); insert(m, key, info); e.closures = m;
+    var m = e.closures;
+    e.closures = Map::new();
+    insert(m, key, info);
+    e.closures = m;
     if (first) {
-        var ids = e.closure_ids; e.closure_ids = Vec::new(); push(ids, lid); e.closure_ids = ids;
+        var ids = e.closure_ids;
+        e.closure_ids = Vec::new();
+        push(ids, lid);
+        e.closure_ids = ids;
     }
     return e;
 }
-
 fn mangle_fn(name: String) -> String {
     var parts: Vec<String> = Vec::new();
     push(parts, "vfn_");
     var i = 0;
-    while (i < len(name)) {
+    while (i<len(name)) {
         let b = byte_at(name, i);
-        let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+        let ok =(b >= 48 && b <= 57) ||(b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95;
         if (ok) {
             push(parts, slice(name, i, i + 1));
         } else {
@@ -129,22 +144,19 @@ fn mangle_fn(name: String) -> String {
     }
     return join(parts, "");
 }
-
 fn hex_digit(n: i64) -> String {
     let digits = "0123456789abcdef";
     return slice(digits, n, n + 1);
 }
-
 fn hex2(b: i64) -> String {
     return hex_digit((b / 16) % 16) + hex_digit(b % 16);
 }
-
 fn sanitize_label(s: String) -> String {
     var out: Vec<String> = Vec::new();
     var i = 0;
-    while (i < len(s)) {
+    while (i<len(s)) {
         let b = byte_at(s, i);
-        let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+        let ok =(b >= 48 && b <= 57) ||(b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95;
         if (ok) {
             push(out, slice(s, i, i + 1));
         } else {
@@ -154,23 +166,27 @@ fn sanitize_label(s: String) -> String {
     }
     return join(out, "");
 }
-
 fn slot_off(slot: i64) -> i64 {
-    return -8 * (slot + 1);
+    return- 8 *(slot + 1);
 }
-
 fn e_next_label(e_in: Emitter, kind: String) -> EStr {
     var e = e_in;
     let n = e.label_counter;
     e.label_counter = n + 1;
-    return EStr { e: e, val: ".L" + kind + "_" + to_string(n) };
+    return EStr {
+        e: e, val: ".L" + kind + "_" + to_string(n)
+    };
 }
-
 fn e_intern(e_in: Emitter, s: String) -> EStr {
     var e = e_in;
     match (get(e.strings, s)) {
-        Option::Some(lbl) => { return EStr { e: e, val: lbl }; }
-        Option::None => {}
+        Option::Some(lbl) => {
+            return EStr {
+                e: e, val: lbl
+            };
+        }
+        Option::None => {
+        }
     }
     let nr = e_next_label(e, "str");
     e = nr.e;
@@ -178,118 +194,139 @@ fn e_intern(e_in: Emitter, s: String) -> EStr {
     var parts: Vec<String> = Vec::new();
     push(parts, label + ":\n    .byte ");
     var i = 0;
-    while (i < len(s)) {
+    while (i<len(s)) {
         push(parts, to_string(byte_at(s, i)) + ",");
         i = i + 1;
     }
     push(parts, "0\n");
     e = e_push_rod(e, join(parts, ""));
     e = e_set_string(e, s, label);
-    return EStr { e: e, val: label };
+    return EStr {
+        e: e, val: label
+    };
 }
-
 fn e_intern_float(e_in: Emitter, text: String) -> EStr {
     var e = e_in;
     let nr = e_next_label(e, "flt");
     e = nr.e;
     let label = nr.val;
     e = e_push_rod(e, ".align 8\n" + label + ":\n    .double " + text + "\n");
-    return EStr { e: e, val: label };
+    return EStr {
+        e: e, val: label
+    };
 }
-
 fn e_register_ty(e_in: Emitter, ty: Ty) -> EId {
     var e = e_in;
     let key = ty_key(ty);
     match (get(e.ty_ids, key)) {
-        Option::Some(id) => { return EId { e: e, val: id }; }
-        Option::None => {}
+        Option::Some(id) => {
+            return EId {
+                e: e, val: id
+            };
+        }
+        Option::None => {
+        }
     }
     let id = len(e.types);
     e = e_push_type(e, ty);
     e = e_set_tyid(e, key, id);
     match (ty) {
         Ty::Vec(t) => {
-            let r = e_register_ty(e, t); e = r.e;
+            let r = e_register_ty(e, t);
+            e = r.e;
         }
         Ty::Array(t, _) => {
-            let r = e_register_ty(e, t); e = r.e;
+            let r = e_register_ty(e, t);
+            e = r.e;
         }
         Ty::Map(k, v) => {
-            let r1 = e_register_ty(e, k); e = r1.e;
-            let r2 = e_register_ty(e, v); e = r2.e;
+            let r1 = e_register_ty(e, k);
+            e = r1.e;
+            let r2 = e_register_ty(e, v);
+            e = r2.e;
         }
         Ty::Fn(args, ret) => {
             var i = 0;
-            while (i < len(args)) {
-                let r = e_register_ty(e, args[i]); e = r.e;
+            while (i<len(args)) {
+                let r = e_register_ty(e, args[i]);
+                e = r.e;
                 i = i + 1;
             }
-            let rr = e_register_ty(e, ret); e = rr.e;
+            let rr = e_register_ty(e, ret);
+            e = rr.e;
         }
         Ty::Struct(name, _) => {
             let fo = layouts_struct_fields_ir(e.prog.layouts, name);
             if (fo.found) {
                 var i = 0;
-                while (i < len(fo.fields)) {
-                    let r = e_register_ty(e, fo.fields[i]); e = r.e;
+                while (i<len(fo.fields)) {
+                    let r = e_register_ty(e, fo.fields[i]);
+                    e = r.e;
                     i = i + 1;
                 }
             }
         }
         Ty::Enum(name, args) => {
             var i = 0;
-            while (i < len(args)) {
-                let r = e_register_ty(e, args[i]); e = r.e;
+            while (i<len(args)) {
+                let r = e_register_ty(e, args[i]);
+                e = r.e;
                 i = i + 1;
             }
             let vr = layouts_enum_variants_ir(e.prog.layouts, name, args);
             if (vr.found) {
                 var vi = 0;
-                while (vi < len(vr.variants)) {
+                while (vi<len(vr.variants)) {
                     let fs = vr.variants[vi].fields;
                     var fi = 0;
-                    while (fi < len(fs)) {
-                        let r = e_register_ty(e, fs[fi]); e = r.e;
+                    while (fi<len(fs)) {
+                        let r = e_register_ty(e, fs[fi]);
+                        e = r.e;
                         fi = fi + 1;
                     }
                     vi = vi + 1;
                 }
             }
         }
-        _ => {}
+        _ => {
+        }
     }
-    return EId { e: e, val: id };
+    return EId {
+        e: e, val: id
+    };
 }
-
 fn e_tid(e_in: Emitter, ty: Ty) -> EId {
     return e_register_ty(e_in, ty);
 }
-
 fn e_ops_label(e_in: Emitter, ty: Ty) -> EStr {
     let r = e_tid(e_in, ty);
-    return EStr { e: r.e, val: "vops_t" + to_string(r.val) };
+    return EStr {
+        e: r.e, val: "vops_t" + to_string(r.val)
+    };
 }
-
 fn e_add_closure(e_in: Emitter, lid: i64, lname: String, caps: Vec<Ty>) -> Emitter {
-    return e_set_closure(e_in, lid, ClosureInfo { name: lname, caps: caps });
-}
-
-// Local layout helpers (avoid importing ir-private helpers? these are in ir.vc).
+    return e_set_closure(e_in, lid, ClosureInfo {
+        name: lname, caps: caps
+    });
+} // Local layout helpers (avoid importing ir-private helpers? these are in ir.vc).
 fn layouts_struct_fields_ir(l: Layouts, name: String) -> IrFieldsOpt {
     match (get(l.structs, name)) {
-        Option::Some(fs) => { return IrFieldsOpt { found: true, fields: fs }; }
+        Option::Some(fs) => {
+            return IrFieldsOpt {
+                found: true, fields: fs
+            };
+        }
         Option::None => {
             var e: Vec<Ty> = Vec::new();
-            return IrFieldsOpt { found: false, fields: e };
+            return IrFieldsOpt {
+                found: false, fields: e
+            };
         }
     }
 }
-
 struct IrFieldsOpt {
-    found: bool,
-    fields: Vec<Ty>,
+    found: bool, fields: Vec<Ty>,
 }
-
 fn layouts_enum_variants_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> IrVariantsOpt {
     if (name == "Option") {
         var vs: Vec<IrVariantB> = Vec::new();
@@ -297,11 +334,19 @@ fn layouts_enum_variants_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> IrV
             var sf: Vec<Ty> = Vec::new();
             push(sf, type_args[0]);
             var nf: Vec<Ty> = Vec::new();
-            push(vs, IrVariantB { name: "Some", fields: sf });
-            push(vs, IrVariantB { name: "None", fields: nf });
-            return IrVariantsOpt { found: true, variants: vs };
+            push(vs, IrVariantB {
+                name: "Some", fields: sf
+            });
+            push(vs, IrVariantB {
+                name: "None", fields: nf
+            });
+            return IrVariantsOpt {
+                found: true, variants: vs
+            };
         }
-        return IrVariantsOpt { found: false, variants: vs };
+        return IrVariantsOpt {
+            found: false, variants: vs
+        };
     }
     if (name == "Result") {
         var vs2: Vec<IrVariantB> = Vec::new();
@@ -310,64 +355,76 @@ fn layouts_enum_variants_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> IrV
             push(of, type_args[0]);
             var ef: Vec<Ty> = Vec::new();
             push(ef, type_args[1]);
-            push(vs2, IrVariantB { name: "Ok", fields: of });
-            push(vs2, IrVariantB { name: "Err", fields: ef });
-            return IrVariantsOpt { found: true, variants: vs2 };
+            push(vs2, IrVariantB {
+                name: "Ok", fields: of
+            });
+            push(vs2, IrVariantB {
+                name: "Err", fields: ef
+            });
+            return IrVariantsOpt {
+                found: true, variants: vs2
+            };
         }
-        return IrVariantsOpt { found: false, variants: vs2 };
+        return IrVariantsOpt {
+            found: false, variants: vs2
+        };
     }
     match (get(l.enums, name)) {
         Option::Some(vs) => {
             var out: Vec<IrVariantB> = Vec::new();
             var i = 0;
-            while (i < len(vs)) {
-                push(out, IrVariantB { name: vs[i].name, fields: vs[i].fields });
+            while (i<len(vs)) {
+                push(out, IrVariantB {
+                    name: vs[i].name, fields: vs[i].fields
+                });
                 i = i + 1;
             }
-            return IrVariantsOpt { found: true, variants: out };
+            return IrVariantsOpt {
+                found: true, variants: out
+            };
         }
         Option::None => {
             var e: Vec<IrVariantB> = Vec::new();
-            return IrVariantsOpt { found: false, variants: e };
+            return IrVariantsOpt {
+                found: false, variants: e
+            };
         }
     }
 }
-
 struct IrVariantB {
-    name: String,
-    fields: Vec<Ty>,
+    name: String, fields: Vec<Ty>,
 }
-
 struct IrVariantsOpt {
-    found: bool,
-    variants: Vec<IrVariantB>,
+    found: bool, variants: Vec<IrVariantB>,
 }
-
 struct TaglessB {
-    has: bool,
-    unit_idx: i64,
-    payload_idx: i64,
-    fields: Vec<Ty>,
+    has: bool, unit_idx: i64, payload_idx: i64, fields: Vec<Ty>,
 }
-
 fn layouts_tagless_ir(l: Layouts, name: String, type_args: Vec<Ty>) -> TaglessB {
     let vr = layouts_enum_variants_ir(l, name, type_args);
     if (!vr.found || len(vr.variants) != 2) {
         var none: Vec<Ty> = Vec::new();
-        return TaglessB { has: false, unit_idx: 0, payload_idx: 0, fields: none };
+        return TaglessB {
+            has: false, unit_idx: 0, payload_idx: 0, fields: none
+        };
     }
     let e0 = len(vr.variants[0].fields) == 0;
     let e1 = len(vr.variants[1].fields) == 0;
     if (e0 && !e1) {
-        return TaglessB { has: true, unit_idx: 0, payload_idx: 1, fields: vr.variants[1].fields };
+        return TaglessB {
+            has: true, unit_idx: 0, payload_idx: 1, fields: vr.variants[1].fields
+        };
     }
     if (!e0 && e1) {
-        return TaglessB { has: true, unit_idx: 1, payload_idx: 0, fields: vr.variants[0].fields };
+        return TaglessB {
+            has: true, unit_idx: 1, payload_idx: 0, fields: vr.variants[0].fields
+        };
     }
     var none2: Vec<Ty> = Vec::new();
-    return TaglessB { has: false, unit_idx: 0, payload_idx: 0, fields: none2 };
+    return TaglessB {
+        has: false, unit_idx: 0, payload_idx: 0, fields: none2
+    };
 }
-
 fn e_finish(e: Emitter) -> String {
     var parts: Vec<String> = Vec::new();
     push(parts, ".text\n");
@@ -379,29 +436,38 @@ fn e_finish(e: Emitter) -> String {
     push(parts, "\n.section .note.GNU-stack,\"\",@progbits\n");
     return join(parts, "");
 }
-
 fn emit_asm(prog: IrProgram, src: String) -> String {
     var e = e_new(prog, src);
     e = emit_program(e);
     return e_finish(e);
 }
-
 fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     var e = e_in;
     let scalar = !is_owned(ty);
     var dup = "vice_dup";
-    if (scalar) { dup = "vice_scalar_dup"; }
+    if (scalar) {
+        dup = "vice_scalar_dup";
+    }
     var drop = "vice_drop";
-    if (scalar) { drop = "0"; }
+    if (scalar) {
+        drop = "0";
+    }
     var clone = "vtype_t" + to_string(id) + "_clone";
-    if (scalar) { clone = "vice_scalar_dup"; }
+    if (scalar) {
+        clone = "vice_scalar_dup";
+    }
     var eq = "vtype_t" + to_string(id) + "_eq";
     match (ty) {
-        Ty::String => { eq = "vice_str_eq"; }
-        _ => {}
+        Ty::String => {
+            eq = "vice_str_eq";
+        }
+        _ => {
+        }
     }
     var payload_drop = "vtype_t" + to_string(id) + "_drop";
-    if (scalar) { payload_drop = "vice_scalar_drop"; }
+    if (scalar) {
+        payload_drop = "vice_scalar_drop";
+    }
     var singleton = "0";
     match (ty) {
         Ty::Enum(n, a) => {
@@ -409,39 +475,42 @@ fn emit_ops_table(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
                 singleton = "vsingle_t" + to_string(id);
             }
         }
-        _ => {}
+        _ => {
+        }
     }
     let s = ".section .data\n.align 8\nvops_t" + to_string(id) + ":\n    .quad " + dup + "\n    .quad " + drop + "\n    .quad " + clone + "\n    .quad " + eq + "\n    .quad " + payload_drop + "\n    .quad " + singleton + "\n.section .rodata\n";
     return e_push_rod(e, s);
 }
-
 fn emit_program(e_in: Emitter) -> Emitter {
     var e = e_in;
     let funcs = e.prog.funcs;
     var fi = 0;
-    while (fi < len(funcs)) {
+    while (fi<len(funcs)) {
         let f = funcs[fi];
         var si = 0;
-        while (si < len(f.slots)) {
-            let r = e_register_ty(e, f.slots[si]); e = r.e;
+        while (si<len(f.slots)) {
+            let r = e_register_ty(e, f.slots[si]);
+            e = r.e;
             si = si + 1;
         }
         var bi = 0;
-        while (bi < len(f.blocks)) {
+        while (bi<len(f.blocks)) {
             let b = f.blocks[bi];
             var ii = 0;
-            while (ii < len(b.instructions)) {
+            while (ii<len(b.instructions)) {
                 let inst = b.instructions[ii];
                 match (inst) {
                     Inst::MakeClosure(mc) => {
                         e = e_add_closure(e, mc.lambda_id, mc.lambda_name, mc.capture_tys);
                         var ci = 0;
-                        while (ci < len(mc.capture_tys)) {
-                            let r = e_register_ty(e, mc.capture_tys[ci]); e = r.e;
+                        while (ci<len(mc.capture_tys)) {
+                            let r = e_register_ty(e, mc.capture_tys[ci]);
+                            e = r.e;
                             ci = ci + 1;
                         }
                     }
-                    _ => {}
+                    _ => {
+                    }
                 }
                 ii = ii + 1;
             }
@@ -450,78 +519,79 @@ fn emit_program(e_in: Emitter) -> Emitter {
         fi = fi + 1;
     }
     var id = 0;
-    while (id < len(e.types)) {
+    while (id<len(e.types)) {
         let ty = e.types[id];
-        let rr = e_register_ty(e, ty); e = rr.e;
+        let rr = e_register_ty(e, ty);
+        e = rr.e;
         e = emit_ops_table(e, id, ty);
         id = id + 1;
     }
     e = e_push_text(e, ".globl main\nmain:\n    pushq %rbp\n    movq %rsp, %rbp\n    movq %rdi, vice_argc(%rip)\n    movq %rsi, vice_argv(%rip)\n    call vfn_main\n    xorl %eax, %eax\n    leave\n    ret\n\n");
     fi = 0;
-    while (fi < len(funcs)) {
+    while (fi<len(funcs)) {
         e = emit_func(e, funcs[fi]);
         fi = fi + 1;
     }
     e = emit_runtime(e);
     id = 0;
-    while (id < len(e.types)) {
+    while (id<len(e.types)) {
         let ty = e.types[id];
-        let rr = e_register_ty(e, ty); e = rr.e;
+        let rr = e_register_ty(e, ty);
+        e = rr.e;
         e = emit_type_funcs(e, id, ty);
         id = id + 1;
     }
     e = emit_closure_helpers(e);
     return e;
 }
-
 fn emit_func(e_in: Emitter, f: IrFunc) -> Emitter {
     var e = e_in;
-    let frame = ((len(f.slots) * 8 + 15) / 16) * 16;
+    let frame =((len(f.slots) * 8 + 15) / 16) * 16;
     let label = mangle_fn(f.name);
     e = e_push_text(e, label + ":\n    pushq %rbp\n    movq %rsp, %rbp\n");
-    if (frame > 0) {
+    if (frame> 0) {
         e = e_push_text(e, "    subq $" + to_string(frame) + ", %rsp\n");
     }
     let n = len(f.params);
     var i = 0;
-    while (i < n) {
+    while (i<n) {
         let slot = f.params[i];
-        let src_off = 16 + 8 * (n - 1 - i);
+        let src_off = 16 + 8 *(n - 1 - i);
         let dst_off = slot_off(slot);
         e = e_push_text(e, "    movq " + to_string(src_off) + "(%rbp), %rax\n    movq %rax, " + to_string(dst_off) + "(%rbp)\n");
         i = i + 1;
     }
     let slab = sanitize_label(label);
     var bi = 0;
-    while (bi < len(f.blocks)) {
+    while (bi<len(f.blocks)) {
         let b = f.blocks[bi];
         e = e_push_text(e, ".Lfn_" + slab + "_b" + to_string(bi) + ":\n");
         var ii = 0;
-        while (ii < len(b.instructions)) {
+        while (ii<len(b.instructions)) {
             e = emit_inst(e, f, b.instructions[ii]);
             ii = ii + 1;
         }
         match (b.terminator) {
-            Option::Some(t) => { e = emit_term(e, label, f, t); }
-            Option::None => {}
+            Option::Some(t) => {
+                e = emit_term(e, label, f, t);
+            }
+            Option::None => {
+            }
         }
         bi = bi + 1;
     }
     e = e_push_text(e, ".Lfn_" + slab + "_ret:\n    leave\n    ret\n\n");
     return e;
 }
-
 fn e_store_rax(e_in: Emitter, slot: i64) -> Emitter {
     return e_push_text(e_in, "    movq %rax, " + to_string(slot_off(slot)) + "(%rbp)\n");
 }
-
 fn e_store_slot(e_in: Emitter, f: IrFunc, dst: i64) -> Emitter {
     if (f.slots[dst] == Ty::F64) {
         return e_push_text(e_in, "    movsd %xmm0, " + to_string(slot_off(dst)) + "(%rbp)\n");
     }
     return e_store_rax(e_in, dst);
 }
-
 fn e_load_slot(e_in: Emitter, ty: Ty, slot: i64, reg: String) -> Emitter {
     let off = slot_off(slot);
     if (ty == Ty::F64 && reg == "xmm0") {
@@ -532,24 +602,25 @@ fn e_load_slot(e_in: Emitter, ty: Ty, slot: i64, reg: String) -> Emitter {
     }
     return e_push_text(e_in, "    movq " + to_string(off) + "(%rbp), %" + reg + "\n");
 }
-
 fn emit_user_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty) -> Emitter {
     var e = e_in;
     let args_bytes = len(args) * 8;
-    let pad = (args_bytes % 16) != 0;
+    let pad =(args_bytes % 16) != 0;
     if (pad) {
         e = e_push_text(e, "    subq $8, %rsp\n");
     }
     var i = 0;
-    while (i < len(args)) {
+    while (i<len(args)) {
         let off = slot_off(args[i]);
         e = e_push_text(e, "    movq " + to_string(off) + "(%rbp), %rax\n    pushq %rax\n");
         i = i + 1;
     }
     e = e_push_text(e, "    call " + mangle_fn(callee) + "\n");
     var bytes = args_bytes;
-    if (pad) { bytes = bytes + 8; }
-    if (bytes > 0) {
+    if (pad) {
+        bytes = bytes + 8;
+    }
+    if (bytes> 0) {
         e = e_push_text(e, "    addq $" + to_string(bytes) + ", %rsp\n");
     }
     if (ret_ty == Ty::F64) {
@@ -559,11 +630,12 @@ fn emit_user_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, ret_t
     }
     return e;
 }
-
 fn emit_print(e_in: Emitter, arg: i64, ty: Ty, stderr: bool) -> Emitter {
     let off = slot_off(arg);
     var flag = 0;
-    if (stderr) { flag = 1; }
+    if (stderr) {
+        flag = 1;
+    }
     match (ty) {
         Ty::I64 => {
             return e_push_text(e_in, "    movq " + to_string(off) + "(%rbp), %rdi\n    movq $" + to_string(flag) + ", %rsi\n    call vice_print_i64\n");
@@ -577,11 +649,11 @@ fn emit_print(e_in: Emitter, arg: i64, ty: Ty, stderr: bool) -> Emitter {
         Ty::String => {
             return e_push_text(e_in, "    movq " + to_string(off) + "(%rbp), %rdi\n    movq $" + to_string(flag) + ", %rsi\n    call vice_print_str\n");
         }
-        _ => {}
+        _ => {
+        }
     }
     return e_in;
 }
-
 fn emit_term(e_in: Emitter, label: String, f: IrFunc, term: Terminator) -> Emitter {
     var e = e_in;
     let lab = sanitize_label(label);
@@ -598,9 +670,15 @@ fn emit_term(e_in: Emitter, label: String, f: IrFunc, term: Terminator) -> Emitt
                 Option::Some(slot) => {
                     let off = slot_off(slot);
                     match (rt.ty) {
-                        Ty::F64 => { e = e_push_text(e, "    movsd " + to_string(off) + "(%rbp), %xmm0\n"); }
-                        Ty::Unit => { e = e_push_text(e, "    xorl %eax, %eax\n"); }
-                        _ => { e = e_push_text(e, "    movq " + to_string(off) + "(%rbp), %rax\n"); }
+                        Ty::F64 => {
+                            e = e_push_text(e, "    movsd " + to_string(off) + "(%rbp), %xmm0\n");
+                        }
+                        Ty::Unit => {
+                            e = e_push_text(e, "    xorl %eax, %eax\n");
+                        }
+                        _ => {
+                            e = e_push_text(e, "    movq " + to_string(off) + "(%rbp), %rax\n");
+                        }
                     }
                 }
                 Option::None => {
@@ -619,24 +697,36 @@ fn emit_term(e_in: Emitter, label: String, f: IrFunc, term: Terminator) -> Emitt
     }
     return e;
 }
-
 fn make_error_stub(e_in: Emitter, code: String, message: String, json_message: String, span: Span) -> ErrStub {
     var e = e_in;
     let lc = line_col(e.index, e.src, span.start);
     let ec = line_col(e.index, e.src, span.end);
     let human = "error[" + code + "]: " + message + " (at line " + to_string(lc.line) + ", col " + to_string(lc.col) + ")\n";
     let json = "{\"severity\":\"error\",\"code\":\"" + code + "\",\"message\":\"" + json_message + "\",\"line\":" + to_string(lc.line) + ",\"col\":" + to_string(lc.col) + ",\"end_line\":" + to_string(ec.line) + ",\"end_col\":" + to_string(ec.col) + ",\"notes\":[]}\n";
-    let hr = e_intern(e, human); e = hr.e; let human_lbl = hr.val;
-    let jr = e_intern(e, json); e = jr.e; let json_lbl = jr.val;
-    let er = e_intern(e, "VICE_JSON"); e = er.e; let env_lbl = er.val;
-    let sr = e_next_label(e, "rt_err"); e = sr.e; let stub = sr.val;
-    let hpr = e_next_label(e, "rt_human"); e = hpr.e; let human_path = hpr.val;
-    let epr = e_next_label(e, "rt_exit"); e = epr.e; let exit_path = epr.val;
+    let hr = e_intern(e, human);
+    e = hr.e;
+    let human_lbl = hr.val;
+    let jr = e_intern(e, json);
+    e = jr.e;
+    let json_lbl = jr.val;
+    let er = e_intern(e, "VICE_JSON");
+    e = er.e;
+    let env_lbl = er.val;
+    let sr = e_next_label(e, "rt_err");
+    e = sr.e;
+    let stub = sr.val;
+    let hpr = e_next_label(e, "rt_human");
+    e = hpr.e;
+    let human_path = hpr.val;
+    let epr = e_next_label(e, "rt_exit");
+    e = epr.e;
+    let exit_path = epr.val;
     let body = stub + ":\n    pushq %rbp\n    movq %rsp, %rbp\n    leaq " + env_lbl + "(%rip), %rdi\n    call getenv@PLT\n    testq %rax, %rax\n    je " + human_path + "\n    movl $2, %edi\n    leaq " + json_lbl + "(%rip), %rsi\n    xorl %eax, %eax\n    call dprintf@PLT\n    jmp " + exit_path + "\n" + human_path + ":\n    movl $2, %edi\n    leaq " + human_lbl + "(%rip), %rsi\n    xorl %eax, %eax\n    call dprintf@PLT\n" + exit_path + ":\n    movl $1, %edi\n    call exit@PLT\n\n";
     e = e_push_stub(e, body);
-    return ErrStub { e: e, lbl: stub };
+    return ErrStub {
+        e: e, lbl: stub
+    };
 }
-
 fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_ty: Ty, span: Span) -> Emitter {
     var e = e_in;
     if (operand_ty == Ty::F64) {
@@ -644,17 +734,38 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
         let ro = slot_off(rhs);
         e = e_push_text(e, "    movsd " + to_string(lo) + "(%rbp), %xmm0\n    movsd " + to_string(ro) + "(%rbp), %xmm1\n");
         match (op) {
-            BinOp::Add => { e = e_push_text(e, "    addsd %xmm1, %xmm0\n"); }
-            BinOp::Sub => { e = e_push_text(e, "    subsd %xmm1, %xmm0\n"); }
-            BinOp::Mul => { e = e_push_text(e, "    mulsd %xmm1, %xmm0\n"); }
-            BinOp::Div => { e = e_push_text(e, "    divsd %xmm1, %xmm0\n"); }
-            BinOp::Lt => { e = e_push_text(e, "    ucomisd %xmm0, %xmm1\n    seta %al\n    movzbl %al, %eax\n"); }
-            BinOp::Le => { e = e_push_text(e, "    ucomisd %xmm0, %xmm1\n    setae %al\n    movzbl %al, %eax\n"); }
-            BinOp::Gt => { e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    seta %al\n    movzbl %al, %eax\n"); }
-            BinOp::Ge => { e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    setae %al\n    movzbl %al, %eax\n"); }
-            BinOp::Eq => { e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    sete %al\n    setnp %dl\n    andb %dl, %al\n    movzbl %al, %eax\n"); }
-            BinOp::Ne => { e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    setne %al\n    setp %dl\n    orb %dl, %al\n    movzbl %al, %eax\n"); }
-            _ => {}
+            BinOp::Add => {
+                e = e_push_text(e, "    addsd %xmm1, %xmm0\n");
+            }
+            BinOp::Sub => {
+                e = e_push_text(e, "    subsd %xmm1, %xmm0\n");
+            }
+            BinOp::Mul => {
+                e = e_push_text(e, "    mulsd %xmm1, %xmm0\n");
+            }
+            BinOp::Div => {
+                e = e_push_text(e, "    divsd %xmm1, %xmm0\n");
+            }
+            BinOp::Lt => {
+                e = e_push_text(e, "    ucomisd %xmm0, %xmm1\n    seta %al\n    movzbl %al, %eax\n");
+            }
+            BinOp::Le => {
+                e = e_push_text(e, "    ucomisd %xmm0, %xmm1\n    setae %al\n    movzbl %al, %eax\n");
+            }
+            BinOp::Gt => {
+                e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    seta %al\n    movzbl %al, %eax\n");
+            }
+            BinOp::Ge => {
+                e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    setae %al\n    movzbl %al, %eax\n");
+            }
+            BinOp::Eq => {
+                e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    sete %al\n    setnp %dl\n    andb %dl, %al\n    movzbl %al, %eax\n");
+            }
+            BinOp::Ne => {
+                e = e_push_text(e, "    ucomisd %xmm1, %xmm0\n    setne %al\n    setp %dl\n    orb %dl, %al\n    movzbl %al, %eax\n");
+            }
+            _ => {
+            }
         }
         if (op == BinOp::Add || op == BinOp::Sub || op == BinOp::Mul || op == BinOp::Div) {
             e = e_push_text(e, "    movsd %xmm0, " + to_string(slot_off(dst)) + "(%rbp)\n");
@@ -678,17 +789,24 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
         } else {
             e = e_push_text(e, "    movq " + to_string(lo) + "(%rbp), %rdi\n    movq " + to_string(ro) + "(%rbp), %rsi\n    call vice_str_cmp\n    cmpl $0, %eax\n");
             var set = "sete";
-            if (op == BinOp::Lt) { set = "setl"; }
-            else if (op == BinOp::Le) { set = "setle"; }
-            else if (op == BinOp::Gt) { set = "setg"; }
-            else if (op == BinOp::Ge) { set = "setge"; }
+            if (op == BinOp::Lt) {
+                set = "setl";
+            } else if (op == BinOp::Le) {
+                set = "setle";
+            } else if (op == BinOp::Gt) {
+                set = "setg";
+            } else if (op == BinOp::Ge) {
+                set = "setge";
+            }
             e = e_push_text(e, "    " + set + " %al\n    movzbl %al, %eax\n");
             e = e_store_rax(e, dst);
         }
         return e;
     }
     if (is_owned(operand_ty)) {
-        let tr = e_tid(e, operand_ty); e = tr.e; let id = tr.val;
+        let tr = e_tid(e, operand_ty);
+        e = tr.e;
+        let id = tr.val;
         let lo = slot_off(lhs);
         let ro = slot_off(rhs);
         e = e_push_text(e, "    movq " + to_string(lo) + "(%rbp), %rdi\n    movq " + to_string(ro) + "(%rbp), %rsi\n    call vtype_t" + to_string(id) + "_eq\n");
@@ -702,41 +820,76 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
     let ro = slot_off(rhs);
     e = e_push_text(e, "    movq " + to_string(lo) + "(%rbp), %rax\n    movq " + to_string(ro) + "(%rbp), %rdx\n");
     match (op) {
-        BinOp::Add => { e = e_push_text(e, "    addq %rdx, %rax\n"); }
-        BinOp::Sub => { e = e_push_text(e, "    subq %rdx, %rax\n"); }
-        BinOp::Mul => { e = e_push_text(e, "    imulq %rdx, %rax\n"); }
+        BinOp::Add => {
+            e = e_push_text(e, "    addq %rdx, %rax\n");
+        }
+        BinOp::Sub => {
+            e = e_push_text(e, "    subq %rdx, %rax\n");
+        }
+        BinOp::Mul => {
+            e = e_push_text(e, "    imulq %rdx, %rax\n");
+        }
         BinOp::Div => {
             let sr = make_error_stub(e, "E0601", "integer division by zero or overflow", "integer division by zero or overflow", span);
-            e = sr.e; let stub = sr.lbl;
-            let er = e_next_label(e, "div_err"); e = er.e; let err_lbl = er.val;
-            let orr = e_next_label(e, "div_ok"); e = orr.e; let ok_lbl = orr.val;
-            let dr = e_next_label(e, "div_done"); e = dr.e; let done_lbl = dr.val;
+            e = sr.e;
+            let stub = sr.lbl;
+            let er = e_next_label(e, "div_err");
+            e = er.e;
+            let err_lbl = er.val;
+            let orr = e_next_label(e, "div_ok");
+            e = orr.e;
+            let ok_lbl = orr.val;
+            let dr = e_next_label(e, "div_done");
+            e = dr.e;
+            let done_lbl = dr.val;
             e = e_push_text(e, "    testq %rdx, %rdx\n    je " + err_lbl + "\n    movabsq $0x8000000000000000, %rcx\n    cmpq %rcx, %rax\n    jne " + ok_lbl + "\n    cmpq $-1, %rdx\n    je " + err_lbl + "\n" + ok_lbl + ":\n    movq %rdx, %rcx\n    cqto\n    idivq %rcx\n");
             e = e_push_text(e, "    jmp " + done_lbl + "\n" + err_lbl + ":\n    call " + stub + "\n" + done_lbl + ":\n");
         }
         BinOp::Rem => {
             let sr = make_error_stub(e, "E0601", "integer division by zero or overflow", "integer division by zero or overflow", span);
-            e = sr.e; let stub = sr.lbl;
-            let er = e_next_label(e, "div_err"); e = er.e; let err_lbl = er.val;
-            let orr = e_next_label(e, "div_ok"); e = orr.e; let ok_lbl = orr.val;
-            let dr = e_next_label(e, "div_done"); e = dr.e; let done_lbl = dr.val;
+            e = sr.e;
+            let stub = sr.lbl;
+            let er = e_next_label(e, "div_err");
+            e = er.e;
+            let err_lbl = er.val;
+            let orr = e_next_label(e, "div_ok");
+            e = orr.e;
+            let ok_lbl = orr.val;
+            let dr = e_next_label(e, "div_done");
+            e = dr.e;
+            let done_lbl = dr.val;
             e = e_push_text(e, "    testq %rdx, %rdx\n    je " + err_lbl + "\n    movabsq $0x8000000000000000, %rcx\n    cmpq %rcx, %rax\n    jne " + ok_lbl + "\n    cmpq $-1, %rdx\n    je " + err_lbl + "\n" + ok_lbl + ":\n    movq %rdx, %rcx\n    cqto\n    idivq %rcx\n");
             e = e_push_text(e, "    movq %rdx, %rax\n");
             e = e_push_text(e, "    jmp " + done_lbl + "\n" + err_lbl + ":\n    call " + stub + "\n" + done_lbl + ":\n");
         }
-        BinOp::Lt => { e = e_push_text(e, "    cmpq %rdx, %rax\n    setl %al\n    movzbl %al, %eax\n"); }
-        BinOp::Le => { e = e_push_text(e, "    cmpq %rdx, %rax\n    setle %al\n    movzbl %al, %eax\n"); }
-        BinOp::Gt => { e = e_push_text(e, "    cmpq %rdx, %rax\n    setg %al\n    movzbl %al, %eax\n"); }
-        BinOp::Ge => { e = e_push_text(e, "    cmpq %rdx, %rax\n    setge %al\n    movzbl %al, %eax\n"); }
-        BinOp::Eq => { e = e_push_text(e, "    cmpq %rdx, %rax\n    sete %al\n    movzbl %al, %eax\n"); }
-        BinOp::Ne => { e = e_push_text(e, "    cmpq %rdx, %rax\n    setne %al\n    movzbl %al, %eax\n"); }
-        BinOp::And => { e = e_push_text(e, "    andq %rdx, %rax\n"); }
-        BinOp::Or => { e = e_push_text(e, "    orq %rdx, %rax\n"); }
+        BinOp::Lt => {
+            e = e_push_text(e, "    cmpq %rdx, %rax\n    setl %al\n    movzbl %al, %eax\n");
+        }
+        BinOp::Le => {
+            e = e_push_text(e, "    cmpq %rdx, %rax\n    setle %al\n    movzbl %al, %eax\n");
+        }
+        BinOp::Gt => {
+            e = e_push_text(e, "    cmpq %rdx, %rax\n    setg %al\n    movzbl %al, %eax\n");
+        }
+        BinOp::Ge => {
+            e = e_push_text(e, "    cmpq %rdx, %rax\n    setge %al\n    movzbl %al, %eax\n");
+        }
+        BinOp::Eq => {
+            e = e_push_text(e, "    cmpq %rdx, %rax\n    sete %al\n    movzbl %al, %eax\n");
+        }
+        BinOp::Ne => {
+            e = e_push_text(e, "    cmpq %rdx, %rax\n    setne %al\n    movzbl %al, %eax\n");
+        }
+        BinOp::And => {
+            e = e_push_text(e, "    andq %rdx, %rax\n");
+        }
+        BinOp::Or => {
+            e = e_push_text(e, "    orq %rdx, %rax\n");
+        }
     }
     e = e_store_rax(e, dst);
     return e;
 }
-
 fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
     var e = e_in;
     match (inst) {
@@ -745,13 +898,16 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             e = e_store_rax(e, c.dst);
         }
         Inst::ConstFloat(c) => {
-            let fl = e_intern_float(e, to_string(c.val)); e = fl.e;
+            let fl = e_intern_float(e, to_string(c.val));
+            e = fl.e;
             e = e_push_text(e, "    movsd " + fl.val + "(%rip), %xmm0\n");
             e = e_store_slot(e, f, c.dst);
         }
         Inst::ConstBool(c) => {
             var v = "0";
-            if (c.val) { v = "1"; }
+            if (c.val) {
+                v = "1";
+            }
             e = e_push_text(e, "    movq $" + v + ", %rax\n");
             e = e_store_rax(e, c.dst);
         }
@@ -760,7 +916,8 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             e = e_store_rax(e, dst);
         }
         Inst::ConstStr(c) => {
-            let ir = e_intern(e, c.bytes); e = ir.e;
+            let ir = e_intern(e, c.bytes);
+            e = ir.e;
             e = e_push_text(e, "    leaq " + ir.val + "(%rip), %rdi\n    movq $" + to_string(len(c.bytes)) + ", %rsi\n    call vice_str_new\n");
             e = e_store_rax(e, c.dst);
         }
@@ -780,7 +937,9 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         }
         Inst::Unary(u) => {
             var reg = "rax";
-            if (u.operand_ty == Ty::F64) { reg = "xmm0"; }
+            if (u.operand_ty == Ty::F64) {
+                reg = "xmm0";
+            }
             e = e_load_slot(e, u.operand_ty, u.src, reg);
             match (u.op) {
                 UnOp::Neg => {
@@ -821,7 +980,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             let doff = slot_off(c.dst);
             e = e_push_text(e, "    leaq " + fn_label + "(%rip), %rax\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, 16(%rcx)\n");
             var i = 0;
-            while (i < len(c.captures)) {
+            while (i<len(c.captures)) {
                 let co = slot_off(c.captures[i]);
                 e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rax\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, " + to_string(24 + 8 * i) + "(%rcx)\n");
                 i = i + 1;
@@ -831,22 +990,24 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             let co = slot_off(c.closure);
             let words = 1 + len(c.args);
             let bytes_used = words * 8;
-            let pad = (bytes_used % 16) != 0;
+            let pad =(bytes_used % 16) != 0;
             e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %r11\n    movq 16(%r11), %r10\n");
             if (pad) {
                 e = e_push_text(e, "    subq $8, %rsp\n");
             }
             e = e_push_text(e, "    pushq %r11\n");
             var i = 0;
-            while (i < len(c.args)) {
+            while (i<len(c.args)) {
                 let ao = slot_off(c.args[i]);
                 e = e_push_text(e, "    movq " + to_string(ao) + "(%rbp), %rax\n    pushq %rax\n");
                 i = i + 1;
             }
             e = e_push_text(e, "    call *%r10\n");
             var total = bytes_used;
-            if (pad) { total = total + 8; }
-            if (total > 0) {
+            if (pad) {
+                total = total + 8;
+            }
+            if (total> 0) {
                 e = e_push_text(e, "    addq $" + to_string(total) + ", %rsp\n");
             }
             if (c.ret_ty == Ty::F64) {
@@ -858,12 +1019,14 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         Inst::MakeStruct(c) => {
             var empty_ta: Vec<Ty> = Vec::new();
             let sty = Ty::Struct(c.name, empty_ta);
-            let ol = e_ops_label(e, sty); e = ol.e; let ops = ol.val;
+            let ol = e_ops_label(e, sty);
+            e = ol.e;
+            let ops = ol.val;
             let size = 16 + 8 * len(c.args);
             e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_obj_new\n");
             e = e_store_rax(e, c.dst);
             var i = 0;
-            while (i < len(c.args)) {
+            while (i<len(c.args)) {
                 let ao = slot_off(c.args[i]);
                 let doff = slot_off(c.dst);
                 e = e_push_text(e, "    movq " + to_string(ao) + "(%rbp), %rax\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, " + to_string(16 + 8 * i) + "(%rcx)\n");
@@ -872,7 +1035,9 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         }
         Inst::MakeEnum(c) => {
             let ety = Ty::Enum(c.enum_name, c.type_args);
-            let tr = e_tid(e, ety); e = tr.e; let id = tr.val;
+            let tr = e_tid(e, ety);
+            e = tr.e;
+            let id = tr.val;
             let vr = layouts_enum_variants_ir(e.prog.layouts, c.enum_name, c.type_args);
             let tl = layouts_tagless_ir(e.prog.layouts, c.enum_name, c.type_args);
             if (len(c.args) == 0) {
@@ -890,7 +1055,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
                     e = e_store_rax(e, c.dst);
                     let doff = slot_off(c.dst);
                     var i = 0;
-                    while (i < len(c.args)) {
+                    while (i<len(c.args)) {
                         let ao = slot_off(c.args[i]);
                         e = e_push_text(e, "    movq " + to_string(ao) + "(%rbp), %rax\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, " + to_string(16 + 8 * i) + "(%rcx)\n");
                         i = i + 1;
@@ -898,8 +1063,10 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
                 } else {
                     var max_fields = 0;
                     var vi = 0;
-                    while (vi < len(vr.variants)) {
-                        if (len(vr.variants[vi].fields) > max_fields) { max_fields = len(vr.variants[vi].fields); }
+                    while (vi<len(vr.variants)) {
+                        if (len(vr.variants[vi].fields)> max_fields) {
+                            max_fields = len(vr.variants[vi].fields);
+                        }
                         vi = vi + 1;
                     }
                     let size = 24 + 8 * max_fields;
@@ -908,7 +1075,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
                     let doff = slot_off(c.dst);
                     e = e_push_text(e, "    movq " + to_string(doff) + "(%rbp), %rcx\n    movq $" + to_string(c.variant_idx) + ", 16(%rcx)\n");
                     var i = 0;
-                    while (i < len(c.args)) {
+                    while (i<len(c.args)) {
                         let ao = slot_off(c.args[i]);
                         e = e_push_text(e, "    movq " + to_string(ao) + "(%rbp), %rax\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, " + to_string(24 + 8 * i) + "(%rcx)\n");
                         i = i + 1;
@@ -918,14 +1085,16 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         }
         Inst::MakeArray(c) => {
             let aty = Ty::Array(c.elem_ty, len(c.elems));
-            let ol = e_ops_label(e, aty); e = ol.e; let ops = ol.val;
+            let ol = e_ops_label(e, aty);
+            e = ol.e;
+            let ops = ol.val;
             let size = 24 + 8 * len(c.elems);
             e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_obj_new\n");
             e = e_store_rax(e, c.dst);
             let doff = slot_off(c.dst);
             e = e_push_text(e, "    movq " + to_string(doff) + "(%rbp), %rcx\n    movq $" + to_string(len(c.elems)) + ", 16(%rcx)\n");
             var i = 0;
-            while (i < len(c.elems)) {
+            while (i<len(c.elems)) {
                 let eo = slot_off(c.elems[i]);
                 e = e_push_text(e, "    movq " + to_string(eo) + "(%rbp), %rax\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, " + to_string(24 + 8 * i) + "(%rcx)\n");
                 i = i + 1;
@@ -933,7 +1102,9 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         }
         Inst::ArrayRepeat(c) => {
             let aty = Ty::Array(c.elem_ty, c.count);
-            let ol = e_ops_label(e, aty); e = ol.e; let ops = ol.val;
+            let ol = e_ops_label(e, aty);
+            e = ol.e;
+            let ops = ol.val;
             let size = 24 + 8 * c.count;
             e = e_push_text(e, "    movq $" + to_string(size) + ", %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_obj_new\n");
             e = e_store_rax(e, c.dst);
@@ -946,7 +1117,7 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             } else {
                 e = e_push_text(e, "    movq " + to_string(doff) + "(%rbp), %rcx\n    movq $" + to_string(c.count) + ", 16(%rcx)\n    movq " + to_string(eo) + "(%rbp), %rax\n    movq %rax, 24(%rcx)\n");
                 var i = 1;
-                while (i < c.count) {
+                while (i<c.count) {
                     if (is_owned(c.elem_ty)) {
                         e = e_push_text(e, "    movq " + to_string(eo) + "(%rbp), %rdi\n    call vice_dup\n    movq " + to_string(doff) + "(%rbp), %rcx\n    movq %rax, " + to_string(24 + 8 * i) + "(%rcx)\n");
                     } else {
@@ -958,25 +1129,41 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         }
         Inst::VecNew(c) => {
             let vty = Ty::Vec(c.elem_ty);
-            let vl = e_ops_label(e, vty); e = vl.e; let vops = vl.val;
-            let el = e_ops_label(e, c.elem_ty); e = el.e; let eops = el.val;
+            let vl = e_ops_label(e, vty);
+            e = vl.e;
+            let vops = vl.val;
+            let el = e_ops_label(e, c.elem_ty);
+            e = el.e;
+            let eops = el.val;
             e = e_push_text(e, "    xorl %edi, %edi\n    leaq " + eops + "(%rip), %rsi\n    leaq " + vops + "(%rip), %rdx\n    call vice_vec_new\n");
             e = e_store_rax(e, c.dst);
         }
         Inst::VecWithCapacity(c) => {
             let vty = Ty::Vec(c.elem_ty);
-            let vl = e_ops_label(e, vty); e = vl.e; let vops = vl.val;
-            let el = e_ops_label(e, c.elem_ty); e = el.e; let eops = el.val;
-            let sr = make_error_stub(e, "E0704", "negative vector capacity", "negative vector capacity", c.span); e = sr.e; let stub = sr.lbl;
+            let vl = e_ops_label(e, vty);
+            e = vl.e;
+            let vops = vl.val;
+            let el = e_ops_label(e, c.elem_ty);
+            e = el.e;
+            let eops = el.val;
+            let sr = make_error_stub(e, "E0704", "negative vector capacity", "negative vector capacity", c.span);
+            e = sr.e;
+            let stub = sr.lbl;
             let co = slot_off(c.cap);
             e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    leaq " + eops + "(%rip), %rsi\n    leaq " + vops + "(%rip), %rdx\n    leaq " + stub + "(%rip), %rcx\n    call vice_vec_with_capacity\n");
             e = e_store_rax(e, c.dst);
         }
         Inst::MapNew(c) => {
             let mty = Ty::Map(c.key_ty, c.val_ty);
-            let ml = e_ops_label(e, mty); e = ml.e; let mops = ml.val;
-            let kl = e_ops_label(e, c.key_ty); e = kl.e; let kops = kl.val;
-            let vl = e_ops_label(e, c.val_ty); e = vl.e; let vops = vl.val;
+            let ml = e_ops_label(e, mty);
+            e = ml.e;
+            let mops = ml.val;
+            let kl = e_ops_label(e, c.key_ty);
+            e = kl.e;
+            let kops = kl.val;
+            let vl = e_ops_label(e, c.val_ty);
+            e = vl.e;
+            let vops = vl.val;
             e = e_push_text(e, "    leaq " + kops + "(%rip), %rdi\n    leaq " + vops + "(%rip), %rsi\n    leaq " + mops + "(%rip), %rdx\n    call vice_map_new\n");
             e = e_store_rax(e, c.dst);
         }
@@ -1000,12 +1187,19 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             match (ety) {
                 Ty::Enum(n, a) => {
                     let tl = layouts_tagless_ir(e.prog.layouts, n, a);
-                    if (tl.has) { tl_has = true; tl_unit = tl.unit_idx; tl_payload = tl.payload_idx; }
+                    if (tl.has) {
+                        tl_has = true;
+                        tl_unit = tl.unit_idx;
+                        tl_payload = tl.payload_idx;
+                    }
                 }
-                _ => {}
+                _ => {
+                }
             }
             if (tl_has) {
-                let tr = e_tid(e, ety); e = tr.e; let id = tr.val;
+                let tr = e_tid(e, ety);
+                e = tr.e;
+                let id = tr.val;
                 e = e_push_text(e, "    movq " + to_string(oo) + "(%rbp), %rax\n    leaq vsingle_t" + to_string(id) + "(%rip), %rcx\n    cmpq %rcx, %rax\n    movq $" + to_string(tl_payload) + ", %rdx\n    movq $" + to_string(tl_unit) + ", %r8\n    cmove %r8, %rdx\n    movq %rdx, " + to_string(doff) + "(%rbp)\n");
             } else {
                 e = e_push_text(e, "    movq " + to_string(oo) + "(%rbp), %rax\n    movq 16(%rax), %rax\n    movq %rax, " + to_string(doff) + "(%rbp)\n");
@@ -1014,7 +1208,9 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
         Inst::StoreField(c) => {
             let oo = slot_off(c.obj);
             let vo = slot_off(c.value);
-            let fl = e_ops_label(e, c.field_ty); e = fl.e; let fops = fl.val;
+            let fl = e_ops_label(e, c.field_ty);
+            e = fl.e;
+            let fops = fl.val;
             e = e_push_text(e, "    movq " + to_string(oo) + "(%rbp), %rdi\n    movq $" + to_string(c.offset) + ", %rsi\n    movq " + to_string(vo) + "(%rbp), %rdx\n    leaq " + fops + "(%rip), %rcx\n    call vice_struct_store\n");
             e = e_store_rax(e, c.dst);
         }
@@ -1022,9 +1218,15 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             let oo = slot_off(c.obj);
             let io = slot_off(c.index);
             let doff = slot_off(c.dst);
-            let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span); e = sr.e; let stub = sr.lbl;
-            let er = e_next_label(e, "idx_err"); e = er.e; let err = er.val;
-            let dr = e_next_label(e, "idx_done"); e = dr.e; let done = dr.val;
+            let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span);
+            e = sr.e;
+            let stub = sr.lbl;
+            let er = e_next_label(e, "idx_err");
+            e = er.e;
+            let err = er.val;
+            let dr = e_next_label(e, "idx_done");
+            e = dr.e;
+            let done = dr.val;
             e = e_push_text(e, "    movq " + to_string(oo) + "(%rbp), %rax\n    movq " + to_string(io) + "(%rbp), %rcx\n    testq %rcx, %rcx\n    js " + err + "\n    cmpq 16(%rax), %rcx\n    jge " + err + "\n");
             if (c.is_vec) {
                 e = e_push_text(e, "    movq 32(%rax), %rdx\n    movq (%rdx,%rcx,8), %rcx\n");
@@ -1042,17 +1244,22 @@ fn emit_inst(e_in: Emitter, f: IrFunc, inst: Inst) -> Emitter {
             let oo = slot_off(c.obj);
             let io = slot_off(c.index);
             let vo = slot_off(c.value);
-            let el = e_ops_label(e, c.elem_ty); e = el.e; let eops = el.val;
-            let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span); e = sr.e; let stub = sr.lbl;
+            let el = e_ops_label(e, c.elem_ty);
+            e = el.e;
+            let eops = el.val;
+            let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span);
+            e = sr.e;
+            let stub = sr.lbl;
             var helper = "vice_array_set";
-            if (c.is_vec) { helper = "vice_vec_set"; }
+            if (c.is_vec) {
+                helper = "vice_vec_set";
+            }
             e = e_push_text(e, "    movq " + to_string(oo) + "(%rbp), %rdi\n    movq " + to_string(io) + "(%rbp), %rsi\n    movq " + to_string(vo) + "(%rbp), %rdx\n    leaq " + eops + "(%rip), %rcx\n    leaq " + stub + "(%rip), %r8\n    call " + helper + "\n");
             e = e_store_rax(e, c.dst);
         }
     }
     return e;
 }
-
 fn emit_len_rax(e_in: Emitter, f: IrFunc, slot: i64, ty: Ty) -> Emitter {
     var e = e_in;
     let o = slot_off(slot);
@@ -1069,11 +1276,11 @@ fn emit_len_rax(e_in: Emitter, f: IrFunc, slot: i64, ty: Ty) -> Emitter {
         Ty::Array(_, n) => {
             e = e_push_text(e, "    movq $" + to_string(n) + ", %rax\n");
         }
-        _ => {}
+        _ => {
+        }
     }
     return e;
 }
-
 fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span) -> Emitter {
     var e = e_in;
     if (callee == "len") {
@@ -1088,14 +1295,18 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e_store_rax(e, dst);
     }
     if (callee == "byte_at") {
-        let sr = make_error_stub(e, "E0701", "string index out of bounds", "string index out of bounds", span); e = sr.e; let stub = sr.lbl;
+        let sr = make_error_stub(e, "E0701", "string index out of bounds", "string index out of bounds", span);
+        e = sr.e;
+        let stub = sr.lbl;
         let so = slot_off(args[0]);
         let io = slot_off(args[1]);
         e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    movq " + to_string(io) + "(%rbp), %rsi\n    leaq " + stub + "(%rip), %rdx\n    call vice_str_byte_at\n");
         return e_store_rax(e, dst);
     }
     if (callee == "slice") {
-        let sr = make_error_stub(e, "E0702", "invalid string slice", "invalid string slice", span); e = sr.e; let stub = sr.lbl;
+        let sr = make_error_stub(e, "E0702", "invalid string slice", "invalid string slice", span);
+        e = sr.e;
+        let stub = sr.lbl;
         let so = slot_off(args[0]);
         let ao = slot_off(args[1]);
         let bo = slot_off(args[2]);
@@ -1103,19 +1314,25 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e_store_rax(e, dst);
     }
     if (callee == "to_i64") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         let so = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_str_to_i64\n");
         return e_store_rax(e, dst);
     }
     if (callee == "to_f64") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         let so = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_str_to_f64\n");
         return e_store_rax(e, dst);
     }
     if (callee == "from_byte") {
-        let sr = make_error_stub(e, "E0704", "byte value out of range", "byte value out of range", span); e = sr.e; let stub = sr.lbl;
+        let sr = make_error_stub(e, "E0704", "byte value out of range", "byte value out of range", span);
+        e = sr.e;
+        let stub = sr.lbl;
         let co = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    leaq " + stub + "(%rip), %rsi\n    call vice_str_from_byte\n");
         return e_store_rax(e, dst);
@@ -1146,13 +1363,16 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
                 let doff = slot_off(dst);
                 e = e_push_text(e, "    movq " + to_string(ao) + "(%rbp), %rdi\n    call vice_dup\n    movq %rax, " + to_string(doff) + "(%rbp)\n");
             }
-            _ => {}
+            _ => {
+            }
         }
         return e;
     }
     if (callee == "get") {
         let t = f.slots[args[0]];
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let opt_ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let opt_ops = ol.val;
         let co = slot_off(args[0]);
         let ko = slot_off(args[1]);
         match (t) {
@@ -1162,7 +1382,8 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
             Ty::Map(_, _) => {
                 e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    movq " + to_string(ko) + "(%rbp), %rsi\n    leaq " + opt_ops + "(%rip), %rdx\n    call vice_map_get\n");
             }
-            _ => {}
+            _ => {
+            }
         }
         return e_store_rax(e, dst);
     }
@@ -1173,53 +1394,75 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         return e_store_rax(e, dst);
     }
     if (callee == "read_file") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         let po = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_read_file\n");
         return e_store_rax(e, dst);
     }
     if (callee == "write_file") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         let po = slot_off(args[0]);
         let co = slot_off(args[1]);
         e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    movq " + to_string(co) + "(%rbp), %rsi\n    leaq " + ops + "(%rip), %rdx\n    call vice_write_file\n");
         return e_store_rax(e, dst);
     }
     if (callee == "remove_file") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         let po = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_remove_file\n");
         return e_store_rax(e, dst);
     }
     if (callee == "assert") {
-        let sr = make_error_stub(e, "E0703", "assertion failed", "assertion failed", span); e = sr.e; let stub = sr.lbl;
+        let sr = make_error_stub(e, "E0703", "assertion failed", "assertion failed", span);
+        e = sr.e;
+        let stub = sr.lbl;
         let co = slot_off(args[0]);
-        let okr = e_next_label(e, "assert_ok"); e = okr.e; let ok = okr.val;
+        let okr = e_next_label(e, "assert_ok");
+        e = okr.e;
+        let ok = okr.val;
         e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rax\n    testq %rax, %rax\n    jne " + ok + "\n    call " + stub + "\n" + ok + ":\n");
         e = e_push_text(e, "    xorl %eax, %eax\n");
         return e_store_rax(e, dst);
     }
     if (callee == "assert_eq") {
-        let sr = make_error_stub(e, "E0703", "assertion failed", "assertion failed", span); e = sr.e; let stub = sr.lbl;
+        let sr = make_error_stub(e, "E0703", "assertion failed", "assertion failed", span);
+        e = sr.e;
+        let stub = sr.lbl;
         let t = f.slots[args[0]];
-        let tr = e_tid(e, t); e = tr.e; let eq_id = tr.val;
+        let tr = e_tid(e, t);
+        e = tr.e;
+        let eq_id = tr.val;
         let ao = slot_off(args[0]);
         let bo = slot_off(args[1]);
-        let okr = e_next_label(e, "assert_eq_ok"); e = okr.e; let ok = okr.val;
+        let okr = e_next_label(e, "assert_eq_ok");
+        e = okr.e;
+        let ok = okr.val;
         e = e_push_text(e, "    movq " + to_string(ao) + "(%rbp), %rdi\n    movq " + to_string(bo) + "(%rbp), %rsi\n    call vtype_t" + to_string(eq_id) + "_eq\n    testq %rax, %rax\n    jne " + ok + "\n    call " + stub + "\n" + ok + ":\n");
         e = e_push_text(e, "    xorl %eax, %eax\n");
         return e_store_rax(e, dst);
     }
     if (callee == "args") {
         let et = Ty::String;
-        let el = e_ops_label(e, et); e = el.e; let eops = el.val;
+        let el = e_ops_label(e, et);
+        e = el.e;
+        let eops = el.val;
         let vty = Ty::Vec(et);
-        let vl = e_ops_label(e, vty); e = vl.e; let vops = vl.val;
+        let vl = e_ops_label(e, vty);
+        e = vl.e;
+        let vops = vl.val;
         e = e_push_text(e, "    leaq " + eops + "(%rip), %rdi\n    leaq " + vops + "(%rip), %rsi\n    call vice_args\n");
         return e_store_rax(e, dst);
     }
     if (callee == "get_env") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         let no = slot_off(args[0]);
         e = e_push_text(e, "    movq " + to_string(no) + "(%rbp), %rdi\n    leaq " + ops + "(%rip), %rsi\n    call vice_get_env\n");
         return e_store_rax(e, dst);
@@ -1231,11 +1474,48 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
         e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    call exit@PLT\n");
         return e;
     }
+    if (callee == "write_stdout") {
+        let so = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(so) + "(%rbp), %rdi\n    call vice_write_stdout\n    xorl %eax, %eax\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "read_line") {
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
+        e = e_push_text(e, "    leaq " + ops + "(%rip), %rdi\n    call vice_read_line\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "file_exists") {
+        let po = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    call vice_file_exists\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "time_now_ms") {
+        e = e_push_text(e, "    call vice_time_now_ms\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "sleep_ms") {
+        let mo = slot_off(args[0]);
+        e = e_push_text(e, "    movq " + to_string(mo) + "(%rbp), %rdi\n    call vice_sleep_ms\n    xorl %eax, %eax\n");
+        return e_store_rax(e, dst);
+    }
+    if (callee == "exit_now") {
+        let co = slot_off(args[0]);
+        e = e_push_text(e, "    xorl %eax, %eax\n");
+        e = e_store_rax(e, dst);
+        e = e_push_text(e, "    movq " + to_string(co) + "(%rbp), %rdi\n    call exit@PLT\n");
+        return e;
+    }
     if (callee == "run_process") {
-        let ol = e_ops_label(e, ret_ty); e = ol.e; let ops = ol.val;
+        let ol = e_ops_label(e, ret_ty);
+        e = ol.e;
+        let ops = ol.val;
         var rrta: Vec<Ty> = Vec::new();
         let rrty = Ty::Struct("RunResult", rrta);
-        let rl = e_ops_label(e, rrty); e = rl.e; let rrops = rl.val;
+        let rl = e_ops_label(e, rrty);
+        e = rl.e;
+        let rrops = rl.val;
         let po = slot_off(args[0]);
         let ao = slot_off(args[1]);
         e = e_push_text(e, "    movq " + to_string(po) + "(%rbp), %rdi\n    movq " + to_string(ao) + "(%rbp), %rsi\n    leaq " + ops + "(%rip), %rdx\n    leaq " + rrops + "(%rip), %rcx\n    call vice_run_process\n");
@@ -1243,7 +1523,6 @@ fn emit_builtin_call(e_in: Emitter, f: IrFunc, dst: i64, callee: String, args: V
     }
     return e;
 }
-
 fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span) -> Emitter {
     var e = e_in;
     if (op == "push") {
@@ -1251,52 +1530,65 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
             Ty::Vec(elem) => {
                 let ro = slot_off(recv_in);
                 let xo = slot_off(args[0]);
-                let el = e_ops_label(e, elem); e = el.e; let eops = el.val;
+                let el = e_ops_label(e, elem);
+                e = el.e;
+                let eops = el.val;
                 e = e_push_text(e, "    movq " + to_string(ro) + "(%rbp), %rdi\n    movq " + to_string(xo) + "(%rbp), %rsi\n    leaq " + eops + "(%rip), %rdx\n    call vice_vec_push\n");
                 e = e_store_rax(e, recv_out);
                 e = e_push_text(e, "    xorl %eax, %eax\n");
                 e = e_store_rax(e, dst);
                 return e;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
     if (op == "pop") {
         match (recv_ty) {
             Ty::Vec(_) => {
                 let ro = slot_off(recv_in);
-                let ol = e_ops_label(e, ret_ty); e = ol.e; let opt_ops = ol.val;
+                let ol = e_ops_label(e, ret_ty);
+                e = ol.e;
+                let opt_ops = ol.val;
                 e = e_push_text(e, "    movq " + to_string(ro) + "(%rbp), %rdi\n    leaq " + opt_ops + "(%rip), %rsi\n    call vice_vec_pop\n");
                 let roff = slot_off(recv_out);
                 let doff = slot_off(dst);
                 e = e_push_text(e, "    movq %rax, " + to_string(roff) + "(%rbp)\n    movq %rdx, " + to_string(doff) + "(%rbp)\n");
                 return e;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
     if (op == "set") {
         match (recv_ty) {
             Ty::Vec(elem) => {
-                let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", span); e = sr.e; let stub = sr.lbl;
+                let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", span);
+                e = sr.e;
+                let stub = sr.lbl;
                 let ro = slot_off(recv_in);
                 let io = slot_off(args[0]);
                 let xo = slot_off(args[1]);
-                let el = e_ops_label(e, elem); e = el.e; let eops = el.val;
+                let el = e_ops_label(e, elem);
+                e = el.e;
+                let eops = el.val;
                 e = e_push_text(e, "    movq " + to_string(ro) + "(%rbp), %rdi\n    movq " + to_string(io) + "(%rbp), %rsi\n    movq " + to_string(xo) + "(%rbp), %rdx\n    leaq " + eops + "(%rip), %rcx\n    leaq " + stub + "(%rip), %r8\n    call vice_vec_set\n");
                 e = e_store_rax(e, recv_out);
                 e = e_push_text(e, "    xorl %eax, %eax\n");
                 e = e_store_rax(e, dst);
                 return e;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
     if (op == "clear") {
         match (recv_ty) {
             Ty::Vec(elem) => {
                 let ro = slot_off(recv_in);
-                let el = e_ops_label(e, elem); e = el.e; let eops = el.val;
+                let el = e_ops_label(e, elem);
+                e = el.e;
+                let eops = el.val;
                 e = e_push_text(e, "    movq " + to_string(ro) + "(%rbp), %rdi\n    leaq " + eops + "(%rip), %rsi\n    call vice_vec_clear\n");
                 e = e_store_rax(e, recv_out);
                 e = e_push_text(e, "    xorl %eax, %eax\n");
@@ -1311,7 +1603,8 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
                 e = e_store_rax(e, dst);
                 return e;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
     if (op == "insert") {
@@ -1326,7 +1619,8 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
                 e = e_store_rax(e, dst);
                 return e;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
     if (op == "remove") {
@@ -1334,33 +1628,59 @@ fn emit_mut_call(e_in: Emitter, f: IrFunc, dst: i64, recv_in: i64, recv_out: i64
             Ty::Map(_, _) => {
                 let ro = slot_off(recv_in);
                 let ko = slot_off(args[0]);
-                let ol = e_ops_label(e, ret_ty); e = ol.e; let opt_ops = ol.val;
+                let ol = e_ops_label(e, ret_ty);
+                e = ol.e;
+                let opt_ops = ol.val;
                 e = e_push_text(e, "    movq " + to_string(ro) + "(%rbp), %rdi\n    movq " + to_string(ko) + "(%rbp), %rsi\n    leaq " + opt_ops + "(%rip), %rdx\n    call vice_map_remove\n");
                 let roff = slot_off(recv_out);
                 let doff = slot_off(dst);
                 e = e_push_text(e, "    movq %rax, " + to_string(roff) + "(%rbp)\n    movq %rdx, " + to_string(doff) + "(%rbp)\n");
                 return e;
             }
-            _ => {}
+            _ => {
+            }
         }
     }
     return e;
 }
-
 fn emit_runtime(e_in: Emitter) -> Emitter {
     var e = e_in;
-    let nl_r = e_intern(e, "\n"); e = nl_r.e; let nl = nl_r.val;
-    let fmt_i64_print_r = e_intern(e, "%ld\n"); e = fmt_i64_print_r.e; let fmt_i64_print = fmt_i64_print_r.val;
-    let fmt_f64_print_r = e_intern(e, "%.15g\n"); e = fmt_f64_print_r.e; let fmt_f64_print = fmt_f64_print_r.val;
-    let fmt_s_print_r = e_intern(e, "%s\n"); e = fmt_s_print_r.e; let fmt_s_print = fmt_s_print_r.val;
-    let true_str_r = e_intern(e, "true"); e = true_str_r.e; let true_str = true_str_r.val;
-    let false_str_r = e_intern(e, "false"); e = false_str_r.e; let false_str = false_str_r.val;
-    let fmt_i64_dec_r = e_intern(e, "%ld"); e = fmt_i64_dec_r.e; let fmt_i64_dec = fmt_i64_dec_r.val;
-    let fmt_f64_dec_r = e_intern(e, "%.15g"); e = fmt_f64_dec_r.e; let fmt_f64_dec = fmt_f64_dec_r.val;
-    let mode_rb_r = e_intern(e, "rb"); e = mode_rb_r.e; let mode_rb = mode_rb_r.val;
-    let mode_wb_r = e_intern(e, "wb"); e = mode_wb_r.e; let mode_wb = mode_wb_r.val;
-    let errmsg_r = e_intern(e, "I/O error"); e = errmsg_r.e; let errmsg = errmsg_r.val;
-    let errproc_r = e_intern(e, "process failed"); e = errproc_r.e; let errproc = errproc_r.val;
+    let nl_r = e_intern(e, "\n");
+    e = nl_r.e;
+    let nl = nl_r.val;
+    let fmt_i64_print_r = e_intern(e, "%ld\n");
+    e = fmt_i64_print_r.e;
+    let fmt_i64_print = fmt_i64_print_r.val;
+    let fmt_f64_print_r = e_intern(e, "%.15g\n");
+    e = fmt_f64_print_r.e;
+    let fmt_f64_print = fmt_f64_print_r.val;
+    let fmt_s_print_r = e_intern(e, "%s\n");
+    e = fmt_s_print_r.e;
+    let fmt_s_print = fmt_s_print_r.val;
+    let true_str_r = e_intern(e, "true");
+    e = true_str_r.e;
+    let true_str = true_str_r.val;
+    let false_str_r = e_intern(e, "false");
+    e = false_str_r.e;
+    let false_str = false_str_r.val;
+    let fmt_i64_dec_r = e_intern(e, "%ld");
+    e = fmt_i64_dec_r.e;
+    let fmt_i64_dec = fmt_i64_dec_r.val;
+    let fmt_f64_dec_r = e_intern(e, "%.15g");
+    e = fmt_f64_dec_r.e;
+    let fmt_f64_dec = fmt_f64_dec_r.val;
+    let mode_rb_r = e_intern(e, "rb");
+    e = mode_rb_r.e;
+    let mode_rb = mode_rb_r.val;
+    let mode_wb_r = e_intern(e, "wb");
+    e = mode_wb_r.e;
+    let mode_wb = mode_wb_r.val;
+    let errmsg_r = e_intern(e, "I/O error");
+    e = errmsg_r.e;
+    let errmsg = errmsg_r.val;
+    let errproc_r = e_intern(e, "process failed");
+    e = errproc_r.e;
+    let errproc = errproc_r.val;
     var parts: Vec<String> = Vec::new();
     push(parts, "\nvice_scalar_dup:\n    movq %rdi, %rax\n    ret\n\nvice_scalar_drop:\n    ret\n\nvice_dup:\n    addq $1, (%rdi)\n    movq %rdi, %rax\n    ret\n\nvice_drop:\n    subq $1, (%rdi)\n    jne .Ldrop_ret\n    movq 8(%rdi), %rax\n    movq 32(%rax), %rax\n    jmp *%rax\n.Ldrop_ret:\n    ret\n\nvice_is_unique:\n    cmpq $1, (%rdi)\n    sete %al\n    movzbl %al, %eax\n    ret\n\nvice_cow:\n    cmpq $1, (%rdi)\n    je .Lcow_unique\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $16, %rsp\n    movq %rdi, -8(%rbp)\n    movq 8(%rdi), %rax\n    movq 16(%rax), %rax\n    call *%rax\n    movq -8(%rbp), %rcx\n    subq $1, (%rcx)\n    leave\n    ret\n.Lcow_unique:\n    movq %rdi, %rax\n    ret\n\nvice_obj_new:\n    addq $7, %rdi\n    andq $-8, %rdi\n    cmpq $256, %rdi\n    ja .Lobj_big\n    movq %rdi, %rcx\n    shrq $3, %rcx\n    leaq vice_free_lists(%rip), %r8\n    movq (%r8,%rcx,8), %rax\n    testq %rax, %rax\n    je .Lobj_bump\n    movq (%rax), %rdx\n    movq %rdx, (%r8,%rcx,8)\n    movq $1, (%rax)\n    movq %rsi, 8(%rax)\n    ret\n.Lobj_bump:\n    movq vice_pool_cur(%rip), %rax\n    leaq (%rax,%rdi), %rdx\n    cmpq vice_pool_end(%rip), %rdx\n    jbe .Lobj_bump_ok\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movl $1048576, %edi\n    call malloc@PLT\n    testq %rax, %rax\n    jne .Lobj_chunk_ok\n    call abort@PLT\n.Lobj_chunk_ok:\n    movq %rax, vice_pool_cur(%rip)\n    leaq 1048576(%rax), %rdx\n    movq %rdx, vice_pool_end(%rip)\n    movq -8(%rbp), %rdi\n    movq -16(%rbp), %rsi\n    leave\n    movq vice_pool_cur(%rip), %rax\n    leaq (%rax,%rdi), %rdx\n.Lobj_bump_ok:\n    movq %rdx, vice_pool_cur(%rip)\n    movq $1, (%rax)\n    movq %rsi, 8(%rax)\n    ret\n.Lobj_big:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    call malloc@PLT\n    testq %rax, %rax\n    jne .Lobj_big_ok\n    call abort@PLT\n.Lobj_big_ok:\n    movq $1, (%rax)\n    movq -16(%rbp), %rcx\n    movq %rcx, 8(%rax)\n    leave\n    ret\n\nvice_obj_free:\n    addq $7, %rsi\n    andq $-8, %rsi\n    cmpq $256, %rsi\n    ja .Lof_big\n    movq %rsi, %rcx\n    shrq $3, %rcx\n    leaq vice_free_lists(%rip), %r8\n    movq (%r8,%rcx,8), %rdx\n    movq %rdx, (%rdi)\n    movq %rdi, (%r8,%rcx,8)\n    ret\n.Lof_big:\n    jmp free@PLT\n\nvice_str_new:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    addq $25, %rsi\n    movq %rsi, %rdi\n    leaq vops_t0(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -24(%rbp)\n    movq -16(%rbp), %rcx\n    movq %rcx, 16(%rax)\n    movq -8(%rbp), %rsi\n    leaq 24(%rax), %rdi\n    movq -16(%rbp), %rdx\n    call memcpy@PLT\n    movq -24(%rbp), %rax\n    movq -16(%rbp), %rcx\n    movb $0, 24(%rax,%rcx)\n    leave\n    ret\n\nvice_str_len:\n    movq 16(%rdi), %rax\n    ret\n\nvice_str_eq:\n    movq 16(%rdi), %rdx\n    cmpq 16(%rsi), %rdx\n    jne .Lseq_false\n    xorl %ecx, %ecx\n    cmpq $16, %rdx\n    ja .Lseq_memcmp\n.Lseq_loop:\n    cmpq %rdx, %rcx\n    jae .Lseq_true\n    movzbl 24(%rdi,%rcx,1), %eax\n    cmpb 24(%rsi,%rcx,1), %al\n    jne .Lseq_false\n    incq %rcx\n    jmp .Lseq_loop\n.Lseq_true:\n    movl $1, %eax\n    ret\n.Lseq_false:\n    xorl %eax, %eax\n    ret\n.Lseq_memcmp:\n    pushq %rbp\n    movq %rsp, %rbp\n    addq $24, %rdi\n    addq $24, %rsi\n    call memcmp@PLT\n    testl %eax, %eax\n    sete %al\n    movzbl %al, %eax\n    leave\n    ret\n\nvice_str_cmp:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq 16(%rdi), %rax\n    movq %rax, -24(%rbp)\n    movq 16(%rsi), %rax\n    movq %rax, -32(%rbp)\n    movq -24(%rbp), %rdx\n    cmpq -32(%rbp), %rdx\n    jle .Lscmp_min_ok\n    movq -32(%rbp), %rdx\n.Lscmp_min_ok:\n    movq -8(%rbp), %rdi\n    addq $24, %rdi\n    movq -16(%rbp), %rsi\n    addq $24, %rsi\n    call memcmp@PLT\n    testl %eax, %eax\n    jne .Lscmp_done\n    movq -24(%rbp), %rax\n    cmpq -32(%rbp), %rax\n    jl .Lscmp_less\n    jg .Lscmp_greater\n    xorl %eax, %eax\n    leave\n    ret\n.Lscmp_less:\n    movl $-1, %eax\n    leave\n    ret\n.Lscmp_greater:\n    movl $1, %eax\n    leave\n    ret\n.Lscmp_done:\n    leave\n    ret\n\nvice_str_concat:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $48, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq 16(%rdi), %rax\n    movq %rax, -24(%rbp)\n    movq 16(%rsi), %rax\n    movq %rax, -32(%rbp)\n    addq -24(%rbp), %rax\n    movq %rax, -40(%rbp)\n    addq $25, %rax\n    movq %rax, %rdi\n    leaq vops_t0(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -48(%rbp)\n    movq -40(%rbp), %rcx\n    movq %rcx, 16(%rax)\n    leaq 24(%rax), %rdi\n    movq -8(%rbp), %rsi\n    addq $24, %rsi\n    movq -24(%rbp), %rdx\n    call memcpy@PLT\n    movq -48(%rbp), %rax\n    leaq 24(%rax), %rdi\n    addq -24(%rbp), %rdi\n    movq -16(%rbp), %rsi\n    addq $24, %rsi\n    movq -32(%rbp), %rdx\n    call memcpy@PLT\n    movq -48(%rbp), %rax\n    movq -40(%rbp), %rcx\n    movb $0, 24(%rax,%rcx)\n    leave\n    ret\n\nvice_str_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $16, %rsp\n    movq %rdi, -8(%rbp)\n    movq 16(%rdi), %rsi\n    leaq 24(%rdi), %rdi\n    call vice_str_new\n    leave\n    ret\n\nvice_print_str:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    cmpq $0, -16(%rbp)\n    je .Lpstr_out\n    movq stderr@GOTPCREL(%rip), %rax\n    movq (%rax), %rax\n    jmp .Lpstr_have\n.Lpstr_out:\n    movq stdout@GOTPCREL(%rip), %rax\n    movq (%rax), %rax\n.Lpstr_have:\n    movq %rax, -24(%rbp)\n    movq -8(%rbp), %rdi\n    addq $24, %rdi\n    movl $1, %esi\n    movq -8(%rbp), %rax\n    movq 16(%rax), %rdx\n    movq -24(%rbp), %rcx\n    call fwrite@PLT\n    leaq ");
     push(parts, nl);
@@ -1395,10 +1715,40 @@ fn emit_runtime(e_in: Emitter) -> Emitter {
     push(parts, "(%rip), %rdi\n    movl $9, %esi\n    call vice_str_new\n    movq %rax, -32(%rbp)\n    movl $32, %edi\n    movq -16(%rbp), %rsi\n    call vice_obj_new\n    movq $1, 16(%rax)\n    movq -32(%rbp), %rcx\n    movq %rcx, 24(%rax)\n    movq %rax, -24(%rbp)\n.Lrmf_cleanup:\n    movq -24(%rbp), %rax\n    leave\n    ret\n\nvice_args:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $80, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq vice_argc(%rip), %rdi\n    movq -8(%rbp), %rsi\n    movq -16(%rbp), %rdx\n    call vice_vec_new\n    movq %rax, -24(%rbp)\n    movq $0, -32(%rbp)\n.Largs_loop:\n    movq -32(%rbp), %rax\n    cmpq vice_argc(%rip), %rax\n    jge .Largs_done\n    movq vice_argv(%rip), %rcx\n    movq (%rcx,%rax,8), %rdi\n    movq %rdi, -40(%rbp)\n    call strlen@PLT\n    movq %rax, -48(%rbp)\n    movq -40(%rbp), %rdi\n    movq -48(%rbp), %rsi\n    call vice_str_new\n    movq -24(%rbp), %rdi\n    movq %rax, %rsi\n    movq -8(%rbp), %rdx\n    call vice_vec_push\n    movq %rax, -24(%rbp)\n    incq -32(%rbp)\n    jmp .Largs_loop\n.Largs_done:\n    movq -24(%rbp), %rax\n    leave\n    ret\n\nvice_get_env:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    leaq 24(%rdi), %rdi\n    call getenv@PLT\n    movq %rax, -24(%rbp)\n    testq %rax, %rax\n    je .Lge_none\n    movq %rax, %rdi\n    call strlen@PLT\n    movq %rax, -32(%rbp)\n    movq -24(%rbp), %rdi\n    movq -32(%rbp), %rsi\n    call vice_str_new\n    movq %rax, -40(%rbp)\n    movl $24, %edi\n    movq -16(%rbp), %rsi\n    call vice_obj_new\n    movq -40(%rbp), %rcx\n    movq %rcx, 16(%rax)\n    movq %rax, -48(%rbp)\n    jmp .Lge_cleanup\n.Lge_none:\n    movq -16(%rbp), %rax\n    movq 40(%rax), %rax\n    movq %rax, -48(%rbp)\n.Lge_cleanup:\n    movq -48(%rbp), %rax\n    leave\n    ret\n\nvice_buf_append:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq %rdx, -24(%rbp)\n    movq %rcx, -32(%rbp)\n    movq %r8, -40(%rbp)\n    movq -16(%rbp), %rax\n    movq (%rax), %rcx\n    movq %rcx, -48(%rbp)\n    addq %r8, %rcx\n    movq %rcx, -56(%rbp)\n    movq -24(%rbp), %rax\n    movq (%rax), %rdx\n    cmpq %rdx, %rcx\n    jle .Lba_copy\n    testq %rdx, %rdx\n    jne .Lba_dbl\n    movq $4, %rdx\n    jmp .Lba_grow\n.Lba_dbl:\n    shlq $1, %rdx\n.Lba_grow:\n    cmpq %rcx, %rdx\n    jge .Lba_have_cap\n    shlq $1, %rdx\n    jmp .Lba_grow\n.Lba_have_cap:\n    movq %rdx, -64(%rbp)\n    movq -8(%rbp), %rax\n    movq (%rax), %rdi\n    movq %rdx, %rsi\n    call realloc@PLT\n    movq -8(%rbp), %rcx\n    movq %rax, (%rcx)\n    movq -24(%rbp), %rcx\n    movq -64(%rbp), %rdx\n    movq %rdx, (%rcx)\n.Lba_copy:\n    movq -8(%rbp), %rax\n    movq (%rax), %rdi\n    addq -48(%rbp), %rdi\n    movq -32(%rbp), %rsi\n    movq -40(%rbp), %rdx\n    call memcpy@PLT\n    movq -16(%rbp), %rax\n    movq -56(%rbp), %rcx\n    movq %rcx, (%rax)\n    leave\n    ret\n\nvice_run_process:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $224, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq %rdx, -24(%rbp)\n    movq %rcx, -32(%rbp)\n    movq $0, -40(%rbp)\n    movq 16(%rsi), %rax\n    movq %rax, -48(%rbp)\n    movq %rax, %rdi\n    addq $2, %rdi\n    shlq $3, %rdi\n    call malloc@PLT\n    movq %rax, -40(%rbp)\n    movq -8(%rbp), %rcx\n    leaq 24(%rcx), %rdx\n    movq %rdx, (%rax)\n    movq $0, -184(%rbp)\n.Lrp_argv:\n    movq -184(%rbp), %rax\n    cmpq -48(%rbp), %rax\n    jge .Lrp_argv_done\n    movq -16(%rbp), %rcx\n    movq 32(%rcx), %rdx\n    movq (%rdx,%rax,8), %rdx\n    addq $24, %rdx\n    movq -40(%rbp), %rcx\n    movq %rdx, 8(%rcx,%rax,8)\n    incq -184(%rbp)\n    jmp .Lrp_argv\n.Lrp_argv_done:\n    movq -40(%rbp), %rax\n    movq -48(%rbp), %rcx\n    incq %rcx\n    movq $0, (%rax,%rcx,8)\n    leaq -208(%rbp), %rdi\n    call pipe@PLT\n    testl %eax, %eax\n    jne .Lrp_err\n    leaq -200(%rbp), %rdi\n    call pipe@PLT\n    testl %eax, %eax\n    jne .Lrp_err\n    leaq -216(%rbp), %rdi\n    call pipe@PLT\n    testl %eax, %eax\n    jne .Lrp_err\n    movl -212(%rbp), %edi\n    movl $2, %esi\n    movl $1, %edx\n    call fcntl@PLT\n    call fork@PLT\n    testq %rax, %rax\n    js .Lrp_err\n    jne .Lrp_parent\n    movl -204(%rbp), %edi\n    movl $1, %esi\n    call dup2@PLT\n    movl -196(%rbp), %edi\n    movl $2, %esi\n    call dup2@PLT\n    movl -208(%rbp), %edi\n    call close@PLT\n    movl -200(%rbp), %edi\n    call close@PLT\n    movl -204(%rbp), %edi\n    call close@PLT\n    movl -196(%rbp), %edi\n    call close@PLT\n    movl -216(%rbp), %edi\n    call close@PLT\n    movq -40(%rbp), %rax\n    movq (%rax), %rdi\n    movq -40(%rbp), %rsi\n    call execvp@PLT\n    movb $69, -220(%rbp)\n    movl -212(%rbp), %edi\n    leaq -220(%rbp), %rsi\n    movl $1, %edx\n    call write@PLT\n    movl -212(%rbp), %edi\n    call close@PLT\n    movl $127, %edi\n    call _exit@PLT\n    ud2\n.Lrp_parent:\n    movq %rax, -56(%rbp)\n    movl -204(%rbp), %edi\n    call close@PLT\n    movl -196(%rbp), %edi\n    call close@PLT\n    movl -212(%rbp), %edi\n    call close@PLT\n    movq $0, -88(%rbp)\n    movq $0, -96(%rbp)\n    movq $0, -104(%rbp)\n    movq $0, -112(%rbp)\n    movq $0, -120(%rbp)\n    movq $0, -128(%rbp)\n    movl $4096, %edi\n    call malloc@PLT\n    movq %rax, -136(%rbp)\n.Lrp_poll:\n    movl -208(%rbp), %eax\n    testl %eax, %eax\n    jns .Lrp_poll_continue\n    cmpl $0, -200(%rbp)\n    js .Lrp_done_io\n.Lrp_poll_continue:\n    movl -208(%rbp), %eax\n    movl %eax, -176(%rbp)\n    movw $1, -172(%rbp)\n    movw $0, -170(%rbp)\n    movl -200(%rbp), %eax\n    movl %eax, -168(%rbp)\n    movw $1, -164(%rbp)\n    movw $0, -162(%rbp)\n    leaq -176(%rbp), %rdi\n    movl $2, %esi\n    movl $-1, %edx\n    call poll@PLT\n    testl %eax, %eax\n    js .Lrp_poll_retry\n    cmpl $0, -176(%rbp)\n    js .Lrp_check_err\n    movzwl -170(%rbp), %eax\n    testl $0x1b, %eax\n    je .Lrp_check_err\n    movl -176(%rbp), %edi\n    movq -136(%rbp), %rsi\n    movl $4096, %edx\n    call read@PLT\n    testq %rax, %rax\n    jle .Lrp_out_eof\n    movq %rax, -192(%rbp)\n    leaq -88(%rbp), %rdi\n    leaq -96(%rbp), %rsi\n    leaq -104(%rbp), %rdx\n    movq -136(%rbp), %rcx\n    movq -192(%rbp), %r8\n    call vice_buf_append\n    jmp .Lrp_check_err\n.Lrp_out_eof:\n    movl -176(%rbp), %edi\n    call close@PLT\n    movl $-1, -208(%rbp)\n.Lrp_check_err:\n    cmpl $0, -168(%rbp)\n    js .Lrp_poll\n    movzwl -162(%rbp), %eax\n    testl $0x1b, %eax\n    je .Lrp_poll\n    movl -168(%rbp), %edi\n    movq -136(%rbp), %rsi\n    movl $4096, %edx\n    call read@PLT\n    testq %rax, %rax\n    jle .Lrp_err_eof\n    movq %rax, -192(%rbp)\n    leaq -112(%rbp), %rdi\n    leaq -120(%rbp), %rsi\n    leaq -128(%rbp), %rdx\n    movq -136(%rbp), %rcx\n    movq -192(%rbp), %r8\n    call vice_buf_append\n    jmp .Lrp_poll\n.Lrp_err_eof:\n    movl -168(%rbp), %edi\n    call close@PLT\n    movl $-1, -200(%rbp)\n    jmp .Lrp_poll\n.Lrp_poll_retry:\n    call __errno_location@PLT\n    cmpl $4, (%rax)\n    je .Lrp_poll\n.Lrp_done_io:\n    movq -136(%rbp), %rdi\n    call free@PLT\n    movq -56(%rbp), %rdi\n    leaq -64(%rbp), %rsi\n    xorl %edx, %edx\n    call waitpid@PLT\n    movl -216(%rbp), %edi\n    leaq -220(%rbp), %rsi\n    movl $1, %edx\n    call read@PLT\n    movq %rax, -192(%rbp)\n    movl -216(%rbp), %edi\n    call close@PLT\n    cmpq $0, -192(%rbp)\n    jg .Lrp_exec_failed\n    movq -64(%rbp), %rax\n    movl %eax, %ecx\n    andl $0x7f, %ecx\n    testl %ecx, %ecx\n    jne .Lrp_signaled\n    shrl $8, %eax\n    andl $0xff, %eax\n    movq %rax, -184(%rbp)\n    jmp .Lrp_build\n.Lrp_signaled:\n    movl -64(%rbp), %eax\n    andl $0x7f, %eax\n    addl $128, %eax\n    movq %rax, -184(%rbp)\n.Lrp_exec_failed:\n    movq -88(%rbp), %rdi\n    call free@PLT\n    movq -112(%rbp), %rdi\n    call free@PLT\n    jmp .Lrp_err\n.Lrp_build:\n    movq -88(%rbp), %rdi\n    movq -96(%rbp), %rsi\n    call vice_str_new\n    movq %rax, -136(%rbp)\n    movq -112(%rbp), %rdi\n    movq -120(%rbp), %rsi\n    call vice_str_new\n    movq %rax, -144(%rbp)\n    movq -88(%rbp), %rdi\n    call free@PLT\n    movq -112(%rbp), %rdi\n    call free@PLT\n    movl $40, %edi\n    movq -32(%rbp), %rsi\n    call vice_obj_new\n    movq %rax, -152(%rbp)\n    movq -184(%rbp), %rcx\n    movq %rcx, 16(%rax)\n    movq -136(%rbp), %rcx\n    movq %rcx, 24(%rax)\n    movq -144(%rbp), %rcx\n    movq %rcx, 32(%rax)\n    movl $32, %edi\n    movq -24(%rbp), %rsi\n    call vice_obj_new\n    movq $0, 16(%rax)\n    movq -152(%rbp), %rcx\n    movq %rcx, 24(%rax)\n    movq %rax, -160(%rbp)\n    jmp .Lrp_cleanup\n.Lrp_err:\n    leaq ");
     push(parts, errproc);
     push(parts, "(%rip), %rdi\n    movl $14, %esi\n    call vice_str_new\n    movq %rax, -136(%rbp)\n    movl $32, %edi\n    movq -24(%rbp), %rsi\n    call vice_obj_new\n    movq $1, 16(%rax)\n    movq -136(%rbp), %rcx\n    movq %rcx, 24(%rax)\n    movq %rax, -160(%rbp)\n.Lrp_cleanup:\n    movq -40(%rbp), %rdi\n    testq %rdi, %rdi\n    je .Lrp_no_argv_free\n    call free@PLT\n.Lrp_no_argv_free:\n    movq -160(%rbp), %rax\n    leave\n    ret\n");
-    e = e_push_text(e, join(parts, ""));
+    var rt = join(parts, "");
+    if (prog_uses_extra(e.prog)) {
+        rt = rt + "\nvice_write_stdout:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    addq $24, %rdi\n    movl $1, %esi\n    movq -8(%rbp), %rax\n    movq 16(%rax), %rdx\n    movq stdout@GOTPCREL(%rip), %rcx\n    movq (%rcx), %rcx\n    call fwrite@PLT\n    leave\n    ret\n\nvice_file_exists:\n    pushq %rbp\n    movq %rsp, %rbp\n    leaq 24(%rdi), %rdi\n    xorl %esi, %esi\n    call access@PLT\n    testl %eax, %eax\n    sete %al\n    movzbl %al, %eax\n    leave\n    ret\n\nvice_time_now_ms:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    xorl %edi, %edi\n    leaq -16(%rbp), %rsi\n    call clock_gettime@PLT\n    movq -16(%rbp), %rax\n    imulq $1000, %rax\n    movq %rax, -24(%rbp)\n    movq -8(%rbp), %rax\n    xorl %edx, %edx\n    movq $1000000, %rcx\n    divq %rcx\n    addq -24(%rbp), %rax\n    leave\n    ret\n\nvice_sleep_ms:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    testq %rdi, %rdi\n    jle .Lsleep_done\n    movq %rdi, %rax\n    xorl %edx, %edx\n    movq $1000, %rcx\n    divq %rcx\n    movq %rax, -16(%rbp)\n    imulq $1000000, %rdx\n    movq %rdx, -8(%rbp)\n    leaq -16(%rbp), %rdi\n    xorl %esi, %esi\n    call nanosleep@PLT\n.Lsleep_done:\n    leave\n    ret\n\nvice_read_line:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $4160, %rsp\n    movq %rdi, -8(%rbp)\n    movq stdin@GOTPCREL(%rip), %rax\n    movq (%rax), %rdx\n    leaq -4128(%rbp), %rdi\n    movl $4096, %esi\n    call fgets@PLT\n    testq %rax, %rax\n    je .Lrl_none\n    leaq -4128(%rbp), %rdi\n    call strlen@PLT\n    movq %rax, -16(%rbp)\n    cmpq $0, -16(%rbp)\n    jle .Lrl_build\n    movq -16(%rbp), %rcx\n    decq %rcx\n    movzbl -4128(%rbp,%rcx,1), %eax\n    cmpl $10, %eax\n    jne .Lrl_try_cr\n    movq %rcx, -16(%rbp)\n.Lrl_try_cr:\n    cmpq $0, -16(%rbp)\n    jle .Lrl_build\n    movq -16(%rbp), %rcx\n    decq %rcx\n    movzbl -4128(%rbp,%rcx,1), %eax\n    cmpl $13, %eax\n    jne .Lrl_build\n    movq %rcx, -16(%rbp)\n.Lrl_build:\n    leaq -4128(%rbp), %rdi\n    movq -16(%rbp), %rsi\n    call vice_str_new\n    movq %rax, -24(%rbp)\n    movl $24, %edi\n    movq -8(%rbp), %rsi\n    call vice_obj_new\n    movq -24(%rbp), %rcx\n    movq %rcx, 16(%rax)\n    leave\n    ret\n.Lrl_none:\n    movq -8(%rbp), %rax\n    movq 40(%rax), %rax\n    leave\n    ret\n";
+    }
+    e = e_push_text(e, rt);
     return e;
 }
-
+fn prog_uses_extra(p: IrProgram) -> bool {
+    var fi = 0;
+    while (fi<len(p.funcs)) {
+        let f = p.funcs[fi];
+        var bi = 0;
+        while (bi<len(f.blocks)) {
+            let b = f.blocks[bi];
+            var ii = 0;
+            while (ii<len(b.instructions)) {
+                match (b.instructions[ii]) {
+                    Inst::Call(c) => {
+                        let n = c.callee;
+                        if (n == "write_stdout" || n == "read_line" || n == "file_exists" || n == "time_now_ms" || n == "sleep_ms" || n == "exit_now") {
+                            return true;
+                        }
+                    }
+                    _ => {
+                    }
+                }
+                ii = ii + 1;
+            }
+            bi = bi + 1;
+        }
+        fi = fi + 1;
+    }
+    return false;
+}
 fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     var e = e_in;
     match (ty) {
@@ -1433,7 +1783,7 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
                 e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + to_string(id) + ":\n    .quad 0x4000000000000000\n    .quad vops_t" + to_string(id) + "\n.section .rodata\n");
             } else {
                 var i = 0;
-                while (i < len(vr.variants)) {
+                while (i<len(vr.variants)) {
                     if (len(vr.variants[i].fields) == 0) {
                         e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + to_string(id) + "_v" + to_string(i) + ":\n    .quad 0x4000000000000000\n    .quad vops_t" + to_string(id) + "\n    .quad " + to_string(i) + "\n.section .rodata\n");
                     }
@@ -1471,12 +1821,11 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     }
     return e;
 }
-
 fn emit_struct_drop(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_drop:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $16, %rsp\n    movq %rdi, -8(%rbp)\n");
     var i = 0;
-    while (i < len(fields)) {
+    while (i<len(fields)) {
         if (is_owned(fields[i])) {
             push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(16 + 8 * i) + "(%rax), %rdi\n    call vice_drop\n");
         }
@@ -1486,15 +1835,14 @@ fn emit_struct_drop(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     push(parts, "    movq -8(%rbp), %rdi\n    movq $" + to_string(size) + ", %rsi\n    call vice_obj_free\n    leave\n    ret\n\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bool) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
     if (tagless) {
         var pfields: Vec<Ty> = Vec::new();
         var vi = 0;
-        while (vi < len(variants)) {
-            if (len(variants[vi].fields) > 0) {
+        while (vi<len(variants)) {
+            if (len(variants[vi].fields)> 0) {
                 pfields = variants[vi].fields;
                 vi = len(variants);
             } else {
@@ -1503,7 +1851,7 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bo
         }
         push(parts, "vtype_t" + to_string(id) + "_drop:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $16, %rsp\n    movq %rdi, -8(%rbp)\n");
         var j = 0;
-        while (j < len(pfields)) {
+        while (j<len(pfields)) {
             if (is_owned(pfields[j])) {
                 push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(16 + 8 * j) + "(%rax), %rdi\n    call vice_drop\n");
             }
@@ -1514,17 +1862,17 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bo
     } else {
         push(parts, "vtype_t" + to_string(id) + "_drop:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $16, %rsp\n    movq %rdi, -8(%rbp)\n    movq 16(%rdi), %rcx\n");
         var i = 0;
-        while (i < len(variants)) {
+        while (i<len(variants)) {
             push(parts, "    cmpq $" + to_string(i) + ", %rcx\n    je .Ltdrop_" + to_string(id) + "_v" + to_string(i) + "\n");
             i = i + 1;
         }
         push(parts, "    jmp .Ltdrop_" + to_string(id) + "_free\n");
         i = 0;
-        while (i < len(variants)) {
+        while (i<len(variants)) {
             push(parts, ".Ltdrop_" + to_string(id) + "_v" + to_string(i) + ":\n");
             let fields = variants[i].fields;
             var j = 0;
-            while (j < len(fields)) {
+            while (j<len(fields)) {
                 if (is_owned(fields[j])) {
                     push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(24 + 8 * j) + "(%rax), %rdi\n    call vice_drop\n");
                 }
@@ -1535,8 +1883,10 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bo
         }
         var max_fields = 0;
         i = 0;
-        while (i < len(variants)) {
-            if (len(variants[i].fields) > max_fields) { max_fields = len(variants[i].fields); }
+        while (i<len(variants)) {
+            if (len(variants[i].fields)> max_fields) {
+                max_fields = len(variants[i].fields);
+            }
             i = i + 1;
         }
         let size = 24 + 8 * max_fields;
@@ -1545,13 +1895,12 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bo
     e = e_push_text(e, join(parts, ""));
     return e;
 }
-
 fn emit_struct_clone(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     var parts: Vec<String> = Vec::new();
     let size = 16 + 8 * len(fields);
     push(parts, "vtype_t" + to_string(id) + "_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq $" + to_string(size) + ", %rdi\n    leaq vops_t" + to_string(id) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n");
     var i = 0;
-    while (i < len(fields)) {
+    while (i<len(fields)) {
         let off = 16 + 8 * i;
         if (is_owned(fields[i])) {
             push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    call vice_dup\n    movq -16(%rbp), %rcx\n    movq %rax, " + to_string(off) + "(%rcx)\n");
@@ -1563,7 +1912,6 @@ fn emit_struct_clone(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     push(parts, "    movq -16(%rbp), %rax\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tl: TaglessB) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
@@ -1572,7 +1920,7 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tl: Tagles
         let size = 16 + 8 * len(fields);
         push(parts, "vtype_t" + to_string(id) + "_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    leaq vsingle_t" + to_string(id) + "(%rip), %rax\n    cmpq %rax, %rdi\n    jne .Ltclone_" + to_string(id) + "_alloc\n    movq %rdi, %rax\n    leave\n    ret\n.Ltclone_" + to_string(id) + "_alloc:\n    movq $" + to_string(size) + ", %rdi\n    leaq vops_t" + to_string(id) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n");
         var j = 0;
-        while (j < len(fields)) {
+        while (j<len(fields)) {
             let off = 16 + 8 * j;
             if (is_owned(fields[j])) {
                 push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    call vice_dup\n    movq -16(%rbp), %rcx\n    movq %rax, " + to_string(off) + "(%rcx)\n");
@@ -1585,25 +1933,27 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tl: Tagles
     } else {
         var max_fields = 0;
         var i = 0;
-        while (i < len(variants)) {
-            if (len(variants[i].fields) > max_fields) { max_fields = len(variants[i].fields); }
+        while (i<len(variants)) {
+            if (len(variants[i].fields)> max_fields) {
+                max_fields = len(variants[i].fields);
+            }
             i = i + 1;
         }
         let size = 24 + 8 * max_fields;
         push(parts, "vtype_t" + to_string(id) + "_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq $" + to_string(size) + ", %rdi\n    leaq vops_t" + to_string(id) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n    movq -8(%rbp), %rcx\n    movq 16(%rcx), %rdx\n    movq -16(%rbp), %rax\n    movq %rdx, 16(%rax)\n");
         push(parts, "    cmpq $0, %rdx\n    je .Ltclone_" + to_string(id) + "_v0\n");
         i = 1;
-        while (i < len(variants)) {
+        while (i<len(variants)) {
             push(parts, "    cmpq $" + to_string(i) + ", %rdx\n    je .Ltclone_" + to_string(id) + "_v" + to_string(i) + "\n");
             i = i + 1;
         }
         push(parts, "    jmp .Ltclone_" + to_string(id) + "_done\n");
         i = 0;
-        while (i < len(variants)) {
+        while (i<len(variants)) {
             push(parts, ".Ltclone_" + to_string(id) + "_v" + to_string(i) + ":\n");
             let fields = variants[i].fields;
             var j = 0;
-            while (j < len(fields)) {
+            while (j<len(fields)) {
                 let off = 24 + 8 * j;
                 if (is_owned(fields[j])) {
                     push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    call vice_dup\n    movq -16(%rbp), %rcx\n    movq %rax, " + to_string(off) + "(%rcx)\n");
@@ -1620,23 +1970,21 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tl: Tagles
     e = e_push_text(e, join(parts, ""));
     return e;
 }
-
 fn emit_array_drop(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_drop:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n");
-    if (is_owned(elem) && n > 0) {
+    if (is_owned(elem) && n> 0) {
         push(parts, "    movq $0, -16(%rbp)\n.Ltdrop_" + to_string(id) + "_loop:\n    cmpq $" + to_string(n) + ", -16(%rbp)\n    jge .Ltdrop_" + to_string(id) + "_free\n    movq -8(%rbp), %rax\n    movq -16(%rbp), %rcx\n    movq 24(%rax,%rcx,8), %rdi\n    call vice_drop\n    incq -16(%rbp)\n    jmp .Ltdrop_" + to_string(id) + "_loop\n");
     }
     let size = 24 + 8 * n;
     push(parts, ".Ltdrop_" + to_string(id) + "_free:\n    movq -8(%rbp), %rdi\n    movq $" + to_string(size) + ", %rsi\n    call vice_obj_free\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_array_clone(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     var parts: Vec<String> = Vec::new();
     let size = 24 + 8 * n;
     push(parts, "vtype_t" + to_string(id) + "_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $48, %rsp\n    movq %rdi, -8(%rbp)\n    movq $" + to_string(size) + ", %rdi\n    leaq vops_t" + to_string(id) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n    movq $" + to_string(n) + ", 16(%rax)\n");
-    if (n > 0) {
+    if (n> 0) {
         push(parts, "    movq $0, -24(%rbp)\n.Ltclone_" + to_string(id) + "_loop:\n    cmpq $" + to_string(n) + ", -24(%rbp)\n    jge .Ltclone_" + to_string(id) + "_done\n    movq -24(%rbp), %rcx\n");
         if (is_owned(elem)) {
             push(parts, "    movq -8(%rbp), %rax\n    movq 24(%rax,%rcx,8), %rdi\n    call vice_dup\n    movq -24(%rbp), %rcx\n    movq -16(%rbp), %rdx\n    movq %rax, 24(%rdx,%rcx,8)\n");
@@ -1648,7 +1996,6 @@ fn emit_array_clone(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     push(parts, ".Ltclone_" + to_string(id) + "_done:\n    movq -16(%rbp), %rax\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_vec_drop(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_drop:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $48, %rsp\n    movq %rdi, -8(%rbp)\n    movq 32(%rdi), %rax\n    movq %rax, -32(%rbp)\n");
@@ -1658,7 +2005,6 @@ fn emit_vec_drop(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     push(parts, ".Ltdrop_" + to_string(id) + "_free_data:\n    movq -32(%rbp), %rdi\n    call free@PLT\n    movq -8(%rbp), %rdi\n    movq $48, %rsi\n    call vice_obj_free\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_vec_clone(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    movq %rdi, -8(%rbp)\n    movq $48, %rdi\n    leaq vops_t" + to_string(id) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n    movq -8(%rbp), %rcx\n    movq 16(%rcx), %rdx\n    movq %rdx, -24(%rbp)\n    movq %rdx, 16(%rax)\n    movq %rdx, 24(%rax)\n    movq 40(%rcx), %rdx\n    movq %rdx, 40(%rax)\n    movq $0, 32(%rax)\n    cmpq $0, -24(%rbp)\n    jle .Ltclone_" + to_string(id) + "_done\n    movq -24(%rbp), %rdi\n    shlq $3, %rdi\n    call malloc@PLT\n    movq %rax, -48(%rbp)\n    movq -16(%rbp), %rcx\n    movq %rax, 32(%rcx)\n    movq $0, -32(%rbp)\n.Ltclone_" + to_string(id) + "_loop:\n    movq -32(%rbp), %rax\n    cmpq -24(%rbp), %rax\n    jge .Ltclone_" + to_string(id) + "_done\n    movq -8(%rbp), %rcx\n    movq 32(%rcx), %rdx\n    movq -32(%rbp), %rax\n    movq (%rdx,%rax,8), %rdi\n");
@@ -1670,7 +2016,6 @@ fn emit_vec_clone(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     push(parts, "    movq -48(%rbp), %rdx\n    movq -32(%rbp), %rcx\n    movq %rax, (%rdx,%rcx,8)\n    incq -32(%rbp)\n    jmp .Ltclone_" + to_string(id) + "_loop\n.Ltclone_" + to_string(id) + "_done:\n    movq -16(%rbp), %rax\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_map_drop(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_drop:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $48, %rsp\n    movq %rdi, -8(%rbp)\n    movq 32(%rdi), %rax\n    movq %rax, -32(%rbp)\n");
@@ -1687,7 +2032,6 @@ fn emit_map_drop(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     push(parts, ".Ltdrop_" + to_string(id) + "_free_data:\n    movq -32(%rbp), %rdi\n    call free@PLT\n    movq -8(%rbp), %rdi\n    movq $56, %rsi\n    call vice_obj_free\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_clone:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    movq %rdi, -8(%rbp)\n    movq $56, %rdi\n    leaq vops_t" + to_string(id) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n    movq -8(%rbp), %rcx\n    movq 16(%rcx), %rdx\n    movq %rdx, -24(%rbp)\n    movq %rdx, 16(%rax)\n    movq %rdx, 24(%rax)\n    movq 40(%rcx), %rdx\n    movq %rdx, 40(%rax)\n    movq 48(%rcx), %rdx\n    movq %rdx, 48(%rax)\n    movq $0, 32(%rax)\n    cmpq $0, -24(%rbp)\n    jle .Ltclone_" + to_string(id) + "_done\n    movq -24(%rbp), %rdi\n    shlq $4, %rdi\n    call malloc@PLT\n    movq %rax, -48(%rbp)\n    movq -16(%rbp), %rcx\n    movq %rax, 32(%rcx)\n    movq $0, -32(%rbp)\n.Ltclone_" + to_string(id) + "_loop:\n    movq -32(%rbp), %rax\n    cmpq -24(%rbp), %rax\n    jge .Ltclone_" + to_string(id) + "_done\n    movq -8(%rbp), %rcx\n    movq 32(%rcx), %rdx\n    movq -32(%rbp), %rax\n    shlq $4, %rax\n    addq %rax, %rdx\n    movq %rdx, -56(%rbp)\n    movq -48(%rbp), %rdx\n    movq -32(%rbp), %rax\n    shlq $4, %rax\n    addq %rax, %rdx\n    movq %rdx, -64(%rbp)\n");
@@ -1707,14 +2051,15 @@ fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     push(parts, "    movq -64(%rbp), %rdx\n    movq %rax, 8(%rdx)\n    incq -32(%rbp)\n    jmp .Ltclone_" + to_string(id) + "_loop\n.Ltclone_" + to_string(id) + "_done:\n    movq -16(%rbp), %rax\n    leave\n    ret\n\n");
     return e_push_text(e_in, join(parts, ""));
 }
-
 fn emit_struct_eq(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_eq:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n");
     var i = 0;
-    while (i < len(fields)) {
-        let tr = e_tid(e, fields[i]); e = tr.e; let fid = tr.val;
+    while (i<len(fields)) {
+        let tr = e_tid(e, fields[i]);
+        e = tr.e;
+        let fid = tr.val;
         let off = 16 + 8 * i;
         push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    movq -16(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rsi\n    call vtype_t" + to_string(fid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n");
         i = i + 1;
@@ -1723,21 +2068,26 @@ fn emit_struct_eq(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     e = e_push_text(e, join(parts, ""));
     return e;
 }
-
 fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bool) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
     if (tagless) {
         var pfields: Vec<Ty> = Vec::new();
         var vi = 0;
-        while (vi < len(variants)) {
-            if (len(variants[vi].fields) > 0) { pfields = variants[vi].fields; vi = len(variants); }
-            else { vi = vi + 1; }
+        while (vi<len(variants)) {
+            if (len(variants[vi].fields)> 0) {
+                pfields = variants[vi].fields;
+                vi = len(variants);
+            } else {
+                vi = vi + 1;
+            }
         }
         push(parts, "vtype_t" + to_string(id) + "_eq:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    cmpq %rsi, %rdi\n    je .Lteq_" + to_string(id) + "_true\n    leaq vsingle_t" + to_string(id) + "(%rip), %rcx\n    cmpq %rcx, %rdi\n    je .Lteq_" + to_string(id) + "_false\n    cmpq %rcx, %rsi\n    je .Lteq_" + to_string(id) + "_false\n");
         var j = 0;
-        while (j < len(pfields)) {
-            let tr = e_tid(e, pfields[j]); e = tr.e; let fid = tr.val;
+        while (j<len(pfields)) {
+            let tr = e_tid(e, pfields[j]);
+            e = tr.e;
+            let fid = tr.val;
             let off = 16 + 8 * j;
             push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    movq -16(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rsi\n    call vtype_t" + to_string(fid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n");
             j = j + 1;
@@ -1746,18 +2096,20 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bool
     } else {
         push(parts, "vtype_t" + to_string(id) + "_eq:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq 16(%rdi), %rax\n    cmpq 16(%rsi), %rax\n    jne .Lteq_" + to_string(id) + "_false\n    cmpq $0, %rax\n    je .Lteq_" + to_string(id) + "_v0\n");
         var i = 1;
-        while (i < len(variants)) {
+        while (i<len(variants)) {
             push(parts, "    cmpq $" + to_string(i) + ", %rax\n    je .Lteq_" + to_string(id) + "_v" + to_string(i) + "\n");
             i = i + 1;
         }
         push(parts, "    jmp .Lteq_" + to_string(id) + "_false\n");
         i = 0;
-        while (i < len(variants)) {
+        while (i<len(variants)) {
             push(parts, ".Lteq_" + to_string(id) + "_v" + to_string(i) + ":\n");
             let fields = variants[i].fields;
             var j = 0;
-            while (j < len(fields)) {
-                let tr = e_tid(e, fields[j]); e = tr.e; let fid = tr.val;
+            while (j<len(fields)) {
+                let tr = e_tid(e, fields[j]);
+                e = tr.e;
+                let fid = tr.val;
                 let off = 24 + 8 * j;
                 push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    movq -16(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rsi\n    call vtype_t" + to_string(fid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n");
                 j = j + 1;
@@ -1770,51 +2122,58 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariantB>, tagless: bool
     e = e_push_text(e, join(parts, ""));
     return e;
 }
-
 fn emit_array_eq(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     var e = e_in;
-    let tr = e_tid(e, elem); e = tr.e; let eid = tr.val;
+    let tr = e_tid(e, elem);
+    e = tr.e;
+    let eid = tr.val;
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + to_string(id) + "_eq:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $48, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n");
-    if (n > 0) {
+    if (n> 0) {
         push(parts, "    movq $0, -24(%rbp)\n.Lteq_" + to_string(id) + "_loop:\n    cmpq $" + to_string(n) + ", -24(%rbp)\n    jge .Lteq_" + to_string(id) + "_true\n    movq -8(%rbp), %rax\n    movq -24(%rbp), %rcx\n    movq 24(%rax,%rcx,8), %rdi\n    movq -16(%rbp), %rax\n    movq 24(%rax,%rcx,8), %rsi\n    call vtype_t" + to_string(eid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n    incq -24(%rbp)\n    jmp .Lteq_" + to_string(id) + "_loop\n");
     }
     push(parts, ".Lteq_" + to_string(id) + "_true:\n    movl $1, %eax\n    leave\n    ret\n.Lteq_" + to_string(id) + "_false:\n    xorl %eax, %eax\n    leave\n    ret\n\n");
     return e_push_text(e, join(parts, ""));
 }
-
 fn emit_vec_eq(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var e = e_in;
-    let tr = e_tid(e, elem); e = tr.e; let eid = tr.val;
+    let tr = e_tid(e, elem);
+    e = tr.e;
+    let eid = tr.val;
     let s = "vtype_t" + to_string(id) + "_eq:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $48, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq 16(%rdi), %rax\n    cmpq 16(%rsi), %rax\n    jne .Lteq_" + to_string(id) + "_false\n    movq %rax, -24(%rbp)\n    movq $0, -32(%rbp)\n.Lteq_" + to_string(id) + "_loop:\n    movq -32(%rbp), %rax\n    cmpq -24(%rbp), %rax\n    jge .Lteq_" + to_string(id) + "_true\n    movq -8(%rbp), %rcx\n    movq 32(%rcx), %rdx\n    movq (%rdx,%rax,8), %rdi\n    movq -16(%rbp), %rcx\n    movq 32(%rcx), %rdx\n    movq (%rdx,%rax,8), %rsi\n    call vtype_t" + to_string(eid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n    incq -32(%rbp)\n    jmp .Lteq_" + to_string(id) + "_loop\n.Lteq_" + to_string(id) + "_true:\n    movl $1, %eax\n    leave\n    ret\n.Lteq_" + to_string(id) + "_false:\n    xorl %eax, %eax\n    leave\n    ret\n\n";
     return e_push_text(e, s);
 }
-
 fn emit_map_eq(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var e = e_in;
-    let kr = e_tid(e, k); e = kr.e; let kid = kr.val;
-    let vr = e_tid(e, v); e = vr.e; let vid = vr.val;
+    let kr = e_tid(e, k);
+    e = kr.e;
+    let kid = kr.val;
+    let vr = e_tid(e, v);
+    e = vr.e;
+    let vid = vr.val;
     let s = "vtype_t" + to_string(id) + "_eq:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq 16(%rdi), %rax\n    cmpq 16(%rsi), %rax\n    jne .Lteq_" + to_string(id) + "_false\n    movq %rax, -24(%rbp)\n    movq $0, -32(%rbp)\n.Lteq_" + to_string(id) + "_loop:\n    movq -32(%rbp), %rax\n    cmpq -24(%rbp), %rax\n    jge .Lteq_" + to_string(id) + "_true\n    movq %rax, %rcx\n    shlq $4, %rcx\n    movq -8(%rbp), %rdx\n    movq 32(%rdx), %r8\n    addq %rcx, %r8\n    movq %r8, -40(%rbp)\n    movq -16(%rbp), %rdx\n    movq 32(%rdx), %r9\n    addq %rcx, %r9\n    movq %r9, -48(%rbp)\n    movq -40(%rbp), %rax\n    movq (%rax), %rdi\n    movq -48(%rbp), %rax\n    movq (%rax), %rsi\n    call vtype_t" + to_string(kid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n    movq -40(%rbp), %rax\n    movq 8(%rax), %rdi\n    movq -48(%rbp), %rax\n    movq 8(%rax), %rsi\n    call vtype_t" + to_string(vid) + "_eq\n    testq %rax, %rax\n    je .Lteq_" + to_string(id) + "_false\n    incq -32(%rbp)\n    jmp .Lteq_" + to_string(id) + "_loop\n.Lteq_" + to_string(id) + "_true:\n    movl $1, %eax\n    leave\n    ret\n.Lteq_" + to_string(id) + "_false:\n    xorl %eax, %eax\n    leave\n    ret\n\n";
     return e_push_text(e, s);
 }
-
 fn emit_closure_helpers(e_in: Emitter) -> Emitter {
     var e = e_in;
     var ids = sort_i64_b(e.closure_ids);
     var ki = 0;
-    while (ki < len(ids)) {
+    while (ki<len(ids)) {
         let lid = ids[ki];
         var caps: Vec<Ty> = Vec::new();
         match (get(e.closures, to_string(lid))) {
-            Option::Some(ci) => { caps = ci.caps; }
-            Option::None => {}
+            Option::Some(ci) => {
+                caps = ci.caps;
+            }
+            Option::None => {
+            }
         }
         let size = 24 + 8 * len(caps);
         e = e_push_rod(e, ".section .data\n.align 8\nvops_lambda_" + to_string(lid) + ":\n    .quad vice_dup\n    .quad vice_drop\n    .quad lambda_clone_" + to_string(lid) + "\n    .quad lambda_eq_" + to_string(lid) + "\n    .quad lambda_drop_" + to_string(lid) + "\n.section .rodata\n");
         var parts: Vec<String> = Vec::new();
         push(parts, "lambda_drop_" + to_string(lid) + ":\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $16, %rsp\n    movq %rdi, -8(%rbp)\n");
         var i = 0;
-        while (i < len(caps)) {
+        while (i<len(caps)) {
             if (is_owned(caps[i])) {
                 push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(24 + 8 * i) + "(%rax), %rdi\n    call vice_drop\n");
             }
@@ -1823,7 +2182,7 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
         push(parts, "    movq -8(%rbp), %rdi\n    movq $" + to_string(size) + ", %rsi\n    call vice_obj_free\n    leave\n    ret\n\n");
         push(parts, "lambda_clone_" + to_string(lid) + ":\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq $" + to_string(size) + ", %rdi\n    leaq vops_lambda_" + to_string(lid) + "(%rip), %rsi\n    call vice_obj_new\n    movq %rax, -16(%rbp)\n    movq -8(%rbp), %rcx\n    movq 16(%rcx), %rdx\n    movq %rdx, 16(%rax)\n");
         i = 0;
-        while (i < len(caps)) {
+        while (i<len(caps)) {
             let off = 24 + 8 * i;
             if (is_owned(caps[i])) {
                 push(parts, "    movq -8(%rbp), %rax\n    movq " + to_string(off) + "(%rax), %rdi\n    call vice_dup\n    movq -16(%rbp), %rcx\n    movq %rax, " + to_string(off) + "(%rcx)\n");
@@ -1839,56 +2198,59 @@ fn emit_closure_helpers(e_in: Emitter) -> Emitter {
     }
     return e;
 }
-
 fn sort_i64_b(v: Vec<i64>) -> Vec<i64> {
     var out = v;
     var i = 1;
-    while (i < len(out)) {
+    while (i<len(out)) {
         let key = out[i];
         var j = i - 1;
         var placing = true;
         while (j >= 0 && placing) {
-            if (out[j] > key) { out[j + 1] = out[j]; j = j - 1; }
-            else { placing = false; }
+            if (out[j]> key) {
+                out[j + 1] = out[j];
+                j = j - 1;
+            } else {
+                placing = false;
+            }
         }
         out[j + 1] = key;
         i = i + 1;
     }
     return out;
 }
-
 fn is_digit_b(b: i64) -> bool {
     return b >= 48 && b <= 57;
 }
-
 fn extract_self_obj_name() -> String {
     let av = args();
     if (len(av) == 0) {
         return "";
     }
     match (read_file(av[0])) {
-        Result::Err(_) => { return ""; }
+        Result::Err(_) => {
+            return "";
+        }
         Result::Ok(bin) => {
             let n = len(bin);
             var i = 0;
             var found = "";
             var looping = true;
-            while (i + 5 < n && looping) {
+            while (i + 5<n && looping) {
                 if (byte_at(bin, i) == 118 && byte_at(bin, i + 1) == 105 && byte_at(bin, i + 2) == 99 && byte_at(bin, i + 3) == 101 && byte_at(bin, i + 4) == 45) {
                     var j = i + 5;
                     var d1 = 0;
-                    while (j < n && is_digit_b(byte_at(bin, j))) {
+                    while (j<n && is_digit_b(byte_at(bin, j))) {
                         j = j + 1;
                         d1 = d1 + 1;
                     }
-                    if (d1 > 0 && j < n && byte_at(bin, j) == 45) {
+                    if (d1> 0 && j<n && byte_at(bin, j) == 45) {
                         j = j + 1;
                         var d2 = 0;
-                        while (j < n && is_digit_b(byte_at(bin, j))) {
+                        while (j<n && is_digit_b(byte_at(bin, j))) {
                             j = j + 1;
                             d2 = d2 + 1;
                         }
-                        if (d2 > 0 && j + 1 < n && byte_at(bin, j) == 46 && byte_at(bin, j + 1) == 111) {
+                        if (d2> 0 && j + 1<n && byte_at(bin, j) == 46 && byte_at(bin, j + 1) == 111) {
                             let end = j + 2;
                             var ok_end = false;
                             if (end >= n) {
@@ -1899,7 +2261,7 @@ fn extract_self_obj_name() -> String {
                             if (ok_end) {
                                 var parts: Vec<String> = Vec::new();
                                 var k = i;
-                                while (k < end) {
+                                while (k<end) {
                                     push(parts, from_byte(byte_at(bin, k)));
                                     k = k + 1;
                                 }
@@ -1917,26 +2279,56 @@ fn extract_self_obj_name() -> String {
         }
     }
 }
-
+fn remove_dir(dir: String) {
+    var rargs: Vec<String> = Vec::new();
+    push(rargs, dir);
+    match (run_process("rmdir", rargs)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(_) => {
+        }
+    }
+}
+fn make_obj_dir() -> String {
+    var margs: Vec<String> = Vec::new();
+    push(margs, "-d");
+    push(margs, "/tmp/vice-XXXXXX");
+    match (run_process("mktemp", margs)) {
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                return "";
+            }
+            return str_trim(r.stdout);
+        }
+        Result::Err(_) => {
+            return "";
+        }
+    }
+}
 fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
     let asm = emit_asm(prog, src);
     var obj_base = extract_self_obj_name();
     if (len(obj_base) == 0) {
         obj_base = "vice-obj.o";
     }
-    let obj_dir = output + ".objdir";
+    let obj_dir = make_obj_dir();
+    if (len(obj_dir) == 0) {
+        return BuildOk {
+            ok: false, err: "create temp dir: mktemp -d failed"
+        };
+    }
     let asm_path = obj_dir + "/code.s";
     let obj_path = obj_dir + "/" + obj_base;
-    var mkargs: Vec<String> = Vec::new();
-    push(mkargs, "-p");
-    push(mkargs, obj_dir);
-    match (run_process("mkdir", mkargs)) {
-        Result::Ok(_) => {}
-        Result::Err(e) => { return BuildOk { ok: false, err: "create temp dir: " + e }; }
-    }
     match (write_file(asm_path, asm)) {
-        Result::Err(e) => { return BuildOk { ok: false, err: "write assembly: " + e }; }
-        Result::Ok(_) => {}
+        Result::Err(e) => {
+            let ig = remove_file(asm_path);
+            remove_dir(obj_dir);
+            return BuildOk {
+                ok: false, err: "write assembly: " + e
+            };
+        }
+        Result::Ok(_) => {
+        }
     }
     var aargs: Vec<String> = Vec::new();
     push(aargs, "--64");
@@ -1946,13 +2338,19 @@ fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
     match (run_process("as", aargs)) {
         Result::Err(e) => {
             let ig = remove_file(asm_path);
-            return BuildOk { ok: false, err: "run assembler `as`: " + e };
+            remove_dir(obj_dir);
+            return BuildOk {
+                ok: false, err: "run assembler `as`: " + e
+            };
         }
         Result::Ok(r) => {
             let ig = remove_file(asm_path);
             if (r.code != 0) {
                 let ig2 = remove_file(obj_path);
-                return BuildOk { ok: false, err: "assembler failed:\n" + r.stderr };
+                remove_dir(obj_dir);
+                return BuildOk {
+                    ok: false, err: "assembler failed:\n" + r.stderr
+                };
             }
         }
     }
@@ -1963,20 +2361,22 @@ fn backend_build(prog: IrProgram, src: String, output: String) -> BuildOk {
     match (run_process("cc", cargs)) {
         Result::Err(e) => {
             let ig = remove_file(obj_path);
-            return BuildOk { ok: false, err: "run linker `cc`: " + e };
+            remove_dir(obj_dir);
+            return BuildOk {
+                ok: false, err: "run linker `cc`: " + e
+            };
         }
         Result::Ok(r) => {
             let ig = remove_file(obj_path);
+            remove_dir(obj_dir);
             if (r.code != 0) {
-                return BuildOk { ok: false, err: "linker failed:\n" + r.stderr };
+                return BuildOk {
+                    ok: false, err: "linker failed:\n" + r.stderr
+                };
             }
         }
     }
-    var rmargs: Vec<String> = Vec::new();
-    push(rmargs, obj_dir);
-    match (run_process("rmdir", rmargs)) {
-        Result::Ok(_) => {}
-        Result::Err(_) => {}
-    }
-    return BuildOk { ok: true, err: "" };
+    return BuildOk {
+        ok: true, err: ""
+    };
 }

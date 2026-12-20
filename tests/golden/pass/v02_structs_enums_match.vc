@@ -1,0 +1,26 @@
+struct Point { x: i64, y: i64, }
+enum Shape { Circle(i64), Rect(i64, i64), Empty, }
+enum F { A, B, }
+fn area(shape: Shape) -> i64 {
+    var result = 0;
+    match (shape) {
+        Shape::Circle(r) => { result = 3 * r * r; }
+        Shape::Rect(w, h) => { result = w * h; }
+        Shape::Empty => { result = 0; }
+    }
+    return result;
+}
+fn main() {
+    var p = Point { x: 1, y: 2, };
+    let alias = p;
+    p.y = 5;
+    print(p.y);
+    print(alias.y);
+    print(area(Shape::Circle(2)));
+    print(area(Shape::Rect(2, 3)));
+    print(area(Shape::Empty));
+    match (F::A) {
+        F::A => { print("wild-ok"); }
+        _ => { }
+    }
+}

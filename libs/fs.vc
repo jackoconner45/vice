@@ -1,0 +1,13 @@
+// Filesystem helpers.
+fn read(path: String) -> Result<String, String> {
+    return read_file(path);
+}
+fn write(path: String, contents: String) -> Result<(), String> {
+    return write_file(path, contents);
+}
+fn delete(path: String) -> Result<(), String> {
+    return remove_file(path);
+}
+fn exists(path: String) -> bool {
+    return file_exists(path);
+}

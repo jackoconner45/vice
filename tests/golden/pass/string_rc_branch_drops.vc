@@ -1,0 +1,13 @@
+fn id(s: String) -> String { return s; }
+fn maybe(flag: bool, s: String) {
+    if (flag) { print(s); }
+}
+fn twice(s: String) {
+    print(id(s));
+    print(id(s));
+}
+fn main() {
+    maybe(true, "shown");
+    maybe(false, "hidden");
+    twice("dup");
+}

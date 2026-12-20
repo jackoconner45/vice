@@ -1,0 +1,10 @@
+trait Show { fn show(x: Self) -> String; }
+impl Show for i64 { fn show(x: i64) -> String { return to_string(x); } }
+impl Show for String { fn show(x: String) -> String { return "str:" + x; } }
+fn render<T: Show>(x: T) -> String { return Show::show(x); }
+fn main() {
+    print(Show::show(5));
+    print(Show::show("hi"));
+    print(render(9));
+    print(render("yo"));
+}

@@ -1,0 +1,10 @@
+fn main() {
+    let a = args();
+    print(len(a));
+    print(a[1]);
+    match (get_env("VICE_TEST_VAR")) {
+        Option::Some(v) => { print(v); }
+        Option::None => { print("none"); }
+    }
+    exit(5);
+}

@@ -1,0 +1,33 @@
+fn fib(n: i64) -> i64 {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+fn add8(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) -> i64 {
+    return a + b + c + d + e + f + g + h;
+}
+fn half(x: f64) -> f64 { return x / 2.0; }
+fn echo(s: String) -> String { return s; }
+fn main() {
+    print(fib(10));
+    var i = 0;
+    var sum = 0;
+    while (i < 5) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    print(sum);
+    print(1 + 2 * 3);
+    print(10 / 2 - 3);
+    print(1.5 + 2.25);
+    print(true && !false);
+    print(-2 * 3);
+    print("a" == "a");
+    var x = 2;
+    if (x == 1) { print("one"); } else if (x == 2) { print("two"); } else { print("other"); }
+    print(add8(1, 2, 3, 4, 5, 6, 7, 8));
+    print(half(7.5));
+    print(echo("native"));
+    print(7 % 3);
+    print(-3.5);
+    print(2.0 >= 2.0);
+}

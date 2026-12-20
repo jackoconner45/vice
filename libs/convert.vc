@@ -1,0 +1,33 @@
+// Type conversion helpers.
+fn parseInt(s: String) -> Option<i64> {
+    return to_i64(s);
+}
+fn parseFloat(s: String) -> Option<f64> {
+    return to_f64(s);
+}
+trait Text {
+    fn text(x: Self) -> String;
+}
+impl Text for i64 {
+    fn text(x: i64) -> String {
+        return to_string(x);
+    }
+}
+impl Text for f64 {
+    fn text(x: f64) -> String {
+        return to_string(x);
+    }
+}
+impl Text for bool {
+    fn text(x: bool) -> String {
+        return to_string(x);
+    }
+}
+impl Text for String {
+    fn text(x: String) -> String {
+        return x;
+    }
+}
+fn toString<T: Text>(x: T) -> String {
+    return Text::text(x);
+}

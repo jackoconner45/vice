@@ -1,0 +1,79 @@
+// Byte-oriented string manipulation helpers.
+fn find_from(s: String, needle: String, start: i64) -> i64 {
+    let n = len(s);
+    let m = len(needle);
+    if (m == 0) {
+        return start;
+    }
+    if (m > n) {
+        return- 1;
+    }
+    var i = start;
+    while (i + m <= n) {
+        if (slice(s, i, i + m) == needle) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn split(s: String, sep: String) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    if (len(sep) == 0) {
+        push(out, s);
+        return out;
+    }
+    let n = len(s);
+    var start = 0;
+    var idx = find_from(s, sep, start);
+    while (idx >= 0) {
+        push(out, slice(s, start, idx));
+        start = idx + len(sep);
+        idx = find_from(s, sep, start);
+    }
+    push(out, slice(s, start, n));
+    return out;
+}
+fn replace(s: String, from: String, to: String) -> String {
+    if (len(from) == 0) {
+        return s;
+    }
+    var parts: Vec<String> = Vec::new();
+    let n = len(s);
+    var start = 0;
+    var idx = find_from(s, from, start);
+    while (idx >= 0) {
+        push(parts, slice(s, start, idx));
+        push(parts, to);
+        start = idx + len(from);
+        idx = find_from(s, from, start);
+    }
+    push(parts, slice(s, start, n));
+    return join(parts, "");
+}
+fn trim(s: String) -> String {
+    var a = 0;
+    var b = len(s);
+    var trimming = true;
+    while (a<b && trimming) {
+        let c = byte_at(s, a);
+        if (c == 32 || c == 9 || c == 10 || c == 13) {
+            a = a + 1;
+        } else {
+            trimming = false;
+        }
+    }
+    trimming = true;
+    while (b> a && trimming) {
+        let c = byte_at(s, b - 1);
+        if (c == 32 || c == 9 || c == 10 || c == 13) {
+            b = b - 1;
+        } else {
+            trimming = false;
+        }
+    }
+    return slice(s, a, b);
+}
+fn contains(s: String, needle: String) -> bool {
+    return find_from(s, needle, 0) >= 0;
+}
