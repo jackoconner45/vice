@@ -827,15 +827,23 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
         zi = zi + 1;
     }
     var flat: Vec<i64> = Vec::new();
+    var prev: Vec<i64> = Vec::new();
+    var has_prev = false;
+    var prev_start = 0;
     var i = m - 1;
     while (i >= 0) {
-        starts[i] = len(flat);
-        lens[i] = len(live);
-        var k = 0;
-        while (k<len(live)) {
-            push(flat, live[k]);
-            k = k + 1;
+        if (!has_prev || live != prev) {
+            prev_start = len(flat);
+            prev = live;
+            has_prev = true;
+            var k = 0;
+            while (k<len(live)) {
+                push(flat, live[k]);
+                k = k + 1;
+            }
         }
+        starts[i] = prev_start;
+        lens[i] = len(live);
         live = live_update(f, b.instructions[i], live);
         i = i - 1;
     }
