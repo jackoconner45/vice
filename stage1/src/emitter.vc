@@ -154,6 +154,7 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
 }
 fn e_push_text(e_in: Emitter, s: String) -> Emitter {
     var e = e_in;
+    // Detach through the empty buffer so push mutates a unique vector, not a COW copy.
     var v = e.text;
     e.text = e.empty_strs;
     push(v, s);

@@ -123,6 +123,7 @@ struct TestEntry {
 }
 fn l_alloc_slot(l_in: Lowerer, ty: Ty) -> Lowerer {
     var l = l_in;
+    // Detach through the empty buffer so push mutates a unique vector, not a COW copy.
     var slots = l.slots;
     l.slots = l.e_slots;
     let slot = len(slots);

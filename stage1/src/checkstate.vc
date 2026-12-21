@@ -377,6 +377,7 @@ fn empty_sig() -> Sig {
 fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {
     var c = ck_in;
     if (c.diag_count<20) {
+        // Detach through the empty buffer so push mutates a unique vector, not a COW copy.
         var ds = c.diags;
         c.diags = c.empty_diags;
         push(ds, d);

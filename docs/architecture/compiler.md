@@ -128,6 +128,37 @@ against a static unit singleton. Keep constructor, pattern test, field
 offsets and type helpers consistent when changing layouts; the concrete
 layouts are recorded in [the native ABI](native-abi.md).
 
+## Performance invariants
+
+Value semantics and copy-on-write make direct mutation of a shared
+aggregate field copy it. Hot state updates in `checkstate`, `checker`,
+`emitter`, `parser`, `lower`, `ownership` and `ir` therefore temporarily
+detach a field through an empty buffer before mutating its local copy:
+`var keys = c.sig_keys; c.sig_keys = c.empty_strs; push(keys, k);
+c.sig_keys = keys;`. This gives the local variable unique ownership so the
+update happens in place; `Map::new()` plays the same role for map fields.
+The extra assignments and empty-buffer fields are intentional. Do not
+remove them or add per-node copies without before/after compile and runtime
+measurements recorded per [the maintenance guide](../development/maintenance.md),
+within `./dev bench compiler` and the [compiler baseline](../../bench/results/COMPILER.md).
+
+## Code organization review
+
+The extraction leaves four modules above the 1,200-line review prompt:
+`checker` (core expression, statement and declaration checking plus the
+builtin dispatch chain), `loader` (module graph, source map and diagnostic
+resolution), `lower` (one-pass AST-to-IR lowering) and `parser`
+(recursive-descent grammar productions). Each is one cohesive responsibility;
+`checkstate`, `generics` and `traits` were separated from `checker`, and
+`verify_tests` was separated from `verify` to keep the verifier under the
+review size. `check_builtin`, `lex`, `check_full`, `transform_inst` and the
+assembly emitters exceed the function prompt because they are cohesive
+dispatch tables, lexer/state machines or emitted assembly sources. No
+standalone optimizer passes exist today; add an optimizer module only when
+a pass owns its own state, rules and tests. Split a large module or function
+when an independent responsibility with a clear interface appears, not
+just to satisfy a line count.
+
 ## Bootstrap boundary
 
 The [bootstrap gate](../../scripts/bootstrap_gate.sh) rebuilds the same

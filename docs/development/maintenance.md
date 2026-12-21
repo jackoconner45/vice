@@ -30,6 +30,9 @@ scope; the [compiler and bootstrap baseline](../../bench/results/COMPILER.md)
 records compile, bootstrap, module-overhead and profile measurements.
 A runtime run writes reports to `build/reports/bench/`. Review both files
 before committing an intentional `--record` update under `bench/results/`.
+Removing an ownership-detach buffer, adding a compiler-stage copy or adding
+an extra state transition requires before/after compile and runtime
+measurements; keep the result in `bench/results/` or `build/reports/`.
 
 To profile a compiler build with Linux perf, run the following where local
 perf permissions allow it. Keep raw samples in this checkout.
