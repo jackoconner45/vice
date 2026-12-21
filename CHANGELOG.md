@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The active compiler is split into flat modules under `compiler/`, with
+  readable GNU assembly runtime/emit sources, an IR ownership verifier behind
+  `VICE_VERIFY_IR=1`, iterative deep destruction (with the approved stage0
+  runtime baseline refresh), UTF-8-safe string search and bounded numeric
+  edge cases.
+- Tests are grouped by language, diagnostics, runtime, compiler, stdlib,
+  integration and regression; benchmarks include large-map scaling and a
+  compute-throughput report; generated property tests, bootstrap
+  reproducibility and release/install checks are automated.
+- Compatibility, deprecation and release rules are recorded in the
+  [decision records](docs/decisions/compatibility.md); tooling scalability is
+  evaluated in [tooling decisions](docs/decisions/tooling.md).
 - `vice create NAME` generates a project with a manifest and a runnable entry file.
 - Concurrent builds, runs and tests use private temporary directories under
   `TMPDIR` or `/tmp`. The compiler no longer writes a sibling `.vobj` cache.

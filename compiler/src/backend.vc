@@ -1,0 +1,129 @@
+use diag::{LineIndex};
+use ir::{IrProgram};
+use x86_64::{emit_asm};
+struct BuildOk {
+    ok: bool,
+    err: String,
+}
+fn is_digit_b(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+fn extract_self_obj_name() -> String {
+    let av = args();
+    if (len(av) == 0) {
+        return "";
+    }
+    match (read_file(av[0])) {
+        Result::Err(_) => {
+            return "";
+        }
+        Result::Ok(bin) => {
+            let n = len(bin);
+            // The object-name symbol lives near the end of the binary; scan
+            // backwards so we do not walk the whole executable each build.
+            var i = n - 6;
+            var found = "";
+            var looping = true;
+            while (i >= 0 && looping) {
+                if (byte_at(bin, i) == 118 && byte_at(bin, i + 1) == 105 && byte_at(bin, i + 2) == 99 && byte_at(bin, i + 3) == 101 && byte_at(bin, i + 4) == 45) {
+                    var j = i + 5;
+                    var d1 = 0;
+                    while (j<n && is_digit_b(byte_at(bin, j))) {
+                        j = j + 1;
+                        d1 = d1 + 1;
+                    }
+                    if (d1> 0 && j < n && byte_at(bin, j) == 45) {
+                        j = j + 1;
+                        var d2 = 0;
+                        while (j<n && is_digit_b(byte_at(bin, j))) {
+                            j = j + 1;
+                            d2 = d2 + 1;
+                        }
+                        if (d2> 0 && j + 1 < n && byte_at(bin, j) == 46 && byte_at(bin, j + 1) == 111) {
+                            let end = j + 2;
+                            var ok_end = false;
+                            if (end >= n) {
+                                ok_end = true;
+                            } else if (byte_at(bin, end) == 0) {
+                                ok_end = true;
+                            }
+                            if (ok_end) {
+                                var parts: Vec<String> = Vec::new();
+                                var k = i;
+                                while (k<end) {
+                                    push(parts, from_byte(byte_at(bin, k)));
+                                    k = k + 1;
+                                }
+                                found = join(parts, "");
+                                looping = false;
+                            }
+                        }
+                    }
+                }
+                if (looping) {
+                    i = i - 1;
+                }
+            }
+            return found;
+        }
+    }
+}
+fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, base: String) -> BuildOk {
+    var obj_base = extract_self_obj_name();
+    if (len(obj_base) == 0) {
+        obj_base = "vice-obj.o";
+    }
+    let asm = emit_asm(prog, src, obj_base, index);
+    let asm_path = base + ".s";
+    let obj_path = base + ".o";
+    match (write_file(asm_path, asm)) {
+        Result::Err(e) => {
+            return BuildOk {
+                ok: false, err: "write assembly: " + e
+            };
+        }
+        Result::Ok(_) => {
+        }
+    }
+    var aargs: Vec<String> = Vec::new();
+    push(aargs, "--64");
+    push(aargs, "-o");
+    push(aargs, obj_path);
+    push(aargs, asm_path);
+    match (run_process("as", aargs)) {
+        Result::Err(e) => {
+            return BuildOk {
+                ok: false, err: "run assembler `as`: " + e
+            };
+        }
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                return BuildOk {
+                    ok: false, err: "assembler failed:\n" + r.stderr
+                };
+            }
+        }
+    }
+    var cargs: Vec<String> = Vec::new();
+    push(cargs, "-o");
+    push(cargs, output);
+    push(cargs, obj_path);
+    match (run_process("cc", cargs)) {
+        Result::Err(e) => {
+            return BuildOk {
+                ok: false, err: "run linker `cc`: " + e
+            };
+        }
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                return BuildOk {
+                    ok: false, err: "linker failed:\n" + r.stderr
+                };
+            }
+        }
+    }
+    return BuildOk {
+        ok: true, err: ""
+    };
+} // Stage1 type checker, generics monomorphizer, and AST annotator.
+// Mono kinds: 0 Func, 1 Struct, 2 Enum.

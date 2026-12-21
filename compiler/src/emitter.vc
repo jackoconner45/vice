@@ -1,0 +1,941 @@
+use ast::{Ty};
+use diag::{LineIndex};
+use ir::{IrProgram, layouts_enum_variants, layouts_struct_fields};
+struct ClosureInfo {
+    name: String,
+    caps: Vec<Ty>,
+}
+struct Emitter {
+    prog: IrProgram,
+    src: String,
+    index: LineIndex,
+    text: Vec<String>,
+    stubs: Vec<String>,
+    rodata: Vec<String>,
+    str_keys: Vec<String>,
+    str_vals: Vec<String>,
+    str_hashes: Vec<i64>,
+    str_buckets: Vec<i64>,
+    label_counter: i64,
+    types: Vec<Ty>,
+    ty_objs: Vec<Ty>,
+    ty_vals: Vec<i64>,
+    ty_hashes: Vec<i64>,
+    ty_buckets: Vec<i64>,
+    pid_string: i64,
+    pid_i64: i64,
+    pid_f64: i64,
+    pid_bool: i64,
+    pid_unit: i64,
+    pid_vi64: i64,
+    pid_vstr: i64,
+    pid_vbool: i64,
+    pid_vf64: i64,
+    closures: Map<String, ClosureInfo>,
+    closure_ids: Vec<i64>,
+    byte_parts: Vec<String>,
+    off_strs: Vec<String>,
+    off_frags: Vec<String>,
+    dec_small: Vec<String>,
+    str_count: i64,
+    str_cap: i64,
+    ty_count: i64,
+    ty_cap: i64,
+    type_count: i64,
+    cur_owned: Vec<i64>,
+    cur_slots: Vec<Ty>,
+    cur_tids: Vec<i64>,
+    empty_strs: Vec<String>,
+    empty_tys: Vec<Ty>,
+    empty_i64s: Vec<i64>,
+    fn_keys: Vec<String>,
+    fn_vals: Vec<String>,
+    fn_hashes: Vec<i64>,
+    fn_buckets: Vec<i64>,
+    fn_cap: i64,
+    fn_count: i64,
+    uses_extra: bool,
+    env_json_lbl: String,
+    res_id: i64,
+}
+struct EStr {
+    e: Emitter,
+    val: String,
+}
+struct EId {
+    e: Emitter,
+    val: i64,
+}
+fn dec_str(e: Emitter, v: i64) -> String {
+    if (v >= 0 && v < 512) {
+        let arr = e.dec_small;
+        return arr[v];
+    }
+    return to_string(v);
+}
+fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
+    var text: Vec<String> = Vec::new();
+    var stubs: Vec<String> = Vec::new();
+    var rodata: Vec<String> = Vec::new();
+    var str_keys: Vec<String> = Vec::new();
+    var str_vals: Vec<String> = Vec::new();
+    var str_hashes: Vec<i64> = Vec::new();
+    var str_buckets: Vec<i64> = Vec::new();
+    var sb_i = 0;
+    while (sb_i<1024) {
+        push(str_buckets, 0);
+        sb_i = sb_i + 1;
+    }
+    var types: Vec<Ty> = Vec::new();
+    var ty_objs: Vec<Ty> = Vec::new();
+    var ty_vals: Vec<i64> = Vec::new();
+    var ty_hashes: Vec<i64> = Vec::new();
+    var ty_buckets: Vec<i64> = Vec::new();
+    var tb_i = 0;
+    while (tb_i<256) {
+        push(ty_buckets, 0);
+        tb_i = tb_i + 1;
+    }
+    var closures: Map<String, ClosureInfo> = Map::new();
+    var closure_ids: Vec<i64> = Vec::new();
+    var byte_parts: Vec<String> = Vec::new();
+    let oct_digits = "01234567";
+    var bp_i = 0;
+    while (bp_i<256) {
+        var ent = "";
+        if (bp_i == 34) {
+            ent = "\\\"";
+        } else if (bp_i == 92) {
+            ent = "\\\\";
+        } else if (bp_i == 10) {
+            ent = "\\n";
+        } else if (bp_i == 9) {
+            ent = "\\t";
+        } else if (bp_i == 13) {
+            ent = "\\r";
+        } else if (bp_i >= 32 && bp_i <= 126) {
+            ent = from_byte(bp_i);
+        } else {
+            let d1 =(bp_i / 64) % 8;
+            let d2 =(bp_i / 8) % 8;
+            let d3 = bp_i % 8;
+            ent = "\\" + slice(oct_digits, d1, d1 + 1) + slice(oct_digits, d2, d2 + 1) + slice(oct_digits, d3, d3 + 1);
+        }
+        push(byte_parts, ent);
+        bp_i = bp_i + 1;
+    }
+    var off_strs: Vec<String> = Vec::new();
+    var off_frags: Vec<String> = Vec::new();
+    var co0: Vec<i64> = Vec::new();
+    var cs0: Vec<Ty> = Vec::new();
+    var ct0: Vec<i64> = Vec::new();
+    var dec0: Vec<String> = Vec::new();
+    var empty_strs: Vec<String> = Vec::new();
+    var empty_tys: Vec<Ty> = Vec::new();
+    var empty_i64s: Vec<i64> = Vec::new();
+    var fn_keys: Vec<String> = Vec::new();
+    var fn_vals: Vec<String> = Vec::new();
+    var fn_hashes: Vec<i64> = Vec::new();
+    var fn_buckets: Vec<i64> = Vec::new();
+    var fbi = 0;
+    while (fbi<512) {
+        push(fn_buckets, 0);
+        fbi = fbi + 1;
+    }
+    var d0 = 0;
+    while (d0<512) {
+        push(dec0, to_string(d0));
+        d0 = d0 + 1;
+    }
+    var e = Emitter {
+        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_objs: ty_objs, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_keys: fn_keys, fn_vals: fn_vals, fn_hashes: fn_hashes, fn_buckets: fn_buckets, fn_cap: 512, fn_count: 0, uses_extra: false, env_json_lbl: "", res_id: 0,
+    };
+    return e_register_ty(e, Ty::String);
+}
+fn e_push_text(e_in: Emitter, s: String) -> Emitter {
+    var e = e_in;
+    // Detach through the empty buffer so push mutates a unique vector, not a COW copy.
+    var v = e.text;
+    e.text = e.empty_strs;
+    push(v, s);
+    e.text = v;
+    return e;
+}
+fn e_push_stub(e_in: Emitter, s: String) -> Emitter {
+    var e = e_in;
+    var v = e.stubs;
+    e.stubs = e.empty_strs;
+    push(v, s);
+    e.stubs = v;
+    return e;
+}
+fn e_push_rod(e_in: Emitter, s: String) -> Emitter {
+    var e = e_in;
+    var v = e.rodata;
+    e.rodata = e.empty_strs;
+    push(v, s);
+    e.rodata = v;
+    return e;
+}
+fn e_push_type(e_in: Emitter, ty: Ty) -> Emitter {
+    var e = e_in;
+    var v = e.types;
+    e.types = e.empty_tys;
+    push(v, ty);
+    e.types = v;
+    e.type_count = e.type_count + 1;
+    return e;
+}
+fn str_hash(s: String) -> i64 {
+    let n = len(s);
+    var h = n * 131 + 17;
+    if (n <= 64) {
+        var i = 0;
+        while (i<n) {
+            h = h * 131 + byte_at(s, i);
+            i = i + 1;
+        }
+        return h;
+    }
+    var i = 0;
+    while (i<32) {
+        h = h * 131 + byte_at(s, i);
+        i = i + 1;
+    }
+    i = n - 32;
+    while (i<n) {
+        h = h * 131 + byte_at(s, i);
+        i = i + 1;
+    }
+    h = h * 131 + byte_at(s, n / 2);
+    return h;
+}
+fn strtab_find_h(e: Emitter, s: String, h: i64) -> i64 {
+    let buckets = e.str_buckets;
+    let keys = e.str_keys;
+    let cap = e.str_cap;
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == s) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn strtab_grow(e_in: Emitter) -> Emitter {
+    var e = e_in;
+    let old_cap = e.str_cap;
+    let new_cap = old_cap * 2;
+    var nb: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<new_cap) {
+        push(nb, 0);
+        zi = zi + 1;
+    }
+    var i = 0;
+    let nh = len(e.str_hashes);
+    while (i<nh) {
+        let h = e.str_hashes[i];
+        var pos = h % new_cap;
+        if (pos<0) {
+            pos = pos + new_cap;
+        }
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    e.str_buckets = nb;
+    e.str_cap = new_cap;
+    return e;
+}
+fn e_set_string(e_in: Emitter, k: String, v: String, h: i64) -> Emitter {
+    var e = e_in;
+    if (e.str_count * 2 >= e.str_cap) {
+        e = strtab_grow(e);
+    }
+    let idx = e.str_count;
+    var keys = e.str_keys;
+    e.str_keys = e.empty_strs;
+    push(keys, k);
+    e.str_keys = keys;
+    var vals = e.str_vals;
+    e.str_vals = e.empty_strs;
+    push(vals, v);
+    e.str_vals = vals;
+    var hs = e.str_hashes;
+    e.str_hashes = e.empty_i64s;
+    push(hs, h);
+    e.str_hashes = hs;
+    var bs = e.str_buckets;
+    e.str_buckets = e.empty_i64s;
+    let cap = len(bs);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    e.str_buckets = bs;
+    e.str_count = idx + 1;
+    return e;
+}
+fn ty_hash_args(code: i64, n: String, a: Vec<Ty>) -> i64 {
+    var h = str_hash(n) * 131 + code;
+    var i = 0;
+    while (i<len(a)) {
+        h = h * 131 + ty_hash(a[i]);
+        i = i + 1;
+    }
+    return h;
+}
+fn ty_hash(ty: Ty) -> i64 {
+    match (ty) {
+        Ty::I64 => {
+            return 1;
+        }
+        Ty::F64 => {
+            return 2;
+        }
+        Ty::Bool => {
+            return 3;
+        }
+        Ty::String => {
+            return 4;
+        }
+        Ty::Unit => {
+            return 5;
+        }
+        Ty::Error => {
+            return 6;
+        }
+        Ty::Var(n) => {
+            return str_hash(n) * 131 + 7;
+        }
+        Ty::Named(n, a) => {
+            return ty_hash_args(8, n, a);
+        }
+        Ty::Struct(n, a) => {
+            return ty_hash_args(9, n, a);
+        }
+        Ty::Enum(n, a) => {
+            return ty_hash_args(10, n, a);
+        }
+        Ty::Array(t, n) => {
+            return(ty_hash(t) * 131 + n) * 131 + 11;
+        }
+        Ty::Vec(t) => {
+            return ty_hash(t) * 131 + 12;
+        }
+        Ty::Map(k, v) => {
+            return(ty_hash(k) * 131 + ty_hash(v)) * 131 + 13;
+        }
+        Ty::Fn(a, r) => {
+            var h = 14;
+            var i = 0;
+            while (i<len(a)) {
+                h = h * 131 + ty_hash(a[i]);
+                i = i + 1;
+            }
+            return h * 131 + ty_hash(r);
+        }
+    }
+}
+fn tytab_find_h(e: Emitter, ty: Ty, h: i64) -> i64 {
+    let buckets = e.ty_buckets;
+    let keys = e.ty_objs;
+    let cap = e.ty_cap;
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == ty) {
+            let vals = e.ty_vals;
+            return vals[idx];
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn tytab_grow(e_in: Emitter) -> Emitter {
+    var e = e_in;
+    let new_cap = e.ty_cap * 2;
+    var nb: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<new_cap) {
+        push(nb, 0);
+        zi = zi + 1;
+    }
+    var i = 0;
+    let nh = len(e.ty_hashes);
+    while (i<nh) {
+        let h = e.ty_hashes[i];
+        var pos = h % new_cap;
+        if (pos<0) {
+            pos = pos + new_cap;
+        }
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    e.ty_buckets = nb;
+    e.ty_cap = new_cap;
+    return e;
+}
+fn e_set_tyid(e_in: Emitter, ty: Ty, v: i64, h: i64) -> Emitter {
+    var e = e_in;
+    if (e.ty_count * 2 >= e.ty_cap) {
+        e = tytab_grow(e);
+    }
+    let idx = e.ty_count;
+    var keys = e.ty_objs;
+    e.ty_objs = e.empty_tys;
+    push(keys, ty);
+    e.ty_objs = keys;
+    var vals = e.ty_vals;
+    e.ty_vals = e.empty_i64s;
+    push(vals, v);
+    e.ty_vals = vals;
+    var hs = e.ty_hashes;
+    e.ty_hashes = e.empty_i64s;
+    push(hs, h);
+    e.ty_hashes = hs;
+    var bs = e.ty_buckets;
+    e.ty_buckets = e.empty_i64s;
+    let cap = len(bs);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    e.ty_buckets = bs;
+    e.ty_count = idx + 1;
+    return e;
+}
+fn e_set_closure(e_in: Emitter, lid: i64, info: ClosureInfo) -> Emitter {
+    var e = e_in;
+    var key = dec_str(e, lid);
+    var first = !contains_key(e.closures, key);
+    var m = e.closures;
+    e.closures = Map::new();
+    insert(m, key, info);
+    e.closures = m;
+    if (first) {
+        var ids = e.closure_ids;
+        e.closure_ids = Vec::new();
+        push(ids, lid);
+        e.closure_ids = ids;
+    }
+    return e;
+}
+fn mangle_fn(name: String) -> String {
+    var parts: Vec<String> = Vec::new();
+    push(parts, "vfn_");
+    let n = len(name);
+    var start = 0;
+    var i = 0;
+    while (i<n) {
+        let b = byte_at(name, i);
+        let ok =(b >= 48 && b <= 57) ||(b >= 65 && b <= 90) ||(b >= 97 && b <= 122) || b == 95;
+        if (!ok) {
+            if (i> start) {
+                push(parts, slice(name, start, i));
+            }
+            push(parts, "_" + hex2(b) + "_");
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if (n> start) {
+        push(parts, slice(name, start, n));
+    }
+    return join(parts, "");
+}
+fn fnlabel_find(e: Emitter, k: String, h: i64) -> i64 {
+    let buckets = e.fn_buckets;
+    let keys = e.fn_keys;
+    let cap = e.fn_cap;
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn fnlabel_grow(e_in: Emitter) -> Emitter {
+    var e = e_in;
+    let new_cap = e.fn_cap * 2;
+    var nb: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<new_cap) {
+        push(nb, 0);
+        zi = zi + 1;
+    }
+    var i = 0;
+    let nh = len(e.fn_hashes);
+    while (i<nh) {
+        let h = e.fn_hashes[i];
+        var pos = h % new_cap;
+        if (pos<0) {
+            pos = pos + new_cap;
+        }
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    e.fn_buckets = nb;
+    e.fn_cap = new_cap;
+    return e;
+}
+fn fnlabel_add(e_in: Emitter, k: String, v: String, h: i64) -> Emitter {
+    var e = e_in;
+    if (e.fn_count * 2 >= e.fn_cap) {
+        e = fnlabel_grow(e);
+    }
+    let idx = e.fn_count;
+    var keys = e.fn_keys;
+    e.fn_keys = e.empty_strs;
+    push(keys, k);
+    e.fn_keys = keys;
+    var vals = e.fn_vals;
+    e.fn_vals = e.empty_strs;
+    push(vals, v);
+    e.fn_vals = vals;
+    var hs = e.fn_hashes;
+    e.fn_hashes = e.empty_i64s;
+    push(hs, h);
+    e.fn_hashes = hs;
+    var bs = e.fn_buckets;
+    e.fn_buckets = e.empty_i64s;
+    let cap = len(bs);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    e.fn_buckets = bs;
+    e.fn_count = idx + 1;
+    return e;
+}
+fn e_mangle_fn(e_in: Emitter, name: String) -> EStr {
+    var e = e_in;
+    let h = str_hash(name);
+    let found = fnlabel_find(e, name, h);
+    if (found >= 0) {
+        let vals = e.fn_vals;
+        return EStr {
+            e: e, val: vals[found]
+        };
+    }
+    let v = mangle_fn(name);
+    e = fnlabel_add(e, name, v, h);
+    return EStr {
+        e: e, val: v
+    };
+}
+fn hex_digit(n: i64) -> String {
+    let digits = "0123456789abcdef";
+    return slice(digits, n, n + 1);
+}
+fn hex2(b: i64) -> String {
+    return hex_digit((b / 16) % 16) + hex_digit(b % 16);
+}
+fn e_next_label(e_in: Emitter, kind: String) -> EStr {
+    var e = e_in;
+    let n = e.label_counter;
+    e.label_counter = n + 1;
+    return EStr {
+        e: e, val: ".L" + dec_str(e, n)
+    };
+}
+fn e_intern(e_in: Emitter, s: String) -> EStr {
+    var e = e_in;
+    let sh = str_hash(s);
+    let found = strtab_find_h(e, s, sh);
+    if (found >= 0) {
+        let vals = e.str_vals;
+        let lbl = vals[found];
+        return EStr {
+            e: e, val: lbl
+        };
+    }
+    let nr = e_next_label(e, "str");
+    e = nr.e;
+    let label = nr.val;
+    var parts: Vec<String> = Vec::new();
+    push(parts, label + ":;.asciz \"");
+    let table = e.byte_parts;
+    let sn = len(s);
+    var i = 0;
+    var run_start = 0;
+    while (i<sn) {
+        let b = byte_at(s, i);
+        if (b >= 32 && b <= 126 && b != 34 && b != 92) {
+            i = i + 1;
+        } else {
+            if (i> run_start) {
+                push(parts, slice(s, run_start, i));
+            }
+            push(parts, table[b]);
+            i = i + 1;
+            run_start = i;
+        }
+    }
+    if (i> run_start) {
+        push(parts, slice(s, run_start, i));
+    }
+    push(parts, "\"\n");
+    e = e_push_rod(e, join(parts, ""));
+    e = e_set_string(e, s, label, sh);
+    return EStr {
+        e: e, val: label
+    };
+}
+fn e_new_str_label(e_in: Emitter, escaped: String) -> EStr {
+    var e = e_in;
+    let nr = e_next_label(e, "str");
+    let lbl = nr.val;
+    e = nr.e;
+    e = e_push_rod(e, lbl + ":;.asciz \"" + escaped + "\"\n");
+    return EStr {
+        e: e, val: lbl
+    };
+}
+fn e_intern_float(e_in: Emitter, text: String) -> EStr {
+    var e = e_in;
+    let nr = e_next_label(e, "flt");
+    e = nr.e;
+    let label = nr.val;
+    e = e_push_rod(e, ".align 8\n" + label + ":;.double " + text + "\n");
+    return EStr {
+        e: e, val: label
+    };
+}
+fn e_register_ty(e_in: Emitter, ty: Ty) -> Emitter {
+    var e = e_in;
+    var pc = 0;
+    match (ty) {
+        Ty::String => {
+            if (e.pid_string >= 0) {
+                e.res_id = e.pid_string;
+                return e;
+            }
+            pc = 1;
+        }
+        Ty::I64 => {
+            if (e.pid_i64 >= 0) {
+                e.res_id = e.pid_i64;
+                return e;
+            }
+            pc = 2;
+        }
+        Ty::F64 => {
+            if (e.pid_f64 >= 0) {
+                e.res_id = e.pid_f64;
+                return e;
+            }
+            pc = 3;
+        }
+        Ty::Bool => {
+            if (e.pid_bool >= 0) {
+                e.res_id = e.pid_bool;
+                return e;
+            }
+            pc = 4;
+        }
+        Ty::Unit => {
+            if (e.pid_unit >= 0) {
+                e.res_id = e.pid_unit;
+                return e;
+            }
+            pc = 5;
+        }
+        Ty::Vec(t) => {
+            match (t) {
+                Ty::I64 => {
+                    if (e.pid_vi64 >= 0) {
+                        e.res_id = e.pid_vi64;
+                        return e;
+                    }
+                    pc = 6;
+                }
+                Ty::String => {
+                    if (e.pid_vstr >= 0) {
+                        e.res_id = e.pid_vstr;
+                        return e;
+                    }
+                    pc = 7;
+                }
+                Ty::Bool => {
+                    if (e.pid_vbool >= 0) {
+                        e.res_id = e.pid_vbool;
+                        return e;
+                    }
+                    pc = 8;
+                }
+                Ty::F64 => {
+                    if (e.pid_vf64 >= 0) {
+                        e.res_id = e.pid_vf64;
+                        return e;
+                    }
+                    pc = 9;
+                }
+                _ => {
+                }
+            }
+        }
+        _ => {
+        }
+    }
+    let kh = ty_hash(ty);
+    let existing = tytab_find_h(e, ty, kh);
+    if (existing >= 0) {
+        e.res_id = existing;
+        return e;
+    }
+    let id = e.type_count;
+    if (pc == 1) {
+        e.pid_string = id;
+    } else if (pc == 2) {
+        e.pid_i64 = id;
+    } else if (pc == 3) {
+        e.pid_f64 = id;
+    } else if (pc == 4) {
+        e.pid_bool = id;
+    } else if (pc == 5) {
+        e.pid_unit = id;
+    } else if (pc == 6) {
+        e.pid_vi64 = id;
+    } else if (pc == 7) {
+        e.pid_vstr = id;
+    } else if (pc == 8) {
+        e.pid_vbool = id;
+    } else if (pc == 9) {
+        e.pid_vf64 = id;
+    }
+    e = e_push_type(e, ty);
+    e = e_set_tyid(e, ty, id, kh);
+    match (ty) {
+        Ty::Vec(t) => {
+            e = e_register_ty(e, t);
+        }
+        Ty::Array(t, _) => {
+            e = e_register_ty(e, t);
+        }
+        Ty::Map(k, v) => {
+            e = e_register_ty(e, k);
+            e = e_register_ty(e, v);
+        }
+        Ty::Fn(args, ret) => {
+            var i = 0;
+            while (i<len(args)) {
+                e = e_register_ty(e, args[i]);
+                i = i + 1;
+            }
+            e = e_register_ty(e, ret);
+        }
+        Ty::Struct(name, _) => {
+            let fo = layouts_struct_fields(e.prog.layouts, name);
+            if (fo.found) {
+                var i = 0;
+                while (i<len(fo.fields)) {
+                    e = e_register_ty(e, fo.fields[i]);
+                    i = i + 1;
+                }
+            }
+        }
+        Ty::Enum(name, args) => {
+            var i = 0;
+            while (i<len(args)) {
+                e = e_register_ty(e, args[i]);
+                i = i + 1;
+            }
+            let vr = layouts_enum_variants(e.prog.layouts, name, args);
+            if (vr.found) {
+                var vi = 0;
+                while (vi<len(vr.variants)) {
+                    let fs = vr.variants[vi].fields;
+                    var fi = 0;
+                    while (fi<len(fs)) {
+                        e = e_register_ty(e, fs[fi]);
+                        fi = fi + 1;
+                    }
+                    vi = vi + 1;
+                }
+            }
+        }
+        _ => {
+        }
+    }
+    e.res_id = id;
+    return e;
+}
+fn e_tid(e_in: Emitter, ty: Ty) -> Emitter {
+    return e_register_ty(e_in, ty);
+}
+fn e_ops_label(e_in: Emitter, ty: Ty) -> EStr {
+    let e = e_tid(e_in, ty);
+    return EStr {
+        e: e, val: "vops_t" + dec_str(e, e.res_id)
+    };
+}
+fn e_add_closure(e_in: Emitter, lid: i64, lname: String, caps: Vec<Ty>) -> Emitter {
+    return e_set_closure(e_in, lid, ClosureInfo {
+        name: lname, caps: caps
+    });
+}
+fn e_finish(e_in: Emitter) -> String {
+    var e = e_in;
+    var parts = e.text;
+    e.text = e.empty_strs;
+    let stubs = e.stubs;
+    var i = 0;
+    while (i<len(stubs)) {
+        push(parts, stubs[i]);
+        i = i + 1;
+    }
+    push(parts, "\n.section .rodata\n");
+    let rodata = e.rodata;
+    i = 0;
+    while (i<len(rodata)) {
+        push(parts, rodata[i]);
+        i = i + 1;
+    }
+    push(parts, "\n.data\n.align 8\nvice_argc:;.quad 0x0\nvice_argv:;.quad 0x0\nvice_free_lists:;.skip 264\nvice_pool_cur:;.quad 0x0\nvice_pool_end:;.quad 0x0\nvice_drop_head:;.quad 0x0\nvice_drop_active:;.quad 0x0\n");
+    push(parts, "\n.section .note.GNU-stack,\"\",@progbits\n");
+    return join(parts, "");
+}
+fn fld_frag(e: Emitter, off: i64, kind: i64) -> String {
+    if (kind == 0) {
+        return "movq " + dec_str(e, off) + "(%rax), %rcx\n";
+    }
+    if (kind == 1) {
+        return "movq " + dec_str(e, off) + "(%rax), %rdi\n";
+    }
+    if (kind == 2) {
+        return "movq " + dec_str(e, off) + "(%rax), %rsi\n";
+    }
+    if (kind == 3) {
+        return "movq " + dec_str(e, off) + "(%rax), %rdx\n";
+    }
+    if (kind == 4) {
+        return "movq %rax, " + dec_str(e, off) + "(%rcx)\n";
+    }
+    return "movq %rdx, " + dec_str(e, off) + "(%rax)\n";
+}
+fn imm_frag(e: Emitter, val: i64, kind: i64) -> String {
+    var reg = "rsi";
+    if (kind == 1) {
+        reg = "rdi";
+    } else if (kind == 2) {
+        reg = "rax";
+    } else if (kind == 3) {
+        reg = "rdx";
+    } else if (kind == 4) {
+        reg = "rcx";
+    } else if (kind == 5) {
+        reg = "r8";
+    }
+    return "movq $" + dec_str(e, val) + ", %" + reg + "\n";
+}

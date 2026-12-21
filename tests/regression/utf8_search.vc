@@ -1,0 +1,14 @@
+use string::{contains, replace, split, trim};
+fn main() {
+    assert(contains("éa", "a"), "ASCII needle after multibyte");
+    assert(contains("αβγ", "β"), "multibyte needle");
+    assert(!contains("é", "a"), "absent needle");
+    let parts = split("α,β,γ", ",");
+    assert_eq(len(parts), 3, "split count");
+    assert_eq(parts[0], "α", "split first");
+    assert_eq(parts[2], "γ", "split last");
+    assert_eq(replace("éaé", "é", "x"), "xax", "replace multibyte");
+    assert_eq(replace("αβ", "β", "é"), "αé", "replace to multibyte");
+    assert_eq(trim("  é  "), "é", "trim multibyte");
+    print("ok utf8");
+}

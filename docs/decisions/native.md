@@ -12,11 +12,26 @@ replaced both paths.
 Generating assembly directly keeps the compilation path short and avoids
 a dependency on a C frontend or LLVM. The compiler owns instruction
 selection, calling conventions, runtime helpers and platform assumptions.
-The host supplies an assembler, linker driver and libc.
+The host supplies an assembler, linker driver and libc. See the
+[native ABI](../architecture/native-abi.md) for the calling convention,
+object layouts and ownership transfers.
 
 Revisit when a supported platform needs a different target or measured
 code quality justifies another backend within the
 [compile budget](performance.md). Preserve native execution coverage.
+
+## Stage0 baseline update for iterative destruction
+
+**Accepted for v0.7.** Reliable deep destruction requires the runtime drop
+routine emitted into every program to use the explicit object queue and
+drain loop instead of recursive payload calls. That changed compiler-emitted
+runtime code, so the frozen Rust stage0 backend (`src/backend.rs`) was
+updated in the same approved change to emit the same `vice_drop` template
+and the two drop-state data words. The `stage0-freeze` tag moved to that
+approved commit and the pin in `scripts/fetch_stage0.sh` was updated.
+The bootstrap fixpoint (`stage1 == stage2 == stage3`) and the deep-list
+regression were re-verified. Future baseline changes still require the
+[approval process](../development/self-hosting.md#changing-the-baseline).
 
 ## Self-hosting
 

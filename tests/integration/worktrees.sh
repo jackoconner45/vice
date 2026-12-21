@@ -7,7 +7,7 @@ repo="$tmp/vice demo"
 unset VICE_TASK_ACTIVE
 git init -q -b main "$repo"
 mkdir "$repo/scripts"
-cp "$(dirname "$0")/../scripts/task" "$repo/scripts/"
+cp "$(dirname "$0")/../../scripts/task" "$repo/scripts/"
 cd "$repo"
 git config user.name 'Workflow test'
 git config user.email 'test@example.invalid'

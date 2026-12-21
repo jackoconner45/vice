@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 repo="$tmp/vice demo"
 git init -q -b main "$repo"
 cp dev "$repo/"
-mkdir "$repo/tests" "$repo/scripts"
+mkdir -p "$repo/tests/integration" "$repo/scripts"
 cp scripts/compile_budget.sh "$repo/scripts/"
 cd "$repo"
 
@@ -21,9 +21,9 @@ expect_status() {
     fi
 }
 
-echo 'exit 37' > tests/ci.sh
+echo 'exit 37' > tests/integration/ci.sh
 expect_status 37 ./dev test workflow
-grep -Fq 'tests/ci.sh' "$tmp/log"
+grep -Fq 'tests/integration/ci.sh' "$tmp/log"
 expect_status 2 ./dev test unknown
 expect_status 2 ./dev clean unexpected
 
@@ -35,7 +35,7 @@ exit 43
 FAKE
 chmod +x stage0
 expect_status 43 env STAGE0="$PWD/stage0" bash scripts/compile_budget.sh --check
-grep -Fq 'check stage1/src/main.vc' "$tmp/log"
+grep -Fq 'check compiler/src/main.vc' "$tmp/log"
 
 mkdir -p build/{profiles,experiments} bench/bin
 touch build/vice build/profiles/gmon.out build/experiments/main.vc bench/bin/list_sum.vice

@@ -56,7 +56,7 @@ Stage1 follows calls and checks generic functions at the concrete types
 used. An unused function can have an unresolved signature or an ill-typed
 body and still pass. Syntax errors in that function still fail parsing.
 To check a library function, call it from an entry point or a test.
-See the [unused generic fixture](../../tests/golden/pass/v04_dead_generic_unchecked.vc).
+See the [unused generic fixture](../../tests/language/pass/v04_dead_generic_unchecked.vc).
 
 ## Functions and bindings
 

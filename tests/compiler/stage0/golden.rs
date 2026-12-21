@@ -4,17 +4,23 @@ use std::path::{Path, PathBuf};
 use vice::{check_source, run_source};
 
 fn dir(sub: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(sub)
+    let path = match sub {
+        "pass" => "tests/language/pass",
+        "errors" => "tests/diagnostics/errors",
+        "check_ok" => "tests/runtime/check_ok",
+        _ => panic!("unknown golden category {sub}"),
+    };
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
 }
 
 fn cases(sub: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir(sub))
-        .unwrap_or_else(|e| panic!("read tests/golden/{sub}: {e}"))
+        .unwrap_or_else(|e| panic!("read {sub}: {e}"))
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "vc"))
         .collect();
     files.sort();
-    assert!(!files.is_empty(), "no golden cases in tests/golden/{sub}");
+    assert!(!files.is_empty(), "no golden cases in tests/compiler/{sub}");
     files
 }
 

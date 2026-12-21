@@ -22,12 +22,17 @@ without reconstructing liveness. The original C object model was superseded
 by the [native runtime](native.md). v0.6 reduced reference traffic through
 borrowed builtin arguments, specialized helpers and pooled allocation.
 
-**Superseded in stage1.** The original design ran a verifier after
-ownership lowering to detect invalid uses, double releases and leaks.
+**Development verification in stage1.** The original design ran a verifier
+after ownership lowering to detect invalid uses, double releases and leaks.
 Commit `5a1700b` removed the extra production pass to reduce compilation
-work. The [current pass](../architecture/compiler.md) must still balance
-ownership on every path. Execution tests exercise individual paths and
-cannot prove this property.
+work. Stage1 keeps the verifier behind `VICE_VERIFY_IR=1` for development
+and CI; the [bootstrap gate](../../scripts/bootstrap_gate.sh) enables it
+for the self-build, conformance and differential runs. Normal compilation
+leaves it off, so [the pass](../architecture/compiler.md) must still balance
+ownership on every path. Golden execution tests exercise individual paths
+and do not prove this property by themselves. See the
+[native ABI](../architecture/native-abi.md) for object layouts and transfer
+rules.
 
 ## Revisit conditions
 

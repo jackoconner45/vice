@@ -1,0 +1,950 @@
+use ast::{BinOp, Ty};
+use ir::{Inst, IrFunc, IrProgram, Terminator, call_borrows, is_owned, set_add, set_has, set_remove};
+struct VerifyRes {
+    ok: bool,
+    msg: String,
+}
+fn v_ok() -> VerifyRes {
+    return VerifyRes {
+        ok: true,
+        msg: ""
+    };
+}
+fn v_err(msg: String) -> VerifyRes {
+    return VerifyRes {
+        ok: false,
+        msg: msg
+    };
+}
+fn ir_verify_enabled() -> bool {
+    match (get_env("VICE_VERIFY_IR")) {
+        Option::Some(v) => {
+            return len(v) > 0 && v != "0";
+        }
+        Option::None => {
+            return false;
+        }
+    }
+}
+fn run_ir_verifier(prog: IrProgram) {
+    if (!ir_verify_enabled()) {
+        return;
+    }
+    let vr = verify_ir(prog);
+    if (!vr.ok) {
+        eprint("error: IR verifier failed: " + vr.msg);
+        exit(1);
+    }
+}
+fn verify_slot(nslots: i64, slot: i64) -> bool {
+    return slot >= 0 && slot < nslots;
+}
+fn slots_ok(v: Vec<i64>, nslots: i64) -> bool {
+    let n = len(v);
+    var i = 0;
+    while (i<n) {
+        let x = v[i];
+        if (!(x >= 0 && x<nslots)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
+    match (inst) {
+        Inst::ConstInt(c) => {
+            return(c.dst >= 0 && c.dst<nslots);
+        }
+        Inst::ConstFloat(c) => {
+            return(c.dst >= 0 && c.dst<nslots);
+        }
+        Inst::ConstBool(c) => {
+            return(c.dst >= 0 && c.dst<nslots);
+        }
+        Inst::ConstUnit(d) => {
+            return(d >= 0 && d<nslots);
+        }
+        Inst::ConstStr(c) => {
+            return(c.dst >= 0 && c.dst<nslots);
+        }
+        Inst::Mov(m) => {
+            if (!(m.dst >= 0 && m.dst<nslots)) {
+                return false;
+            }
+            return(m.src >= 0 && m.src<nslots);
+        }
+        Inst::Dup(d) => {
+            if (!(d.dst >= 0 && d.dst<nslots)) {
+                return false;
+            }
+            return(d.src >= 0 && d.src<nslots);
+        }
+        Inst::Drop(s) => {
+            return(s >= 0 && s<nslots);
+        }
+        Inst::Unary(u) => {
+            if (!(u.dst >= 0 && u.dst<nslots)) {
+                return false;
+            }
+            return(u.src >= 0 && u.src<nslots);
+        }
+        Inst::Binary(b) => {
+            if (!(b.dst >= 0 && b.dst<nslots)) {
+                return false;
+            }
+            if (!(b.lhs >= 0 && b.lhs<nslots)) {
+                return false;
+            }
+            return(b.rhs >= 0 && b.rhs<nslots);
+        }
+        Inst::Call(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return slots_ok(c.args, nslots);
+        }
+        Inst::MutCall(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            if (!(c.recv_in >= 0 && c.recv_in<nslots)) {
+                return false;
+            }
+            if (!(c.recv_out >= 0 && c.recv_out<nslots)) {
+                return false;
+            }
+            return slots_ok(c.args, nslots);
+        }
+        Inst::Print(p) => {
+            return(p.arg >= 0 && p.arg<nslots);
+        }
+        Inst::MakeClosure(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            if (len(c.capture_tys) != len(c.captures)) {
+                return false;
+            }
+            return slots_ok(c.captures, nslots);
+        }
+        Inst::CallClosure(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            if (!(c.closure >= 0 && c.closure<nslots)) {
+                return false;
+            }
+            return slots_ok(c.args, nslots);
+        }
+        Inst::MakeStruct(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return slots_ok(c.args, nslots);
+        }
+        Inst::MakeEnum(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return slots_ok(c.args, nslots);
+        }
+        Inst::MakeArray(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return slots_ok(c.elems, nslots);
+        }
+        Inst::ArrayRepeat(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return(c.elem >= 0 && c.elem<nslots);
+        }
+        Inst::VecNew(c) => {
+            return(c.dst >= 0 && c.dst<nslots);
+        }
+        Inst::VecWithCapacity(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return(c.cap >= 0 && c.cap<nslots);
+        }
+        Inst::MapNew(c) => {
+            return(c.dst >= 0 && c.dst<nslots);
+        }
+        Inst::LoadField(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return(c.obj >= 0 && c.obj<nslots);
+        }
+        Inst::LoadTag(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            return(c.obj >= 0 && c.obj<nslots);
+        }
+        Inst::StoreField(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            if (!(c.obj >= 0 && c.obj<nslots)) {
+                return false;
+            }
+            return(c.value >= 0 && c.value<nslots);
+        }
+        Inst::LoadIndex(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            if (!(c.obj >= 0 && c.obj<nslots)) {
+                return false;
+            }
+            return(c.index >= 0 && c.index<nslots);
+        }
+        Inst::StoreIndex(c) => {
+            if (!(c.dst >= 0 && c.dst<nslots)) {
+                return false;
+            }
+            if (!(c.obj >= 0 && c.obj<nslots)) {
+                return false;
+            }
+            if (!(c.index >= 0 && c.index<nslots)) {
+                return false;
+            }
+            return(c.value >= 0 && c.value<nslots);
+        }
+    }
+}
+fn is_fn_type(ty: Ty) -> bool {
+    match (ty) {
+        Ty::Fn(_, _) => {
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn verify_inst_types(f: IrFunc, inst: Inst) -> bool {
+    match (inst) {
+        Inst::ConstInt(c) => {
+            return f.slots[c.dst] == Ty::I64;
+        }
+        Inst::ConstFloat(c) => {
+            return f.slots[c.dst] == Ty::F64;
+        }
+        Inst::ConstBool(c) => {
+            return f.slots[c.dst] == Ty::Bool;
+        }
+        Inst::ConstUnit(d) => {
+            return f.slots[d] == Ty::Unit;
+        }
+        Inst::ConstStr(c) => {
+            return f.slots[c.dst] == Ty::String;
+        }
+        Inst::Mov(m) => {
+            return f.slots[m.dst] == f.slots[m.src];
+        }
+        Inst::Dup(d) => {
+            if (!is_owned(f.slots[d.dst]) || !is_owned(f.slots[d.src])) {
+                return false;
+            }
+            return f.slots[d.dst] == f.slots[d.src];
+        }
+        Inst::Drop(s) => {
+            return is_owned(f.slots[s]);
+        }
+        Inst::Unary(u) => {
+            return f.slots[u.src] == u.operand_ty && f.slots[u.dst] == u.operand_ty;
+        }
+        Inst::Binary(b) => {
+            if (f.slots[b.lhs] != b.operand_ty || f.slots[b.rhs] != b.operand_ty) {
+                return false;
+            }
+            var expected = b.operand_ty;
+            match (b.op) {
+                BinOp::Eq => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Ne => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Lt => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Le => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Gt => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Ge => {
+                    expected = Ty::Bool;
+                }
+                BinOp::And => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Or => {
+                    expected = Ty::Bool;
+                }
+                BinOp::Rem => {
+                    expected = Ty::I64;
+                }
+                BinOp::Add => {
+                    if (b.operand_ty == Ty::String) {
+                        expected = Ty::String;
+                    }
+                }
+                _ => {
+                }
+            }
+            return f.slots[b.dst] == expected;
+        }
+        Inst::Call(c) => {
+            return f.slots[c.dst] == c.ret_ty;
+        }
+        Inst::MutCall(c) => {
+            if (f.slots[c.recv_in] != c.recv_ty || f.slots[c.recv_out] != c.recv_ty) {
+                return false;
+            }
+            return f.slots[c.dst] == c.ret_ty;
+        }
+        Inst::Print(p) => {
+            return f.slots[p.arg] == p.ty;
+        }
+        Inst::MakeClosure(c) => {
+            if (!is_fn_type(f.slots[c.dst])) {
+                return false;
+            }
+            if (len(c.capture_tys) != len(c.captures)) {
+                return false;
+            }
+            var i = 0;
+            while (i<len(c.captures)) {
+                if (f.slots[c.captures[i]] != c.capture_tys[i]) {
+                    return false;
+                }
+                i = i + 1;
+            }
+            return true;
+        }
+        Inst::CallClosure(c) => {
+            match (f.slots[c.closure]) {
+                Ty::Fn(params, ret) => {
+                    if (len(params) != len(c.args)) {
+                        return false;
+                    }
+                    var i = 0;
+                    while (i<len(params)) {
+                        if (f.slots[c.args[i]] != params[i]) {
+                            return false;
+                        }
+                        i = i + 1;
+                    }
+                    if (ret != c.ret_ty) {
+                        return false;
+                    }
+                    return f.slots[c.dst] == c.ret_ty;
+                }
+                _ => {
+                    return false;
+                }
+            }
+        }
+        Inst::MakeStruct(c) => {
+            var empty_args: Vec<Ty> = Vec::new();
+            return f.slots[c.dst] == Ty::Struct(c.name, empty_args);
+        }
+        Inst::MakeEnum(c) => {
+            return f.slots[c.dst] == Ty::Enum(c.enum_name, c.type_args);
+        }
+        Inst::MakeArray(c) => {
+            if (f.slots[c.dst] != Ty::Array(c.elem_ty, len(c.elems))) {
+                return false;
+            }
+            var i = 0;
+            while (i<len(c.elems)) {
+                if (f.slots[c.elems[i]] != c.elem_ty) {
+                    return false;
+                }
+                i = i + 1;
+            }
+            return true;
+        }
+        Inst::ArrayRepeat(c) => {
+            return f.slots[c.dst] == Ty::Array(c.elem_ty, c.count) && f.slots[c.elem] == c.elem_ty;
+        }
+        Inst::VecNew(c) => {
+            return f.slots[c.dst] == Ty::Vec(c.elem_ty);
+        }
+        Inst::VecWithCapacity(c) => {
+            return f.slots[c.dst] == Ty::Vec(c.elem_ty) && f.slots[c.cap] == Ty::I64;
+        }
+        Inst::MapNew(c) => {
+            return f.slots[c.dst] == Ty::Map(c.key_ty, c.val_ty);
+        }
+        Inst::LoadField(c) => {
+            return f.slots[c.dst] == c.ty;
+        }
+        Inst::LoadTag(c) => {
+            return f.slots[c.dst] == Ty::I64;
+        }
+        Inst::StoreField(c) => {
+            if (f.slots[c.value] != c.field_ty) {
+                return false;
+            }
+            return f.slots[c.dst] == f.slots[c.obj];
+        }
+        Inst::LoadIndex(c) => {
+            return f.slots[c.index] == Ty::I64 && f.slots[c.dst] == c.elem_ty;
+        }
+        Inst::StoreIndex(c) => {
+            if (f.slots[c.index] != Ty::I64 || f.slots[c.value] != c.elem_ty) {
+                return false;
+            }
+            return f.slots[c.dst] == f.slots[c.obj];
+        }
+    }
+}
+fn verify_ir(prog: IrProgram) -> VerifyRes {
+    var fi = 0;
+    while (fi<len(prog.funcs)) {
+        let f = prog.funcs[fi];
+        if (len(f.blocks) == 0) {
+            return v_err("`" + f.name + "`: no blocks");
+        }
+        if (f.entry<0 || f.entry >= len(f.blocks)) {
+            return v_err("`" + f.name + "`: bad entry block");
+        }
+        let nslots = len(f.slots);
+        if (len(f.owned) != nslots) {
+            return v_err("`" + f.name + "`: owned layout mismatch");
+        }
+        var pi = 0;
+        while (pi<len(f.params)) {
+            if (pi >= nslots || f.params[pi] != pi) {
+                return v_err("`" + f.name + "`: parameter slot layout mismatch at " + to_string(pi));
+            }
+            pi = pi + 1;
+        }
+        var oi = 0;
+        while (oi<nslots) {
+            var expected_owned = 0;
+            if (is_owned(f.slots[oi])) {
+                expected_owned = 1;
+            }
+            if (f.owned[oi] != expected_owned) {
+                return v_err("`" + f.name + "`: owned flag mismatch at slot " + to_string(oi));
+            }
+            oi = oi + 1;
+        }
+        var bi = 0;
+        while (bi<len(f.blocks)) {
+            let b = f.blocks[bi];
+            match (b.terminator) {
+                Option::None => {
+                    return v_err("`" + f.name + "`: block " + to_string(bi) + " has no terminator");
+                }
+                Option::Some(t) => {
+                    match (t) {
+                        Terminator::Jmp(target) => {
+                            if (target<0 || target >= len(f.blocks)) {
+                                return v_err("`" + f.name + "`: block " + to_string(bi) + " jmp out of range");
+                            }
+                        }
+                        Terminator::Br(br) => {
+                            if (!verify_slot(nslots, br.cond)) {
+                                return v_err("`" + f.name + "`: branch condition out-of-range slot");
+                            }
+                            let cond_ty = f.slots[br.cond];
+                            if (cond_ty != Ty::Bool) {
+                                return v_err("`" + f.name + "`: branch condition is not bool");
+                            }
+                            if (br.then_block<0 || br.then_block >= len(f.blocks) || br.else_block<0 || br.else_block >= len(f.blocks)) {
+                                return v_err("`" + f.name + "`: block " + to_string(bi) + " branch target out of range");
+                            }
+                        }
+                        Terminator::Ret(rt) => {
+                            if (rt.ty != f.ret) {
+                                return v_err("`" + f.name + "`: block " + to_string(bi) + " return type mismatch");
+                            }
+                            match (rt.value) {
+                                Option::Some(v) => {
+                                    if (!verify_slot(nslots, v)) {
+                                        return v_err("`" + f.name + "`: return value out-of-range slot");
+                                    }
+                                    let vty = f.slots[v];
+                                    if (vty != rt.ty) {
+                                        return v_err("`" + f.name + "`: block " + to_string(bi) + " return slot type mismatch");
+                                    }
+                                }
+                                Option::None => {
+                                    if (rt.ty != Ty::Unit) {
+                                        return v_err("`" + f.name + "`: block " + to_string(bi) + " missing return value");
+                                    }
+                                }
+                            }
+                        }
+                        Terminator::Unreachable => {
+                        }
+                    }
+                }
+            }
+            var ii = 0;
+            while (ii<len(b.instructions)) {
+                let inst = b.instructions[ii];
+                if (!verify_inst_slots(nslots, inst)) {
+                    return v_err("`" + f.name + "`: invalid slot reference in instruction");
+                }
+                if (!verify_inst_types(f, inst)) {
+                    return v_err("`" + f.name + "`: block " + to_string(bi) + " instruction " + to_string(ii) + ": invalid instruction type");
+                }
+                ii = ii + 1;
+            }
+            bi = bi + 1;
+        }
+        let ow = verify_ownership(f);
+        if (!ow.ok) {
+            return v_err("`" + f.name + "`: " + ow.msg);
+        }
+        fi = fi + 1;
+    }
+    return v_ok();
+} // --- Ownership verifier -----------------------------------------------------
+fn ow_err(state: Vec<i64>, sentinel: i64) -> bool {
+    return len(state)> 0 && state[len(state) - 1] == sentinel;
+}
+fn ow_fail(state_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
+    var state = state_in;
+    if (!ow_err(state, sentinel)) {
+        push(state, sentinel);
+    }
+    return state;
+}
+fn ow_define(state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i64> {
+    if (ow_err(state_in, sentinel)) {
+        return state_in;
+    }
+    if (set_has(state_in, slot)) {
+        return ow_fail(state_in, sentinel);
+    }
+    return set_add(state_in, slot);
+}
+fn ow_require(state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i64> {
+    if (ow_err(state_in, sentinel)) {
+        return state_in;
+    }
+    if (!set_has(state_in, slot)) {
+        return ow_fail(state_in, sentinel);
+    }
+    return state_in;
+}
+fn ow_consume(f: IrFunc, state_in: Vec<i64>, slot: i64, sentinel: i64) -> Vec<i64> {
+    if (ow_err(state_in, sentinel)) {
+        return state_in;
+    }
+    if (f.owned[slot] != 0) {
+        if (!set_has(state_in, slot)) {
+            return ow_fail(state_in, sentinel);
+        }
+        return set_remove(state_in, slot);
+    }
+    return state_in;
+}
+fn ow_consume_list(f: IrFunc, args: Vec<i64>, state_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
+    var state = state_in;
+    let n = len(args);
+    var i = 0;
+    while (i<n) {
+        state = ow_consume(f, state, args[i], sentinel);
+        if (ow_err(state, sentinel)) {
+            return state;
+        }
+        i = i + 1;
+    }
+    return state;
+}
+fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) -> Vec<i64> {
+    var state = state_in_in;
+    match (inst) {
+        Inst::ConstStr(c) => {
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::VecNew(c) => {
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::MapNew(c) => {
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::VecWithCapacity(c) => {
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::Mov(m) => {
+            if (f.owned[m.dst] != 0) {
+                if (m.dst == m.src) {
+                    return ow_require(state, m.src, sentinel);
+                }
+                state = ow_require(state, m.src, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+                state = set_remove(state, m.src);
+                return ow_define(state, m.dst, sentinel);
+            }
+            return state;
+        }
+        Inst::Dup(d) => {
+            state = ow_require(state, d.src, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, d.dst, sentinel);
+        }
+        Inst::Drop(s) => {
+            state = ow_require(state, s, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return set_remove(state, s);
+        }
+        Inst::Call(c) => {
+            if (call_borrows(c.callee)) {
+                var i = 0;
+                while (i<len(c.args)) {
+                    let a = c.args[i];
+                    if (f.owned[a] != 0) {
+                        state = ow_require(state, a, sentinel);
+                        if (ow_err(state, sentinel)) {
+                            return state;
+                        }
+                    }
+                    i = i + 1;
+                }
+            } else {
+                state = ow_consume_list(f, c.args, state, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+            }
+            if (is_owned(c.ret_ty)) {
+                return ow_define(state, c.dst, sentinel);
+            }
+            return state;
+        }
+        Inst::MutCall(c) => {
+            state = ow_consume(f, state, c.recv_in, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            if (is_owned(c.recv_ty)) {
+                state = ow_define(state, c.recv_out, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+            }
+            if (is_owned(c.ret_ty)) {
+                state = ow_define(state, c.dst, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+            }
+            return state;
+        }
+        Inst::Print(p) => {
+            if (f.owned[p.arg] != 0) {
+                return ow_require(state, p.arg, sentinel);
+            }
+            return state;
+        }
+        Inst::LoadTag(c) => {
+            if (f.owned[c.obj] != 0) {
+                return ow_require(state, c.obj, sentinel);
+            }
+            return state;
+        }
+        Inst::LoadField(c) => {
+            if (f.owned[c.obj] != 0) {
+                state = ow_require(state, c.obj, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+            }
+            if (is_owned(c.ty)) {
+                return ow_define(state, c.dst, sentinel);
+            }
+            return state;
+        }
+        Inst::LoadIndex(c) => {
+            if (f.owned[c.obj] != 0) {
+                state = ow_require(state, c.obj, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+            }
+            if (is_owned(c.elem_ty)) {
+                return ow_define(state, c.dst, sentinel);
+            }
+            return state;
+        }
+        Inst::StoreField(c) => {
+            state = ow_consume(f, state, c.obj, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            state = ow_consume(f, state, c.value, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::StoreIndex(c) => {
+            state = ow_consume(f, state, c.obj, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            state = ow_consume(f, state, c.value, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::MakeClosure(c) => {
+            var i = 0;
+            while (i<len(c.captures)) {
+                if (is_owned(c.capture_tys[i])) {
+                    state = ow_consume(f, state, c.captures[i], sentinel);
+                    if (ow_err(state, sentinel)) {
+                        return state;
+                    }
+                }
+                i = i + 1;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::CallClosure(c) => {
+            if (f.owned[c.closure] != 0) {
+                state = ow_require(state, c.closure, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+            }
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            if (is_owned(c.ret_ty)) {
+                return ow_define(state, c.dst, sentinel);
+            }
+            return state;
+        }
+        Inst::MakeStruct(c) => {
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::MakeEnum(c) => {
+            state = ow_consume_list(f, c.args, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::MakeArray(c) => {
+            state = ow_consume_list(f, c.elems, state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::ArrayRepeat(c) => {
+            state = ow_consume(f, state, c.elem, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            return ow_define(state, c.dst, sentinel);
+        }
+        Inst::Unary(u) => {
+            if (is_owned(u.operand_ty)) {
+                return ow_require(state, u.src, sentinel);
+            }
+            return state;
+        }
+        Inst::Binary(b) => {
+            if (is_owned(b.operand_ty)) {
+                state = ow_require(state, b.lhs, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
+                }
+                if (b.rhs != b.lhs) {
+                    state = ow_require(state, b.rhs, sentinel);
+                    if (ow_err(state, sentinel)) {
+                        return state;
+                    }
+                }
+            }
+            if (f.owned[b.dst] != 0) {
+                return ow_define(state, b.dst, sentinel);
+            }
+            return state;
+        }
+        _ => {
+            return state;
+        }
+    }
+}
+struct MergeRes {
+    ok: bool, msg: String, in_states: Vec<Vec<i64>>, in_has: Vec<i64>, work: Vec<i64>,
+}
+fn merge_state(target: i64, state: Vec<i64>, in_states: Vec<Vec<i64>>, in_has: Vec<i64>, work: Vec<i64>) -> MergeRes {
+    if (in_has[target] == 0) {
+        var ns = in_states;
+        ns[target] = state;
+        var nh = in_has;
+        nh[target] = 1;
+        var nw = work;
+        push(nw, target);
+        return MergeRes {
+            ok: true, msg: "", in_states: ns, in_has: nh, work: nw
+        };
+    }
+    let prev = in_states[target];
+    if (prev != state) {
+        var slot = 0;
+        var lim = len(prev);
+        if (len(state)<lim) {
+            lim = len(state);
+        }
+        var i = 0;
+        while (i<lim) {
+            if (prev[i] != state[i]) {
+                slot = prev[i];
+                i = lim;
+            } else {
+                i = i + 1;
+            }
+        }
+        if (i == lim && len(prev) != len(state)) {
+            slot = len(prev);
+        }
+        return MergeRes {
+            ok: false, msg: "ownership state mismatch at block " + to_string(target) + " slot " + to_string(slot), in_states: in_states, in_has: in_has, work: work
+        };
+    }
+    return MergeRes {
+        ok: true, msg: "", in_states: in_states, in_has: in_has, work: work
+    };
+}
+fn verify_ownership(f: IrFunc) -> VerifyRes {
+    let n = len(f.blocks);
+    let sentinel = len(f.slots);
+    var initial: Vec<i64> = Vec::new();
+    var pi = 0;
+    while (pi<len(f.params)) {
+        let p = f.params[pi];
+        if (f.owned[p] != 0) {
+            push(initial, p);
+        }
+        pi = pi + 1;
+    }
+    var in_states: Vec<Vec<i64>> = Vec::new();
+    var in_has: Vec<i64> = Vec::new();
+    var bi0 = 0;
+    while (bi0<n) {
+        var empty: Vec<i64> = Vec::new();
+        push(in_states, empty);
+        push(in_has, 0);
+        bi0 = bi0 + 1;
+    }
+    in_states[f.entry] = initial;
+    in_has[f.entry] = 1;
+    var work: Vec<i64> = Vec::new();
+    push(work, f.entry);
+    var head = 0;
+    while (head<len(work)) {
+        let bi = work[head];
+        head = head + 1;
+        var state = in_states[bi];
+        let block = f.blocks[bi];
+        var ii = 0;
+        while (ii<len(block.instructions)) {
+            state = apply_ownership(f, block.instructions[ii], state, sentinel);
+            if (ow_err(state, sentinel)) {
+                return v_err("block " + to_string(bi) + " instruction " + to_string(ii) + ": ownership violation");
+            }
+            ii = ii + 1;
+        }
+        match (block.terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(target) => {
+                        let mr = merge_state(target, state, in_states, in_has, work);
+                        in_states = mr.in_states;
+                        in_has = mr.in_has;
+                        work = mr.work;
+                        if (!mr.ok) {
+                            return v_err(mr.msg);
+                        }
+                    }
+                    Terminator::Br(br) => {
+                        let mr1 = merge_state(br.then_block, state, in_states, in_has, work);
+                        in_states = mr1.in_states;
+                        in_has = mr1.in_has;
+                        work = mr1.work;
+                        if (!mr1.ok) {
+                            return v_err(mr1.msg);
+                        }
+                        let mr2 = merge_state(br.else_block, state, in_states, in_has, work);
+                        in_states = mr2.in_states;
+                        in_has = mr2.in_has;
+                        work = mr2.work;
+                        if (!mr2.ok) {
+                            return v_err(mr2.msg);
+                        }
+                    }
+                    Terminator::Ret(rt) => {
+                        if (is_owned(rt.ty)) {
+                            match (rt.value) {
+                                Option::Some(v) => {
+                                    state = ow_require(state, v, sentinel);
+                                    if (ow_err(state, sentinel)) {
+                                        return v_err("block " + to_string(bi) + " return: ownership violation");
+                                    }
+                                    state = set_remove(state, v);
+                                }
+                                Option::None => {
+                                    return v_err("block " + to_string(bi) + ": owned return without value");
+                                }
+                            }
+                        } else {
+                            match (rt.value) {
+                                Option::Some(v) => {
+                                    if (f.owned[v] != 0) {
+                                        return v_err("block " + to_string(bi) + ": owned value returned as scalar");
+                                    }
+                                }
+                                Option::None => {
+                                }
+                            }
+                        }
+                        if (len(state)> 0) {
+                            return v_err("block " + to_string(bi) + ": return leaks owned slot " + to_string(state[0]));
+                        }
+                    }
+                    Terminator::Unreachable => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+    }
+    return v_ok();
+}

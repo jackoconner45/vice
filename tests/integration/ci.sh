@@ -11,13 +11,12 @@ git config user.name "CI test"
 git config user.email test@example.invalid
 git config commit.gpgsign false
 cp "$root/.gitignore" .
-mkdir -p tests/fixtures tests/golden build
+mkdir -p tests/fixtures tests/compiler build
 printf '\0fixture' > tests/fixtures/data.bin
-echo expected > tests/golden/example.stdout
+echo expected > tests/compiler/example.stdout
 git add .
 git commit -qm clean
 echo local > build/profile
-echo local > maintainablity.md
 python3 "$root/scripts/check_repo.py"
 
 echo profile > tests/gmon.out
@@ -26,10 +25,10 @@ echo unexpected > report.md
 printf '\177ELF\0' > tests/program
 git add -f tests/gmon.out build/cache report.md tests/program
 git commit -qm artifacts
-echo changed >> tests/golden/example.stdout
+echo changed >> tests/compiler/example.stdout
 echo stray > tests/stray
 if python3 "$root/scripts/check_repo.py" 2> "$work/errors"; then exit 1; fi
-for path in tests/gmon.out build/cache report.md tests/program tests/golden/example.stdout tests/stray; do
+for path in tests/gmon.out build/cache report.md tests/program tests/compiler/example.stdout tests/stray; do
     grep -Fq "$path" "$work/errors"
 done
 

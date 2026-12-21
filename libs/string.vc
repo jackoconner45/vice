@@ -10,7 +10,16 @@ fn find_from(s: String, needle: String, start: i64) -> i64 {
     }
     var i = start;
     while (i + m <= n) {
-        if (slice(s, i, i + m) == needle) {
+        var j = 0;
+        var matched = true;
+        while (j<m && matched) {
+            if (byte_at(s, i + j) != byte_at(needle, j)) {
+                matched = false;
+            } else {
+                j = j + 1;
+            }
+        }
+        if (matched) {
             return i;
         }
         i = i + 1;

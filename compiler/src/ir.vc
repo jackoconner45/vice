@@ -1,0 +1,425 @@
+use ast::{BinOp, Ty, UnOp};
+use diag::{Span};
+use tyutil::{is_builtin_fn, is_mutating_builtin};
+struct IrVariant {
+    name: String,
+    fields: Vec<Ty>,
+}
+struct Layouts {
+    structs: Map<String, Vec<Ty>>,
+    enums: Map<String, Vec<IrVariant>>,
+}
+struct LayoutsOpt {
+    found: bool,
+    fields: Vec<Ty>,
+}
+struct LayoutsVariants {
+    found: bool,
+    variants: Vec<IrVariant>,
+}
+struct TaglessInfo {
+    has: bool,
+    unit_idx: i64,
+    payload_idx: i64,
+    fields: Vec<Ty>,
+}
+fn layouts_empty() -> Layouts {
+    var s: Map<String, Vec<Ty>> = Map::new();
+    var e: Map<String, Vec<IrVariant>> = Map::new();
+    return Layouts {
+        structs: s,
+        enums: e
+    };
+}
+fn layouts_set_struct(l: Layouts, name: String, fs: Vec<Ty>) -> Layouts {
+    var out = l;
+    var m = out.structs;
+    out.structs = Map::new();
+    insert(m, name, fs);
+    out.structs = m;
+    return out;
+}
+fn layouts_set_enum(l: Layouts, name: String, vs: Vec<IrVariant>) -> Layouts {
+    var out = l;
+    var m = out.enums;
+    out.enums = Map::new();
+    insert(m, name, vs);
+    out.enums = m;
+    return out;
+}
+fn layouts_struct_fields(l: Layouts, name: String) -> LayoutsOpt {
+    match (get(l.structs, name)) {
+        Option::Some(fs) => {
+            return LayoutsOpt {
+                found: true,
+                fields: fs
+            };
+        }
+        Option::None => {
+            var empty: Vec<Ty> = Vec::new();
+            return LayoutsOpt {
+                found: false,
+                fields: empty
+            };
+        }
+    }
+}
+fn layouts_enum_variants(l: Layouts, name: String, type_args: Vec<Ty>) -> LayoutsVariants {
+    if (name == "Option") {
+        if (len(type_args) < 1) {
+            var e: Vec<IrVariant> = Vec::new();
+            return LayoutsVariants {
+                found: false,
+                variants: e
+            };
+        }
+        var vs: Vec<IrVariant> = Vec::new();
+        var sf: Vec<Ty> = Vec::new();
+        push(sf, type_args[0]);
+        var nf: Vec<Ty> = Vec::new();
+        push(vs, IrVariant {
+            name: "Some", fields: sf
+        });
+        push(vs, IrVariant {
+            name: "None", fields: nf
+        });
+        return LayoutsVariants {
+            found: true,
+            variants: vs
+        };
+    }
+    if (name == "Result") {
+        if (len(type_args) < 2) {
+            var e2: Vec<IrVariant> = Vec::new();
+            return LayoutsVariants {
+                found: false,
+                variants: e2
+            };
+        }
+        var vs2: Vec<IrVariant> = Vec::new();
+        var of: Vec<Ty> = Vec::new();
+        push(of, type_args[0]);
+        var ef: Vec<Ty> = Vec::new();
+        push(ef, type_args[1]);
+        push(vs2, IrVariant {
+            name: "Ok", fields: of
+        });
+        push(vs2, IrVariant {
+            name: "Err", fields: ef
+        });
+        return LayoutsVariants {
+            found: true,
+            variants: vs2
+        };
+    }
+    match (get(l.enums, name)) {
+        Option::Some(vs) => {
+            return LayoutsVariants {
+                found: true,
+                variants: vs
+            };
+        }
+        Option::None => {
+            var e3: Vec<IrVariant> = Vec::new();
+            return LayoutsVariants {
+                found: false,
+                variants: e3
+            };
+        }
+    }
+}
+fn layouts_tagless_info(l: Layouts, name: String, type_args: Vec<Ty>) -> TaglessInfo {
+    let vr = layouts_enum_variants(l, name, type_args);
+    if (!vr.found || len(vr.variants) != 2) {
+        var none: Vec<Ty> = Vec::new();
+        return TaglessInfo {
+            has: false,
+            unit_idx: 0,
+            payload_idx: 0,
+            fields: none
+        };
+    }
+    let e0 = len(vr.variants[0].fields) == 0;
+    let e1 = len(vr.variants[1].fields) == 0;
+    if (e0 && !e1) {
+        return TaglessInfo {
+            has: true,
+            unit_idx: 0,
+            payload_idx: 1,
+            fields: vr.variants[1].fields
+        };
+    }
+    if (!e0 && e1) {
+        return TaglessInfo {
+            has: true,
+            unit_idx: 1,
+            payload_idx: 0,
+            fields: vr.variants[0].fields
+        };
+    }
+    var none2: Vec<Ty> = Vec::new();
+    return TaglessInfo {
+        has: false,
+        unit_idx: 0,
+        payload_idx: 0,
+        fields: none2
+    };
+}
+fn layouts_enum_payload_offset(l: Layouts, name: String, type_args: Vec<Ty>, variant_idx: i64) -> i64 {
+    let ti = layouts_tagless_info(l, name, type_args);
+    if (ti.has) {
+        if (variant_idx == ti.payload_idx) {
+            return 16;
+        }
+        return 24;
+    }
+    return 24;
+}
+fn call_borrows(callee: String) -> bool {
+    return is_builtin_fn(callee) && !is_mutating_builtin(callee);
+}
+fn is_owned(ty: Ty) -> bool {
+    match (ty) {
+        Ty::String => {
+            return true;
+        }
+        Ty::Struct(_, _) => {
+            return true;
+        }
+        Ty::Enum(_, _) => {
+            return true;
+        }
+        Ty::Array(_, _) => {
+            return true;
+        }
+        Ty::Vec(_) => {
+            return true;
+        }
+        Ty::Map(_, _) => {
+            return true;
+        }
+        Ty::Fn(_, _) => {
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn owned_flags(slots: Vec<Ty>) -> Vec<i64> {
+    var out: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<len(slots)) {
+        var v = 0;
+        if (is_owned(slots[i])) {
+            v = 1;
+        }
+        push(out, v);
+        i = i + 1;
+    }
+    return out;
+} // --- IR data types ----------------------------------------------------------
+struct IrConstInt {
+    dst: i64, val: i64
+}
+struct IrConstFloat {
+    dst: i64, val: f64
+}
+struct IrConstBool {
+    dst: i64, val: bool
+}
+struct IrConstStr {
+    dst: i64, bytes: String
+}
+struct IrMov {
+    dst: i64, src: i64
+}
+struct IrDup {
+    dst: i64, src: i64
+}
+struct IrUnary {
+    dst: i64, op: UnOp, src: i64, operand_ty: Ty
+}
+struct IrBinary {
+    dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_ty: Ty, span: Span
+}
+struct IrCall {
+    dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span
+}
+struct IrMutCall {
+    dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span
+}
+struct IrPrint {
+    arg: i64, ty: Ty, stderr: bool
+}
+struct IrMakeClosure {
+    dst: i64, lambda_name: String, lambda_id: i64, capture_tys: Vec<Ty>, captures: Vec<i64>
+}
+struct IrCallClosure {
+    dst: i64, closure: i64, args: Vec<i64>, ret_ty: Ty, span: Span
+}
+struct IrMakeStruct {
+    dst: i64, name: String, args: Vec<i64>
+}
+struct IrMakeEnum {
+    dst: i64, enum_name: String, type_args: Vec<Ty>, variant_idx: i64, args: Vec<i64>
+}
+struct IrMakeArray {
+    dst: i64, elem_ty: Ty, elems: Vec<i64>
+}
+struct IrArrayRepeat {
+    dst: i64, elem_ty: Ty, count: i64, elem: i64
+}
+struct IrVecNew {
+    dst: i64, elem_ty: Ty
+}
+struct IrVecWithCapacity {
+    dst: i64, elem_ty: Ty, cap: i64, span: Span
+}
+struct IrMapNew {
+    dst: i64, key_ty: Ty, val_ty: Ty
+}
+struct IrLoadField {
+    dst: i64, obj: i64, offset: i64, ty: Ty
+}
+struct IrLoadTag {
+    dst: i64, obj: i64
+}
+struct IrStoreField {
+    dst: i64, obj: i64, offset: i64, field_ty: Ty, value: i64
+}
+struct IrLoadIndex {
+    dst: i64, obj: i64, index: i64, elem_ty: Ty, is_vec: bool, span: Span
+}
+struct IrStoreIndex {
+    dst: i64, obj: i64, index: i64, elem_ty: Ty, is_vec: bool, value: i64, span: Span
+}
+enum Inst {
+    ConstInt(IrConstInt), ConstFloat(IrConstFloat), ConstBool(IrConstBool), ConstUnit(i64), ConstStr(IrConstStr), Mov(IrMov), Dup(IrDup), Drop(i64), Unary(IrUnary), Binary(IrBinary), Call(IrCall), MutCall(IrMutCall), Print(IrPrint), MakeClosure(IrMakeClosure), CallClosure(IrCallClosure), MakeStruct(IrMakeStruct), MakeEnum(IrMakeEnum), MakeArray(IrMakeArray), ArrayRepeat(IrArrayRepeat), VecNew(IrVecNew), VecWithCapacity(IrVecWithCapacity), MapNew(IrMapNew), LoadField(IrLoadField), LoadTag(IrLoadTag), StoreField(IrStoreField), LoadIndex(IrLoadIndex), StoreIndex(IrStoreIndex),
+}
+struct IrBr {
+    cond: i64, then_block: i64, else_block: i64
+}
+struct IrRet {
+    value: Option<i64>, ty: Ty
+}
+enum Terminator {
+    Jmp(i64), Br(IrBr), Ret(IrRet), Unreachable,
+}
+struct BasicBlock {
+    instructions: Vec<Inst>, terminator: Option<Terminator>,
+}
+struct IrFunc {
+    name: String, params: Vec<i64>, ret: Ty, slots: Vec<Ty>, owned: Vec<i64>, blocks: Vec<BasicBlock>, entry: i64,
+}
+struct IrProgram {
+    funcs: Vec<IrFunc>, layouts: Layouts,
+}
+fn set_has(s: Vec<i64>, x: i64) -> bool {
+    var i = 0;
+    while (i<len(s)) {
+        if (s[i] == x) {
+            return true;
+        }
+        if (s[i]> x) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn set_add(s: Vec<i64>, x: i64) -> Vec<i64> {
+    let n = len(s);
+    var i = 0;
+    while (i<n && s[i]<x) {
+        i = i + 1;
+    }
+    if (i<n && s[i] == x) {
+        return s;
+    }
+    var out = s;
+    push(out, x);
+    if (i == n) {
+        return out;
+    }
+    var j = n;
+    while (j> i) {
+        out[j] = out[j - 1];
+        j = j - 1;
+    }
+    out[i] = x;
+    return out;
+}
+fn set_remove(s: Vec<i64>, x: i64) -> Vec<i64> {
+    let n = len(s);
+    var i = 0;
+    while (i<n && s[i]<x) {
+        i = i + 1;
+    }
+    if (i >= n || s[i] != x) {
+        return s;
+    }
+    if (i == n - 1) {
+        var out = s;
+        let ignored = pop(out);
+        return out;
+    }
+    var out2 = s;
+    var j = i;
+    while (j + 1<n) {
+        out2[j] = out2[j + 1];
+        j = j + 1;
+    }
+    let ignored2 = pop(out2);
+    return out2;
+}
+fn set_union(a: Vec<i64>, b: Vec<i64>) -> Vec<i64> {
+    if (a == b) {
+        return a;
+    }
+    var out: Vec<i64> = Vec::with_capacity(len(a) + len(b));
+    var i = 0;
+    var j = 0;
+    while (i<len(a) && j<len(b)) {
+        if (a[i]<b[j]) {
+            push(out, a[i]);
+            i = i + 1;
+        } else if (b[j]<a[i]) {
+            push(out, b[j]);
+            j = j + 1;
+        } else {
+            push(out, a[i]);
+            i = i + 1;
+            j = j + 1;
+        }
+    }
+    while (i<len(a)) {
+        push(out, a[i]);
+        i = i + 1;
+    }
+    while (j<len(b)) {
+        push(out, b[j]);
+        j = j + 1;
+    }
+    return out;
+}
+fn sort_i64(v: Vec<i64>) -> Vec<i64> {
+    var out = v;
+    var i = 1;
+    while (i<len(out)) {
+        let key = out[i];
+        var j = i - 1;
+        var placing = true;
+        while (j >= 0 && placing) {
+            if (out[j]> key) {
+                out[j + 1] = out[j];
+                j = j - 1;
+            } else {
+                placing = false;
+            }
+        }
+        out[j + 1] = key;
+        i = i + 1;
+    }
+    return out;
+}

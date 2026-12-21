@@ -30,17 +30,19 @@ if [[ -n "$(git status --porcelain -- src Cargo.toml Cargo.lock)" ]]; then
 fi
 
 # --- Stage1 source sanity ----------------------------------------------------
-if [[ ! -f stage1/src/main.vc ]]; then
-  echo "bootstrap: stage1/src/main.vc not found" >&2
+if [[ ! -f compiler/src/main.vc ]]; then
+  echo "bootstrap: compiler/src/main.vc not found" >&2
   exit 1
 fi
-if find stage1 -name '*.rs' -print -quit | grep -q .; then
-  echo "bootstrap: stage1/ must not contain Rust sources" >&2
+python3 scripts/check_asm.py
+python3 tools/compiler_deps.py
+if find compiler -name '*.rs' -print -quit | grep -q .; then
+  echo "bootstrap: compiler/ must not contain Rust sources" >&2
   exit 1
 fi
-if find stage1/src -type f ! -name '*.vc' -print -quit | grep -q .; then
-  echo "bootstrap: stage1/src/ must contain only .vc sources" >&2
-  find stage1/src -type f ! -name '*.vc' >&2
+if find compiler/src -type f ! -name '*.vc' -print -quit | grep -q .; then
+  echo "bootstrap: compiler/src/ must contain only .vc sources" >&2
+  find compiler/src -type f ! -name '*.vc' >&2
   exit 1
 fi
 
@@ -56,9 +58,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # --- Bootstrap chain ---------------------------------------------------------
-"$stage0" build stage1/src/main.vc -o "$work/stage1"
-"$work/stage1" build stage1/src/main.vc -o "$work/stage2"
-"$work/stage2" build stage1/src/main.vc -o "$work/stage3"
+"$stage0" build compiler/src/main.vc -o "$work/stage1"
+VICE_VERIFY_IR=1 "$work/stage1" build compiler/src/main.vc -o "$work/stage2"
+"$work/stage2" build compiler/src/main.vc -o "$work/stage3"
 
 # Fixpoint: stage1 and stage2 produce identical output for the compiler source.
 if ! cmp -s "$work/stage2" "$work/stage3"; then
@@ -73,10 +75,11 @@ if ! cmp -s "$work/stage1" "$work/stage2"; then
   exit 1
 fi
 echo "bootstrap: fixpoint ok (stage1 == stage2 == stage3)"
+python3 scripts/reproducibility.py "$stage0"
 
 # --- Stage1 source formatting ------------------------------------------------
 fmt_fail=0
-for vc in stage1/src/*.vc; do
+for vc in compiler/src/*.vc; do
   if ! "$work/stage1" fmt --check "$vc" >/dev/null 2>&1; then
     echo "bootstrap: stage1 source formatting differs: $vc" >&2
     fmt_fail=1
@@ -85,8 +88,8 @@ done
 if [[ "$fmt_fail" -ne 0 ]]; then exit 1; fi
 
 if [[ "$skip_conformance" -eq 0 ]]; then
-  bash tests/temp_isolation.sh "$work/stage1"
-  scripts/conformance.sh "$work/stage1"
-  scripts/differential_test.sh "$stage0" "$work/stage1"
+  bash tests/integration/temp_isolation.sh "$work/stage1"
+  VICE_VERIFY_IR=1 scripts/conformance.sh "$work/stage1"
+  VICE_VERIFY_IR=1 scripts/differential_test.sh "$stage0" "$work/stage1"
 fi
 echo "bootstrap: gate passed"
