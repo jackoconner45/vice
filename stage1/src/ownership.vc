@@ -1,5 +1,6 @@
 use ast::{Ty};
-use ir::{BasicBlock, Inst, IrArrayRepeat, IrBr, IrCall, IrCallClosure, IrDup, IrFunc, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMov, IrMutCall, IrStoreField, IrStoreIndex, Terminator, call_borrows, compute_liveness, is_owned, live_update, set_add, set_has, sort_i64};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBr, IrCall, IrCallClosure, IrDup, IrFunc, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMov, IrMutCall, IrStoreField, IrStoreIndex, Terminator, call_borrows, is_owned, set_add, set_has, sort_i64};
+use liveness::{compute_liveness, live_update};
 fn la_has(v: Vec<i64>, start: i64, n: i64, slot: i64) -> bool {
     var lo = start;
     var hi = start + n - 1;
