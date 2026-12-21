@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# One branch and checkout per task. See docs/development/worktrees.md.
+set -euo pipefail
+
+die() { echo "task: $*" >&2; exit 1; }
+usage() {
+    echo 'Usage: scripts/task start NAME | list | build | test | run COMMAND [ARG...] | merge NAME | remove NAME'
+}
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+primary=$(dirname "$common")
+action=${1:-help}
+shift || true
+
+case "$action" in
+    help|-h|--help) usage; exit 0 ;;
+    list) exec git worktree list ;;
+    start|merge|remove)
+        [[ $# == 1 && $1 =~ ^[a-z0-9][a-z0-9-]*$ ]] || die 'use a lowercase task name with digits or hyphens'
+        branch="agent/$1"
+        tree="$primary-worktrees/$1"
+        ;;
+    build|test|run)
+        [[ $(git branch --show-current) == agent/* && "$root" != "$primary" ]] ||
+            die 'enter a task worktree first (scripts/task start NAME)'
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+case "$action" in
+    start)
+        git worktree add -b "$branch" "$tree" refs/heads/main >&2
+        printf '%s\n' "$tree"
+        ;;
+    merge|remove)
+        [[ "$root" == "$primary" && $(git branch --show-current) == main ]] ||
+            die 'run from the primary checkout on main'
+        exec 9>"$common/vice-integration.lock"
+        flock 9
+        [[ -f "$tree/.git" && $(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) == "$common" &&
+           $(git -C "$tree" branch --show-current) == "$branch" ]] || die "unexpected worktree for $branch"
+        exec 8>"$(git -C "$tree" rev-parse --absolute-git-dir)/vice-run.lock"
+        flock -n 8 || die "task is running in $tree"
+        status=$(git -C "$tree" status --porcelain --untracked-files=all)
+        [[ -z "$status" ]] || die "uncommitted work in $tree"
+        if [[ "$action" == merge ]]; then
+            git diff --quiet && git diff --cached --quiet || die 'main has tracked changes'
+            git merge-base --is-ancestor HEAD "$branch" || die "merge main into $branch and retest first"
+            git merge --no-ff --no-edit --no-overwrite-ignore "$branch"
+        else
+            git merge-base --is-ancestor "$branch" HEAD || die "$branch is not merged"
+            extra=$(git -C "$tree" ls-files --others --ignored --exclude-standard -- \
+                . ':!build' ':!target' ':!bench/bin')
+            [[ -z "$extra" ]] || die "preserve ignored files before removal: $extra"
+            git worktree remove "$tree"
+            git branch -d "$branch"
+        fi
+        ;;
+    build|test|run)
+        case "$action" in
+            build|test)
+                [[ $# == 0 ]] || die "$action takes no arguments"
+                if [[ "$action" == build ]]; then
+                    set -- bash -ec 'mkdir -p build
+                        cargo build --release --offline --locked
+                        target/release/vice build stage1/src/main.vc -o build/vice'
+                else
+                    set -- bash scripts/bootstrap_gate.sh
+                fi
+                ;;
+            run) [[ $# -gt 0 ]] || die 'run needs a command' ;;
+        esac
+        [[ -z ${VICE_TASK_ACTIVE:-} ]] || die 'cannot nest task commands'
+        export VICE_TASK_ACTIVE=1
+        exec 8>"$(git rev-parse --git-dir)/vice-run.lock"
+        flock 8
+        export CARGO_TARGET_DIR="$root/target" VICE_LIBS="$root/libs"
+        unset STAGE0
+        # Stage1 and several fixtures use absolute /tmp paths, ignoring TMPDIR.
+        isolate=(bwrap --dev-bind / / --tmpfs /tmp --setenv TMPDIR /tmp)
+        if [[ "$root" != /tmp/* && "$common" != /tmp/* ]] &&
+           command -v bwrap >/dev/null && "${isolate[@]}" -- true 2>/dev/null; then
+            exec "${isolate[@]}" -- "$@"
+        fi
+        echo 'task: private /tmp unavailable, serializing runs across worktrees' >&2
+        exec flock -- "$common/vice-tests.lock" "$@"
+        ;;
+esac
