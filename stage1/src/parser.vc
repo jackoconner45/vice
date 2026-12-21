@@ -11,6 +11,9 @@ struct Parser {
     failed: bool,
     err: Diag,
     type_params: Vec<String>,
+    v_expr: Expr,
+    v_stmt: Stmt,
+    v_block: Block,
 }
 struct ParseResult {
     program: Program,
@@ -186,6 +189,9 @@ fn parser_new(toks: Vec<Token>) -> Parser {
         failed: false,
         err: diag_new("E0010", "", span_new(0, 0)),
         type_params: tps,
+        v_expr: dummy_expr(),
+        v_stmt: dummy_stmt(),
+        v_block: empty_block(),
     };
 }
 fn p_peek(p: Parser) -> Token {
@@ -618,9 +624,8 @@ fn parse_fn_decl(p_in: Parser) -> PFunc {
         }
         ret = __k20008_val;
     }
-    let br = parse_block(p);
-    let __k20009_val = br.val;
-    p = br.p;
+    p = parse_block(p);
+    let __k20009_val = p.v_block;
     p = p_restore_tps(p, saved);
     if (p.failed) {
         return PFunc {
@@ -1249,13 +1254,12 @@ fn parse_enum_decl(p_in: Parser) -> PEnum {
         },
     };
 }
-fn parse_block(p_in: Parser) -> PBlock {
+fn parse_block(p_in: Parser) -> Parser {
     var p = p_in;
     p = p_require(p, 24, "`{`");
     if (p.failed) {
-        return PBlock {
-            p: p, val: empty_block()
-        };
+        p.v_block = empty_block();
+        return p;
     }
     var stmts: Vec<Stmt> = Vec::new();
     var looping = true;
@@ -1275,9 +1279,8 @@ fn parse_block(p_in: Parser) -> PBlock {
             looping = false;
         } else {
             let start = p.pos;
-            let sr = parse_stmt(p);
-            let __h13_val = sr.val;
-            p = sr.p;
+            p = parse_stmt(p);
+            let __h13_val = p.v_stmt;
             if (p.failed) {
                 p = p_push_diag(p, p.err);
                 p = p_clear_fail(p);
@@ -1292,11 +1295,10 @@ fn parse_block(p_in: Parser) -> PBlock {
             }
         }
     }
-    return PBlock {
-        p: p, val: Block {
-            stmts: stmts
-        }
+    p.v_block = Block {
+        stmts: stmts
     };
+    return p;
 }
 fn parse_else_branch(p_in: Parser) -> PElse {
     var p = p_in;
@@ -1307,9 +1309,8 @@ fn parse_else_branch(p_in: Parser) -> PElse {
     }
     p = p_skip(p);
     if ((p.cur == 8)) {
-        let nested = parse_stmt(p);
-        let __h14_val = nested.val;
-        p = nested.p;
+        p = parse_stmt(p);
+        let __h14_val = p.v_stmt;
         if (p.failed) {
             return PElse {
                 p: p, val: Option::None
@@ -1323,9 +1324,8 @@ fn parse_else_branch(p_in: Parser) -> PElse {
             })
         };
     }
-    let br = parse_block(p);
-    let __h15_val = br.val;
-    p = br.p;
+    p = parse_block(p);
+    let __h15_val = p.v_block;
     if (p.failed) {
         return PElse {
             p: p, val: Option::None
@@ -1335,7 +1335,7 @@ fn parse_else_branch(p_in: Parser) -> PElse {
         p: p, val: Option::Some(__h15_val)
     };
 }
-fn parse_stmt(p_in: Parser) -> PStmt {
+fn parse_stmt(p_in: Parser) -> Parser {
     var p = p_in;
     if ((p.cur == 6) ||(p.cur == 7)) {
         let mutable =(p.cur == 7);
@@ -1345,9 +1345,8 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         let __h16_span = nr.span;
         p = nr.p;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         var ty_ann: Option<Ty> = Option::None;
         if ((p.cur == 29)) {
@@ -1356,37 +1355,31 @@ fn parse_stmt(p_in: Parser) -> PStmt {
             let __k20032_val = tr.val;
             p = tr.p;
             if (p.failed) {
-                return PStmt {
-                    p: p, val: dummy_stmt()
-                };
+                p.v_stmt = dummy_stmt();
+                return p;
             }
             ty_ann = Option::Some(__k20032_val);
         }
         p = p_require(p, 41, "`=` after variable name");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        let ir = parse_bin_expr(p, 1);
-        let __k20033_val = ir.val;
-        p = ir.p;
+        p = parse_bin_expr(p, 1);
+        let __k20033_val = p.v_expr;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         p = p_require(p, 31, "`;` after statement");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        return PStmt {
-            p: p, val: Stmt::Let(LetStmt {
-                name: __h16_val, mutable: mutable, ty_ann: ty_ann, init: __k20033_val, span: __h16_span
-            }),
-        };
+        p.v_stmt = Stmt::Let(LetStmt {
+            name: __h16_val, mutable: mutable, ty_ann: ty_ann, init: __k20033_val, span: __h16_span
+        });
+        return p;
     }
     if ((p.cur == 8)) {
         let kw = p_bump(p);
@@ -1394,45 +1387,37 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         p = kw.p;
         p = p_require(p, 22, "`(` after `if`");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        let cr = parse_bin_expr(p, 1);
-        let __k20034_val = cr.val;
-        p = cr.p;
+        p = parse_bin_expr(p, 1);
+        let __k20034_val = p.v_expr;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         p = p_require(p, 23, "`)` after condition");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        let tr = parse_block(p);
-        let __k20035_val = tr.val;
-        p = tr.p;
+        p = parse_block(p);
+        let __k20035_val = p.v_block;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         let er = parse_else_branch(p);
         let __k20036_val = er.val;
         p = er.p;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        return PStmt {
-            p: p, val: Stmt::If(IfStmt {
-                cond: __k20034_val, then: __k20035_val, els: __k20036_val, span: span_new(__h17_val.start, __h17_val.end)
-            }),
-        };
+        p.v_stmt = Stmt::If(IfStmt {
+            cond: __k20034_val, then: __k20035_val, els: __k20036_val, span: span_new(__h17_val.start, __h17_val.end)
+        });
+        return p;
     }
     if ((p.cur == 10)) {
         let kw = p_bump(p);
@@ -1440,37 +1425,30 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         p = kw.p;
         p = p_require(p, 22, "`(` after `while`");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        let cr = parse_bin_expr(p, 1);
-        let __k20037_val = cr.val;
-        p = cr.p;
+        p = parse_bin_expr(p, 1);
+        let __k20037_val = p.v_expr;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         p = p_require(p, 23, "`)` after condition");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        let br = parse_block(p);
-        let __k20038_val = br.val;
-        p = br.p;
+        p = parse_block(p);
+        let __k20038_val = p.v_block;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        return PStmt {
-            p: p, val: Stmt::While(WhileStmt {
-                cond: __k20037_val, body: __k20038_val, span: span_new(__h18_val.start, __h18_val.end)
-            }),
-        };
+        p.v_stmt = Stmt::While(WhileStmt {
+            cond: __k20037_val, body: __k20038_val, span: span_new(__h18_val.start, __h18_val.end)
+        });
+        return p;
     }
     if ((p.cur == 16)) {
         let kw = p_bump(p);
@@ -1478,29 +1456,24 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         p = kw.p;
         p = p_require(p, 22, "`(` after `match`");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        let scr = parse_bin_expr(p, 1);
-        let __k20039_val = scr.val;
-        p = scr.p;
+        p = parse_bin_expr(p, 1);
+        let __k20039_val = p.v_expr;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         p = p_require(p, 23, "`)` after match scrutinee");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         p = p_require(p, 24, "`{` after match scrutinee");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         var arms: Vec<MatchArm> = Vec::new();
         var looping = true;
@@ -1534,9 +1507,8 @@ fn parse_stmt(p_in: Parser) -> PStmt {
                             looping = false;
                         }
                     } else {
-                        let br = parse_block(p);
-                        let __k20043_val = br.val;
-                        p = br.p;
+                        p = parse_block(p);
+                        let __k20043_val = p.v_block;
                         if (p.failed) {
                             p = p_push_diag(p, p.err);
                             p = p_clear_fail(p);
@@ -1557,15 +1529,13 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         }
         p = p_require(p, 25, "`}` after match arms");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        return PStmt {
-            p: p, val: Stmt::Match(MatchStmt {
-                scrutinee: __k20039_val, arms: arms, span: span_new(__h19_val.start, __h19_val.end)
-            }),
-        };
+        p.v_stmt = Stmt::Match(MatchStmt {
+            scrutinee: __k20039_val, arms: arms, span: span_new(__h19_val.start, __h19_val.end)
+        });
+        return p;
     }
     if ((p.cur == 11)) {
         let kw = p_bump(p);
@@ -1573,69 +1543,57 @@ fn parse_stmt(p_in: Parser) -> PStmt {
         p = kw.p;
         var value: Option<Expr> = Option::None;
         if (!(p.cur == 31)) {
-            let er2 = parse_bin_expr(p, 1);
-            let __k20045_val = er2.val;
-            p = er2.p;
+            p = parse_bin_expr(p, 1);
+            let __k20045_val = p.v_expr;
             if (p.failed) {
-                return PStmt {
-                    p: p, val: dummy_stmt()
-                };
+                p.v_stmt = dummy_stmt();
+                return p;
             }
             value = Option::Some(__k20045_val);
         }
         p = p_require(p, 31, "`;` after `return`");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        return PStmt {
-            p: p, val: Stmt::Return(ReturnStmt {
-                value: value, span: span_new(__h20_val.start, __h20_val.end)
-            })
-        };
+        p.v_stmt = Stmt::Return(ReturnStmt {
+            value: value, span: span_new(__h20_val.start, __h20_val.end)
+        });
+        return p;
     }
-    let tr = parse_bin_expr(p, 1);
-    let __h21_val = tr.val;
-    p = tr.p;
+    p = parse_bin_expr(p, 1);
+    let __h21_val = p.v_expr;
     if (p.failed) {
-        return PStmt {
-            p: p, val: dummy_stmt()
-        };
+        p.v_stmt = dummy_stmt();
+        return p;
     }
     if ((p.cur == 41)) {
         let eq = p_bump(p);
         let __k20046_val = eq.val;
         p = eq.p;
-        let vr = parse_bin_expr(p, 1);
-        let __k20047_val = vr.val;
-        p = vr.p;
+        p = parse_bin_expr(p, 1);
+        let __k20047_val = p.v_expr;
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
         p = p_require(p, 31, "`;` after assignment");
         if (p.failed) {
-            return PStmt {
-                p: p, val: dummy_stmt()
-            };
+            p.v_stmt = dummy_stmt();
+            return p;
         }
-        return PStmt {
-            p: p, val: Stmt::Assign(AssignStmt {
-                target: __h21_val, value: __k20047_val, span: span_new(__k20046_val.start, __k20046_val.end)
-            }),
-        };
+        p.v_stmt = Stmt::Assign(AssignStmt {
+            target: __h21_val, value: __k20047_val, span: span_new(__k20046_val.start, __k20046_val.end)
+        });
+        return p;
     }
     p = p_require(p, 31, "`;` after expression");
     if (p.failed) {
-        return PStmt {
-            p: p, val: dummy_stmt()
-        };
+        p.v_stmt = dummy_stmt();
+        return p;
     }
-    return PStmt {
-        p: p, val: Stmt::Expr(__h21_val)
-    };
+    p.v_stmt = Stmt::Expr(__h21_val);
+    return p;
 }
 fn parse_pattern(p_in: Parser) -> PPat {
     var p = p_in;
@@ -1818,16 +1776,14 @@ fn bin_op_of(tag: i64) -> BinInfo {
         found: false, op: BinOp::Add, prec: 0
     };
 }
-fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
+fn parse_bin_expr(p_in: Parser, min_prec: i64) -> Parser {
     var p = p_in;
-    let lr = parse_unary(p);
-    p = lr.p;
+    p = parse_unary(p);
     if (p.failed) {
-        return PExpr {
-            p: p, val: dummy_expr()
-        };
+        p.v_expr = dummy_expr();
+        return p;
     }
-    var lhs = lr.val;
+    var lhs = p.v_expr;
     var looping = true;
     while (looping) {
         let bi = bin_op_of(p.cur);
@@ -1837,72 +1793,61 @@ fn parse_bin_expr(p_in: Parser, min_prec: i64) -> PExpr {
             let tr = p_bump(p);
             let __k20048_val = tr.val;
             p = tr.p;
-            let rr = parse_bin_expr(p, bi.prec + 1);
-            let __k20049_val = rr.val;
-            p = rr.p;
+            p = parse_bin_expr(p, bi.prec + 1);
+            let __k20049_val = p.v_expr;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             lhs = expr_new(ExprKind::Binary(bi.op, lhs, __k20049_val), span_new(__k20048_val.start, __k20048_val.end));
         }
     }
-    return PExpr {
-        p: p, val: lhs
-    };
+    p.v_expr = lhs;
+    return p;
 }
-fn parse_unary(p_in: Parser) -> PExpr {
+fn parse_unary(p_in: Parser) -> Parser {
     var p = p_in;
     if ((p.cur == 37)) {
         let tr = p_bump(p);
         let __h25_val = tr.val;
         p = tr.p;
-        let ir = parse_unary(p);
-        let __k20050_val = ir.val;
-        p = ir.p;
+        p = parse_unary(p);
+        let __k20050_val = p.v_expr;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
         let sp = span_new(__h25_val.start, __k20050_val.span.end);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Unary(UnOp::Neg, __k20050_val), sp)
-        };
+        p.v_expr = expr_new(ExprKind::Unary(UnOp::Neg, __k20050_val), sp);
+        return p;
     }
     if ((p.cur == 50)) {
         let tr = p_bump(p);
         let __h26_val = tr.val;
         p = tr.p;
-        let ir = parse_unary(p);
-        let __k20051_val = ir.val;
-        p = ir.p;
+        p = parse_unary(p);
+        let __k20051_val = p.v_expr;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
         let sp = span_new(__h26_val.start, __k20051_val.span.end);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Unary(UnOp::Not, __k20051_val), sp)
-        };
+        p.v_expr = expr_new(ExprKind::Unary(UnOp::Not, __k20051_val), sp);
+        return p;
     }
     return parse_postfix(p);
 }
-fn parse_postfix(p_in: Parser) -> PExpr {
+fn parse_postfix(p_in: Parser) -> Parser {
     var p = p_in;
-    let pr = parse_primary(p);
-    p = pr.p;
+    p = parse_primary(p);
     if (p.failed) {
-        return PExpr {
-            p: p, val: dummy_expr()
-        };
+        p.v_expr = dummy_expr();
+        return p;
     }
     if (!(p.cur == 35) && !(p.cur == 34) && !(p.cur == 26)) {
-        return pr;
+        return p;
     }
-    var e = pr.val;
+    var e = p.v_expr;
     var looping = true;
     while (looping) {
         if ((p.cur == 35)) {
@@ -1918,9 +1863,8 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             let __k20054_val = fr.val;
             p = fr.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             let sp = span_new(e.span.start, __k20053_span.end);
             e = expr_new(ExprKind::Field(FieldExpr {
@@ -1928,21 +1872,18 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             }), sp);
         } else if ((p.cur == 26)) {
             p = p_skip(p);
-            let ir = parse_bin_expr(p, 1);
-            let __k20055_val = ir.val;
-            p = ir.p;
+            p = parse_bin_expr(p, 1);
+            let __k20055_val = p.v_expr;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             let cr = p_expect(p, 27, "`]` after index");
             let __k20056_val = cr.val;
             p = cr.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             let sp = span_new(e.span.start, __k20056_val.end);
             e = expr_new(ExprKind::Index(IndexExpr {
@@ -1952,11 +1893,10 @@ fn parse_postfix(p_in: Parser) -> PExpr {
             looping = false;
         }
     }
-    return PExpr {
-        p: p, val: e
-    };
+    p.v_expr = e;
+    return p;
 }
-fn parse_primary(p_in: Parser) -> PExpr {
+fn parse_primary(p_in: Parser) -> Parser {
     var p = p_in;
     let t = p.toks[p.pos];
     let tag = p.cur;
@@ -1966,9 +1906,8 @@ fn parse_primary(p_in: Parser) -> PExpr {
             let pspan = span_new(t.start, t.end);
             let nm = t.sval;
             p = p_skip(p);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Var(nm), pspan)
-            };
+            p.v_expr = expr_new(ExprKind::Var(nm), pspan);
+            return p;
         }
         var pspan = span_new(t.start, t.end);
         var path: Vec<String> = Vec::new();
@@ -1979,9 +1918,8 @@ fn parse_primary(p_in: Parser) -> PExpr {
             pspan = par.span;
             p = par.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
         } else {
             push(path, t.sval);
@@ -1997,23 +1935,19 @@ fn parse_primary(p_in: Parser) -> PExpr {
                 let __k20060_span = fr.span;
                 p = fr.p;
                 if (p.failed) {
-                    return PExpr {
-                        p: p, val: dummy_expr()
-                    };
+                    p.v_expr = dummy_expr();
+                    return p;
                 }
                 p = p_require(p, 29, "`:` after field name");
                 if (p.failed) {
-                    return PExpr {
-                        p: p, val: dummy_expr()
-                    };
+                    p.v_expr = dummy_expr();
+                    return p;
                 }
-                let vr = parse_bin_expr(p, 1);
-                let __k20061_val = vr.val;
-                p = vr.p;
+                p = parse_bin_expr(p, 1);
+                let __k20061_val = p.v_expr;
                 if (p.failed) {
-                    return PExpr {
-                        p: p, val: dummy_expr()
-                    };
+                    p.v_expr = dummy_expr();
+                    return p;
                 }
                 push(fields, FieldInit {
                     name: __k20059_val, value: __k20061_val, span: __k20060_span
@@ -2028,29 +1962,25 @@ fn parse_primary(p_in: Parser) -> PExpr {
             let __k20062_val = close.val;
             p = close.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             let end = span_new(pspan.start, __k20062_val.end);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::StructLit(StructLit {
-                    name: path[0], fields: fields
-                }), end),
-            };
+            p.v_expr = expr_new(ExprKind::StructLit(StructLit {
+                name: path[0], fields: fields
+            }), end);
+            return p;
         }
         if ((p.cur == 22)) {
             p = p_skip(p);
             var args: Vec<Expr> = Vec::new();
             var a_looping = true;
             while (a_looping && !(p.cur == 23) && !(p.cur == 51)) {
-                let ar = parse_bin_expr(p, 1);
-                let __k20063_val = ar.val;
-                p = ar.p;
+                p = parse_bin_expr(p, 1);
+                let __k20063_val = p.v_expr;
                 if (p.failed) {
-                    return PExpr {
-                        p: p, val: dummy_expr()
-                    };
+                    p.v_expr = dummy_expr();
+                    return p;
                 }
                 push(args, __k20063_val);
                 if ((p.cur == 28)) {
@@ -2063,70 +1993,58 @@ fn parse_primary(p_in: Parser) -> PExpr {
             let __k20064_val = close.val;
             p = close.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             let call_span = span_new(pspan.start, __k20064_val.end);
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Call(CallExpr {
-                    path: path, args: args
-                }), call_span),
-            };
+            p.v_expr = expr_new(ExprKind::Call(CallExpr {
+                path: path, args: args
+            }), call_span);
+            return p;
         }
         if (len(path) == 1) {
-            return PExpr {
-                p: p, val: expr_new(ExprKind::Var(path[0]), pspan)
-            };
+            p.v_expr = expr_new(ExprKind::Var(path[0]), pspan);
+            return p;
         }
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Path(path), pspan)
-        };
+        p.v_expr = expr_new(ExprKind::Path(path), pspan);
+        return p;
     } else if (tag == 1) {
         let v = t.ival;
         let span = span_new(t.start, t.end);
         p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Int(v), span)
-        };
+        p.v_expr = expr_new(ExprKind::Int(v), span);
+        return p;
     } else if (tag == 22) {
         p = p_skip(p);
-        let inner = parse_bin_expr(p, 1);
-        let __h30_val = inner.val;
-        p = inner.p;
+        p = parse_bin_expr(p, 1);
+        let __h30_val = p.v_expr;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
         p = p_require(p, 23, "`)`");
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
-        return PExpr {
-            p: p, val: __h30_val
-        };
+        p.v_expr = __h30_val;
+        return p;
     } else if (tag == 3) {
         let s = t.sval;
         let span = span_new(t.start, t.end);
         p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Str(s), span)
-        };
+        p.v_expr = expr_new(ExprKind::Str(s), span);
+        return p;
     } else if (tag == 12) {
         let span = span_new(t.start, t.end);
         p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Bool(true), span)
-        };
+        p.v_expr = expr_new(ExprKind::Bool(true), span);
+        return p;
     } else if (tag == 13) {
         let span = span_new(t.start, t.end);
         p = p_skip(p);
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Bool(false), span)
-        };
+        p.v_expr = expr_new(ExprKind::Bool(false), span);
+        return p;
     } else if (tag == 26) {
         let span = span_new(t.start, t.end);
         p = p_skip(p);
@@ -2135,17 +2053,14 @@ fn parse_primary(p_in: Parser) -> PExpr {
             let __h31_val = close.val;
             p = close.p;
             var empty: Vec<Expr> = Vec::new();
-            return PExpr {
-                p: p, val: expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.end)),
-            };
+            p.v_expr = expr_new(ExprKind::ArrayLit(empty), span_new(span.start, __h31_val.end));
+            return p;
         }
-        let first = parse_bin_expr(p, 1);
-        let __h32_val = first.val;
-        p = first.p;
+        p = parse_bin_expr(p, 1);
+        let __h32_val = p.v_expr;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
         if ((p.cur == 31)) {
             p = p_skip(p);
@@ -2160,27 +2075,25 @@ fn parse_primary(p_in: Parser) -> PExpr {
             }
             if (!got_int) {
                 let d = diag_new("E0010", "array repeat count must be an integer literal", span_new(tk.start, tk.end));
-                return PExpr {
-                    p: p_set_fail(p, d), val: dummy_expr()
-                };
+                p = p_set_fail(p, d);
+                p.v_expr = dummy_expr();
+                return p;
             }
             if (count<0) {
                 let d = diag_new("E0010", "array repeat count must be non-negative", span_new(tk.start, tk.end));
-                return PExpr {
-                    p: p_set_fail(p, d), val: dummy_expr()
-                };
+                p = p_set_fail(p, d);
+                p.v_expr = dummy_expr();
+                return p;
             }
             let close = p_expect(p, 27, "`]` after array repeat");
             let __k20066_val = close.val;
             p = close.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
-            return PExpr {
-                p: p, val: expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.end)),
-            };
+            p.v_expr = expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.end));
+            return p;
         }
         var elems: Vec<Expr> = Vec::new();
         push(elems, __h32_val);
@@ -2190,13 +2103,11 @@ fn parse_primary(p_in: Parser) -> PExpr {
             if ((p.cur == 27)) {
                 looping2 = false;
             } else {
-                let er = parse_bin_expr(p, 1);
-                let __k20067_val = er.val;
-                p = er.p;
+                p = parse_bin_expr(p, 1);
+                let __k20067_val = p.v_expr;
                 if (p.failed) {
-                    return PExpr {
-                        p: p, val: dummy_expr()
-                    };
+                    p.v_expr = dummy_expr();
+                    return p;
                 }
                 push(elems, __k20067_val);
             }
@@ -2205,13 +2116,11 @@ fn parse_primary(p_in: Parser) -> PExpr {
         let __k20068_val = close.val;
         p = close.p;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
-        return PExpr {
-            p: p, val: expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end)),
-        };
+        p.v_expr = expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end));
+        return p;
     } else if (tag == 5) {
         let span = span_new(t.start, t.end);
         p = p_skip(p);
@@ -2219,9 +2128,8 @@ fn parse_primary(p_in: Parser) -> PExpr {
         let __h28_val = pr.val;
         p = pr.p;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
         var ret = Ty::Unit;
         if ((p.cur == 32)) {
@@ -2230,47 +2138,42 @@ fn parse_primary(p_in: Parser) -> PExpr {
             let __k20057_val = rt.val;
             p = rt.p;
             if (p.failed) {
-                return PExpr {
-                    p: p, val: dummy_expr()
-                };
+                p.v_expr = dummy_expr();
+                return p;
             }
             ret = __k20057_val;
         }
-        let br = parse_block(p);
-        let __k20058_val = br.val;
-        p = br.p;
+        p = parse_block(p);
+        let __k20058_val = p.v_block;
         if (p.failed) {
-            return PExpr {
-                p: p, val: dummy_expr()
-            };
+            p.v_expr = dummy_expr();
+            return p;
         }
         var caps: Vec<Capture> = Vec::new();
-        return PExpr {
-            p: p, val: expr_new(ExprKind::Closure(ClosureExpr {
-                params: __h28_val, ret: ret, body: __k20058_val, captures: caps
-            }), span),
-        };
+        p.v_expr = expr_new(ExprKind::Closure(ClosureExpr {
+            params: __h28_val, ret: ret, body: __k20058_val, captures: caps
+        }), span);
+        return p;
     } else if (tag == 2) {
         let span = span_new(t.start, t.end);
         match (to_f64(t.sval)) {
             Option::Some(v) => {
                 p = p_skip(p);
-                return PExpr {
-                    p: p, val: expr_new(ExprKind::Float(v), span)
-                };
+                p.v_expr = expr_new(ExprKind::Float(v), span);
+                return p;
             }
             Option::None => {
                 let d = p_err_now(p, "invalid float literal");
-                return PExpr {
-                    p: p_set_fail(p, d), val: dummy_expr()
-                };
+                p = p_set_fail(p, d);
+                p.v_expr = dummy_expr();
+                return p;
             }
         }
     } else {
         let d = p_err_now(p, "expected expression, found " + p_cur_desc(p));
-        return PExpr {
-            p: p_set_fail(p, d), val: dummy_expr()
-        };
+        p = p_set_fail(p, d);
+        p.v_expr = dummy_expr();
+        return p;
     }
 }
 fn parse(toks: Vec<Token>) -> ParseResult {
