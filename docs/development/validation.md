@@ -42,3 +42,5 @@ If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
   conformance and differential runs. Normal builds do not run it.
 - Before a release, run full verification, runtime benchmarks and an install
   smoke test in a disposable environment. Measure timings without competing jobs.
+- Generated assembly sources must stay readable; `python3 scripts/check_asm.py`
+  runs in the bootstrap gate and rejects encoded instruction directives.

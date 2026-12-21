@@ -1,0 +1,97 @@
+# Native calling convention, layouts and ownership
+
+The [x86-64 emitter](../../stage1/src/x86_64.vc), [emitter helpers](../../stage1/src/emitter.vc)
+and [runtime](../../stage1/src/runtime.vc) share one convention. All
+instruction sources are readable GNU assembly strings; data directives
+(`.quad`, `.skip`) describe data, not encoded instructions. See
+[the architecture guide](compiler.md) for the compiler pipeline and
+[the ownership decision](../decisions/ownership.md) for source semantics.
+
+## Generated function calls
+
+Each lowered `IrFunc` becomes a native function with a mangled label. A
+stack frame stores slot `i` at `-8 * (i + 1)(%rbp)` and reserves
+`((slots * 8 + 15) / 16) * 16` bytes, keeping `%rbp` alignment for calls.
+Slots are always eight-byte words.
+
+- The caller pushes argument words from the first argument to the last.
+  The stack is padded by eight bytes first when the argument byte count is
+  not a multiple of 16.
+- The callee copies argument `i` from `16 + 8 * (n - 1 - i)(%rbp)` into its
+  parameter slot. Arguments are always stack-passed so helper code and
+  lowering do not depend on register pressure.
+- A result returns in `%rax`; `f64` returns in `%xmm0`. Unit results zero
+  `%rax` (or `%xmm0`). `Unreachable` terminates with `ud2`.
+- Runtime helpers (`vice_*`, `vtype_t*`, lambda helpers) use the System V
+  AMD64 integer argument registers (`%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8`,
+  `%r9`), `%rax` for integer results and `%xmm0` for floating-point results.
+  They follow libc ABI expectations for stack alignment and callee-saved
+  registers.
+
+## Managed value layouts
+
+A managed value is a pointer to a heap object. The first 16 bytes are a
+header shared by all managed objects: offset 0 is the reference count and
+offset 8 is a pointer to the type operations table. Payload fields begin at
+offset 16. The operations table has six function words in this order:
+`dup`, `drop`, `clone`, `eq`, `payload_drop`, `singleton`.
+
+| Value | Payload layout |
+|---|---|
+| `String` | length at +16; bytes at +24 followed by a NUL byte; allocation size 25 + length |
+| `[T; n]` | length at +16; elements at +24 + 8*i; allocation size 24 + 8*n |
+| `Vec<T>` | length at +16, capacity at +24, data pointer at +32, element operations pointer at +40; object size 48 |
+| `Map<K, V>` | length at +16, capacity at +24, entries pointer at +32, key operations pointer at +40, value operations pointer at +48; object size 56; entries are 16-byte key/value pairs |
+| Struct | fields at +16 + 8*i |
+| Enum | tagged form: tag at +16, payload fields at +24 + 8*i; tagless two-variant enums with one unit variant omit the tag, store payload fields at +16, and represent the unit variant by a static singleton pointer |
+| Closure | header followed by captured words; the closure parameter occupies slot 0 and capture i loads from 24 + 8*i |
+
+Small objects up to 256 bytes use the runtime free lists and a bump pool;
+larger objects use libc allocation. The runtime frees returned pool blocks
+through the same size-class free lists. Scalar values (`i64`, `bool`,
+`()`) stay in slots; `f64` is stored in slots and moved through `%xmm0`.
+Two-variant tagless layouts are detected by pointer comparison with the
+static unit singleton, so constructors, patterns and type helpers must
+agree on that representation.
+
+## Ownership transfers
+
+The `owned` flags cached in `IrFunc.owned` mark slots whose values hold a
+managed reference. The ownership pass makes every path balance references:
+
+- Passing an owned slot to a consuming call transfers it to the callee.
+  If the value is still needed afterwards, lowering precedes it with `Dup`.
+  Nonmutating builtins borrow through `call_borrows`; mutating calls take a
+  receiver input slot, consume it, and define a receiver output slot plus an
+  optional result slot.
+- A function call's owned arguments are consumed and an owned return value
+  transfers to the caller's destination slot. Owned parameters belong to
+  the callee and must be dropped or returned; an `owned` return value
+  transfers back to the caller.
+- `Drop` releases a live reference and clears its slot. `Dup` increments the
+  reference count and defines a second owned slot. `Mov` of an owned value
+  transfers the reference to the destination, requiring it to be live.
+  Closure captures consume owned captured values; the closure object itself
+  is owned and released with the normal rules.
+- Branch joins and loop back edges require identical ownership state on all
+  incoming paths. Early returns must release every live owned slot (except
+  the transferred return value). `VICE_VERIFY_IR=1` enables the
+  [verifier](../../stage1/src/verify.vc) that checks these invariants before
+  emission; its self-tests cover malformed IR, repeated arguments, joins,
+  loops, closures, mutation and early returns.
+- Source-level writes use value semantics: unique receivers mutate in place,
+  while shared receivers call `vice_cow` to copy first. Reference counts can
+  be shared by ordinary assignment, capture and repeated reads; cleanup is
+  recursive when a count reaches zero, so very deep values can exhaust the
+  native stack.
+
+## Emitted assembly checks
+
+Generated assembly is checked through native execution in
+[conformance](../../scripts/conformance.sh),
+[differential parity](../../scripts/differential_test.sh), the golden
+programs and the [runtime benchmarks](../../bench/results/RESULTS.md);
+the bootstrap gate also runs the same compiled programs with the verifier
+enabled. [The source check](../../scripts/check_asm.py) rejects encoded
+instruction templates in `stage1/src` so runtime sources stay readable.
+There is no separate assembly-generation step to test.

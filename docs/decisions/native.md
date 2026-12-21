@@ -12,7 +12,9 @@ replaced both paths.
 Generating assembly directly keeps the compilation path short and avoids
 a dependency on a C frontend or LLVM. The compiler owns instruction
 selection, calling conventions, runtime helpers and platform assumptions.
-The host supplies an assembler, linker driver and libc.
+The host supplies an assembler, linker driver and libc. See the
+[native ABI](../architecture/native-abi.md) for the calling convention,
+object layouts and ownership transfers.
 
 Revisit when a supported platform needs a different target or measured
 code quality justifies another backend within the

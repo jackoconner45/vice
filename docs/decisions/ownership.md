@@ -30,7 +30,9 @@ and CI; the [bootstrap gate](../../scripts/bootstrap_gate.sh) enables it
 for the self-build, conformance and differential runs. Normal compilation
 leaves it off, so [the pass](../architecture/compiler.md) must still balance
 ownership on every path. Golden execution tests exercise individual paths
-and do not prove this property by themselves.
+and do not prove this property by themselves. See the
+[native ABI](../architecture/native-abi.md) for object layouts and transfer
+rules.
 
 ## Revisit conditions
 

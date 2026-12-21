@@ -1,9 +1,10 @@
 # Self-hosting and the stage0 freeze
 
-[Stage1](../../stage1/src/main.vc) is the active compiler. It currently lives
-in one Vice file. The [frozen Rust compiler](../../src/) builds it offline
-and provides a comparison for the shared language subset. Make compiler
-changes in stage1.
+[Stage1](../../stage1/src/main.vc) is the active compiler entry, with its
+implementation split across flat modules in [stage1/src/](../../stage1/src/).
+The modules are loaded as sibling `.vc` files from the entry directory. The
+[frozen Rust compiler](../../src/) builds it offline and provides a
+comparison for the shared language subset. Make compiler changes in stage1.
 
 ## Build from a checkout
 

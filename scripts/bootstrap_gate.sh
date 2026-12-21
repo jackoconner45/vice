@@ -34,6 +34,7 @@ if [[ ! -f stage1/src/main.vc ]]; then
   echo "bootstrap: stage1/src/main.vc not found" >&2
   exit 1
 fi
+python3 scripts/check_asm.py
 if find stage1 -name '*.rs' -print -quit | grep -q .; then
   echo "bootstrap: stage1/ must not contain Rust sources" >&2
   exit 1
