@@ -8,6 +8,7 @@ use format::{format_source};
 use manifest::{Manifest, manifest_details};
 use ast::{Ty, Item, Func};
 use util::{split_lines, sort_strings, path_join, path_stem, path_dirname, str_trim, str_last_index_of, str_starts_with};
+use tyutil::{fnv1a_string, hex16};
 fn usage() {
     eprint("usage: vice [--json] run [<file.vc>] [args...]");
     eprint("       vice [--json] check [<file.vc>]");
@@ -69,20 +70,8 @@ fn listing_files(src_dir: String) -> Vec<String> {
     }
     return files;
 }
-fn mktemp_path() -> String {
-    var args: Vec<String> = Vec::new();
-    push(args, "/tmp/vice-stage1-XXXXXX");
-    match (run_process("mktemp", args)) {
-        Result::Ok(r) => {
-            if (r.code != 0) {
-                return "";
-            }
-            return str_trim(r.stdout);
-        }
-        Result::Err(_) => {
-            return "";
-        }
-    }
+fn temp_exe_path(source: String) -> String {
+    return "/tmp/vice-stage1-t-" + hex16(fnv1a_string(source));
 }
 fn emit_captured(s: String, to_stderr: bool) {
     if (len(s) == 0) {
@@ -600,7 +589,7 @@ fn main() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                let exe = mktemp_path();
+                let exe = temp_exe_path(path);
                 if (len(exe) == 0) {
                     eprint("error: cannot create temporary executable path");
                     exit(2);
@@ -660,7 +649,7 @@ fn main() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                let exe = mktemp_path();
+                let exe = temp_exe_path(path);
                 if (len(exe) == 0) {
                     eprint("error: cannot create temporary executable path");
                     exit(2);

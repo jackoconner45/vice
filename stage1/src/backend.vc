@@ -52,6 +52,12 @@ struct Emitter {
     empty_tys: Vec<Ty>,
     empty_i64s: Vec<i64>,
     fn_labels: Map<String, String>,
+    fn_keys: Vec<String>,
+    fn_vals: Vec<String>,
+    fn_hashes: Vec<i64>,
+    fn_buckets: Vec<i64>,
+    fn_cap: i64,
+    fn_count: i64,
     uses_extra: bool,
     env_json_lbl: String,
 }
@@ -139,13 +145,22 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
     var empty_tys: Vec<Ty> = Vec::new();
     var empty_i64s: Vec<i64> = Vec::new();
     var fn_labels: Map<String, String> = Map::new();
+    var fn_keys: Vec<String> = Vec::new();
+    var fn_vals: Vec<String> = Vec::new();
+    var fn_hashes: Vec<i64> = Vec::new();
+    var fn_buckets: Vec<i64> = Vec::new();
+    var fbi = 0;
+    while (fbi<512) {
+        push(fn_buckets, 0);
+        fbi = fbi + 1;
+    }
     var d0 = 0;
     while (d0<512) {
         push(dec0, to_string(d0));
         d0 = d0 + 1;
     }
     var e = Emitter {
-        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_labels: fn_labels, uses_extra: false, env_json_lbl: "",
+        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_keys: ty_keys, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_labels: fn_labels, fn_keys: fn_keys, fn_vals: fn_vals, fn_hashes: fn_hashes, fn_buckets: fn_buckets, fn_cap: 512, fn_count: 0, uses_extra: false, env_json_lbl: "",
     };
     let rr = e_register_ty(e, Ty::String);
     return rr.e;
@@ -452,22 +467,120 @@ fn mangle_fn(name: String) -> String {
     }
     return join(parts, "");
 }
-fn e_mangle_fn(e_in: Emitter, name: String) -> EStr {
-    var e = e_in;
-    match (get(e.fn_labels, name)) {
-        Option::Some(v) => {
-            return EStr {
-                e: e, val: v
-            };
+fn fnlabel_find(e: Emitter, k: String, h: i64) -> i64 {
+    let buckets = e.fn_buckets;
+    let keys = e.fn_keys;
+    let cap = e.fn_cap;
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
         }
-        Option::None => {
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn fnlabel_grow(e_in: Emitter) -> Emitter {
+    var e = e_in;
+    let new_cap = e.fn_cap * 2;
+    var nb: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<new_cap) {
+        push(nb, 0);
+        zi = zi + 1;
+    }
+    var i = 0;
+    let nh = len(e.fn_hashes);
+    while (i<nh) {
+        let h = e.fn_hashes[i];
+        var pos = h % new_cap;
+        if (pos<0) {
+            pos = pos + new_cap;
+        }
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    e.fn_buckets = nb;
+    e.fn_cap = new_cap;
+    return e;
+}
+fn fnlabel_add(e_in: Emitter, k: String, v: String, h: i64) -> Emitter {
+    var e = e_in;
+    if (e.fn_count * 2 >= e.fn_cap) {
+        e = fnlabel_grow(e);
+    }
+    let idx = e.fn_count;
+    var keys = e.fn_keys;
+    e.fn_keys = e.empty_strs;
+    push(keys, k);
+    e.fn_keys = keys;
+    var vals = e.fn_vals;
+    e.fn_vals = e.empty_strs;
+    push(vals, v);
+    e.fn_vals = vals;
+    var hs = e.fn_hashes;
+    e.fn_hashes = e.empty_i64s;
+    push(hs, h);
+    e.fn_hashes = hs;
+    var bs = e.fn_buckets;
+    e.fn_buckets = e.empty_i64s;
+    let cap = len(bs);
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
         }
     }
+    e.fn_buckets = bs;
+    e.fn_count = idx + 1;
+    return e;
+}
+fn e_mangle_fn(e_in: Emitter, name: String) -> EStr {
+    var e = e_in;
+    let h = str_hash(name);
+    let found = fnlabel_find(e, name, h);
+    if (found >= 0) {
+        let vals = e.fn_vals;
+        return EStr {
+            e: e, val: vals[found]
+        };
+    }
     let v = mangle_fn(name);
-    var m = e.fn_labels;
-    e.fn_labels = Map::new();
-    insert(m, name, v);
-    e.fn_labels = m;
+    e = fnlabel_add(e, name, v, h);
     return EStr {
         e: e, val: v
     };
@@ -1074,7 +1187,7 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         let ninsts = len(insts);
         var ii = 0;
         while (ii<ninsts) {
-            e = emit_inst(e, insts[ii]);
+            e = emit_inst(e, fgs, insts[ii]);
             ii = ii + 1;
         }
         match (b.terminator) {
@@ -1416,9 +1529,8 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
     e = e_store_rax(e, dst);
     return e;
 }
-fn emit_inst(e_in: Emitter, inst: Inst) -> Emitter {
+fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst) -> Emitter {
     var e = e_in;
-    let fgs = e.off_frags;
     match (inst) {
         Inst::ConstInt(c) => {
             e = e_push_text(e, ".short 0xb848;.quad " + dec_str(e, c.val) + "\n" + fgs[c.dst * 8 + 1]);
