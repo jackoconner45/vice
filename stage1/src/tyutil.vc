@@ -1,0 +1,941 @@
+use ast::{AssignStmt, Block, CallExpr, Capture, ClosureExpr, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, IndexExpr, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructLit, Ty, WhileStmt};
+use diag::{Span};
+fn is_reserved(name: String) -> bool {
+    if (is_builtin_fn(name)) {
+        return true;
+    }
+    return name == "Vec" || name == "Map" || name == "Option" || name == "Result" || name == "RunResult" || name == "main" || name == "Self";
+}
+fn is_builtin_fn(name: String) -> bool {
+    let l = len(name);
+    if (l<3 || l> 12) {
+        return false;
+    }
+    let b = byte_at(name, 0);
+    if (b == 112) {
+        if (l == 5 && name == "print") {
+            return true;
+        }
+        if (l == 4 && name == "push") {
+            return true;
+        }
+        if (l == 3 && name == "pop") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 101) {
+        if (l == 6 && name == "eprint") {
+            return true;
+        }
+        if (l == 4 && name == "exit") {
+            return true;
+        }
+        if (l == 8 && name == "exit_now") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 108) {
+        return l == 3 && name == "len";
+    }
+    if (b == 98) {
+        return l == 7 && name == "byte_at";
+    }
+    if (b == 115) {
+        if (l == 5 && name == "slice") {
+            return true;
+        }
+        if (l == 3 && name == "set") {
+            return true;
+        }
+        if (l == 8 && name == "sleep_ms") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 116) {
+        if (l == 6 && name == "to_i64") {
+            return true;
+        }
+        if (l == 6 && name == "to_f64") {
+            return true;
+        }
+        if (l == 9 && name == "to_string") {
+            return true;
+        }
+        if (l == 11 && name == "time_now_ms") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 102) {
+        if (l == 9 && name == "from_byte") {
+            return true;
+        }
+        if (l == 11 && name == "file_exists") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 106) {
+        return l == 4 && name == "join";
+    }
+    if (b == 103) {
+        if (l == 3 && name == "get") {
+            return true;
+        }
+        if (l == 7 && name == "get_env") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 105) {
+        if (l == 8 && name == "is_empty") {
+            return true;
+        }
+        if (l == 6 && name == "insert") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 99) {
+        if (l == 5 && name == "clear") {
+            return true;
+        }
+        if (l == 12 && name == "contains_key") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 114) {
+        if (l == 6 && name == "remove") {
+            return true;
+        }
+        if (l == 9 && name == "read_file") {
+            return true;
+        }
+        if (l == 11 && name == "remove_file") {
+            return true;
+        }
+        if (l == 11 && name == "run_process") {
+            return true;
+        }
+        if (l == 9 && name == "read_line") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 97) {
+        if (l == 4 && name == "args") {
+            return true;
+        }
+        if (l == 6 && name == "assert") {
+            return true;
+        }
+        if (l == 9 && name == "assert_eq") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 119) {
+        if (l == 10 && name == "write_file") {
+            return true;
+        }
+        if (l == 12 && name == "write_stdout") {
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+fn is_mutating_builtin(name: String) -> bool {
+    let l = len(name);
+    if (l<3 || l> 6) {
+        return false;
+    }
+    let b = byte_at(name, 0);
+    if (b == 112) {
+        if (l == 4 && name == "push") {
+            return true;
+        }
+        return l == 3 && name == "pop";
+    }
+    if (b == 115) {
+        return l == 3 && name == "set";
+    }
+    if (b == 99) {
+        return l == 5 && name == "clear";
+    }
+    if (b == 105) {
+        return l == 6 && name == "insert";
+    }
+    if (b == 114) {
+        return l == 6 && name == "remove";
+    }
+    return false;
+} // --- FNV-1a 64-bit hashing (bitwise-free) -----------------------------------
+fn xor8(a: i64, b: i64) -> i64 {
+    var r = 0;
+    var bit = 1;
+    var i = 0;
+    while (i<8) {
+        let x =(a / bit) % 2;
+        let y =(b / bit) % 2;
+        if (x != y) {
+            r = r + bit;
+        }
+        bit = bit * 2;
+        i = i + 1;
+    }
+    return r;
+}
+fn fnv1a_string(s: String) -> i64 {
+    var h =- 3750763034362895579;
+    var i = 0;
+    while (i<len(s)) {
+        let b = byte_at(s, i);
+        var low = h % 256;
+        if (low<0) {
+            low = low + 256;
+        }
+        let nlow = xor8(low, b);
+        h = h +(nlow - low);
+        h = h * 1099511628211;
+        i = i + 1;
+    }
+    return h;
+}
+struct Div16 {
+    q: i64, r: i64,
+}
+fn udiv16(x: i64) -> Div16 {
+    let sr = x % 16;
+    var r = sr;
+    if (r<0) {
+        r = r + 16;
+    }
+    var q =(x - r) / 16;
+    if (x<0) {
+        q = q + 1152921504606846976;
+    }
+    return Div16 {
+        q: q, r: r
+    };
+}
+fn hex16(x: i64) -> String {
+    let digits = "0123456789abcdef";
+    var rev: Vec<String> = Vec::new();
+    var v = x;
+    var i = 0;
+    while (i<16) {
+        let d = udiv16(v);
+        push(rev, slice(digits, d.r, d.r + 1));
+        v = d.q;
+        i = i + 1;
+    }
+    var parts: Vec<String> = Vec::new();
+    var j = 15;
+    while (j >= 0) {
+        push(parts, rev[j]);
+        j = j - 1;
+    }
+    return join(parts, "");
+} // --- Type encoding ----------------------------------------------------------
+fn ty_key(ty: Ty) -> String {
+    match (ty) {
+        Ty::I64 => {
+            return "i64";
+        }
+        Ty::F64 => {
+            return "f64";
+        }
+        Ty::Bool => {
+            return "bool";
+        }
+        Ty::String => {
+            return "String";
+        }
+        Ty::Unit => {
+            return "u";
+        }
+        Ty::Error => {
+            return "err";
+        }
+        Ty::Var(n) => {
+            return "v_" + n;
+        }
+        Ty::Named(n, a) => {
+            if (len(a) == 0) {
+                return "N_" + n;
+            }
+            var ps: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(a)) {
+                push(ps, ty_key(a[i]));
+                i = i + 1;
+            }
+            return "N_" + n + "<" + join(ps, ",") + ">";
+        }
+        Ty::Struct(n, a) => {
+            if (len(a) == 0) {
+                return "S_" + n;
+            }
+            var ps: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(a)) {
+                push(ps, ty_key(a[i]));
+                i = i + 1;
+            }
+            return "S_" + n + "<" + join(ps, ",") + ">";
+        }
+        Ty::Enum(n, a) => {
+            if (len(a) == 0) {
+                return "E_" + n;
+            }
+            var ps: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(a)) {
+                push(ps, ty_key(a[i]));
+                i = i + 1;
+            }
+            return "E_" + n + "<" + join(ps, ",") + ">";
+        }
+        Ty::Array(t, n) => {
+            return "A" + to_string(n) + "_" + ty_key(t);
+        }
+        Ty::Vec(t) => {
+            match (t) {
+                Ty::I64 => {
+                    return "V_i64";
+                }
+                Ty::String => {
+                    return "V_String";
+                }
+                Ty::Bool => {
+                    return "V_bool";
+                }
+                Ty::F64 => {
+                    return "V_f64";
+                }
+                _ => {
+                }
+            }
+            return "V_" + ty_key(t);
+        }
+        Ty::Map(k, v) => {
+            return "M_" + ty_key(k) + "_" + ty_key(v);
+        }
+        Ty::Fn(a, r) => {
+            if (len(a) == 0) {
+                return "F_" + ty_key(r);
+            }
+            var ps: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(a)) {
+                push(ps, ty_key(a[i]));
+                i = i + 1;
+            }
+            return "F_" + join(ps, "_") + "_" + ty_key(r);
+        }
+    }
+}
+fn type_list_key(args: Vec<Ty>) -> String {
+    if (len(args) == 0) {
+        return "[]";
+    }
+    var ps: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(args)) {
+        push(ps, ty_key(args[i]));
+        i = i + 1;
+    }
+    return "[" + join(ps, ",") + "]";
+} // --- Type substitution ------------------------------------------------------
+fn subst_ty_vars(ty: Ty, subst: Map<String, Ty>) -> Ty {
+    match (ty) {
+        Ty::I64 => {
+            return Ty::I64;
+        }
+        Ty::F64 => {
+            return Ty::F64;
+        }
+        Ty::Bool => {
+            return Ty::Bool;
+        }
+        Ty::String => {
+            return Ty::String;
+        }
+        Ty::Unit => {
+            return Ty::Unit;
+        }
+        Ty::Error => {
+            return Ty::Error;
+        }
+        Ty::Var(n) => {
+            match (get(subst, n)) {
+                Option::Some(t) => {
+                    return t;
+                }
+                Option::None => {
+                    return Ty::Var(n);
+                }
+            }
+        }
+        Ty::Vec(t) => {
+            return Ty::Vec(subst_ty_vars(t, subst));
+        }
+        Ty::Map(k, v) => {
+            let nk = subst_ty_vars(k, subst);
+            let nv = subst_ty_vars(v, subst);
+            return Ty::Map(nk, nv);
+        }
+        Ty::Array(t, n) => {
+            return Ty::Array(subst_ty_vars(t, subst), n);
+        }
+        Ty::Named(n, args) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, subst_ty_vars(args[i], subst));
+                i = i + 1;
+            }
+            return Ty::Named(n, na);
+        }
+        Ty::Struct(n, args) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, subst_ty_vars(args[i], subst));
+                i = i + 1;
+            }
+            return Ty::Struct(n, na);
+        }
+        Ty::Enum(n, args) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, subst_ty_vars(args[i], subst));
+                i = i + 1;
+            }
+            return Ty::Enum(n, na);
+        }
+        Ty::Fn(args, ret) => {
+            var na: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(args)) {
+                push(na, subst_ty_vars(args[i], subst));
+                i = i + 1;
+            }
+            let nr = subst_ty_vars(ret, subst);
+            return Ty::Fn(na, nr);
+        }
+    }
+}
+fn subst_expr_types(e: Expr, subst: Map<String, Ty>) -> Expr {
+    let k = e.kind;
+    let sp = e.span;
+    let ety = e.ty;
+    match (k) {
+        ExprKind::Int(v) => {
+            return Expr {
+                kind: ExprKind::Int(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Float(v) => {
+            return Expr {
+                kind: ExprKind::Float(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Bool(v) => {
+            return Expr {
+                kind: ExprKind::Bool(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Str(v) => {
+            return Expr {
+                kind: ExprKind::Str(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Var(v) => {
+            return Expr {
+                kind: ExprKind::Var(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Path(v) => {
+            return Expr {
+                kind: ExprKind::Path(v), span: sp, ty: ety
+            };
+        }
+        ExprKind::Unary(op, a) => {
+            let na = subst_expr_types(a, subst);
+            return Expr {
+                kind: ExprKind::Unary(op, na), span: sp, ty: ety
+            };
+        }
+        ExprKind::Try(a) => {
+            let na = subst_expr_types(a, subst);
+            return Expr {
+                kind: ExprKind::Try(na), span: sp, ty: ety
+            };
+        }
+        ExprKind::ArrayRepeat(a, n) => {
+            let na = subst_expr_types(a, subst);
+            return Expr {
+                kind: ExprKind::ArrayRepeat(na, n), span: sp, ty: ety
+            };
+        }
+        ExprKind::Binary(op, a, b) => {
+            let na = subst_expr_types(a, subst);
+            let nb = subst_expr_types(b, subst);
+            return Expr {
+                kind: ExprKind::Binary(op, na, nb), span: sp, ty: ety
+            };
+        }
+        ExprKind::Call(c) => {
+            var args: Vec<Expr> = Vec::new();
+            var i = 0;
+            while (i<len(c.args)) {
+                push(args, subst_expr_types(c.args[i], subst));
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::Call(CallExpr {
+                    path: c.path, args: args
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::Field(f) => {
+            let nb = subst_expr_types(f.base, subst);
+            return Expr {
+                kind: ExprKind::Field(FieldExpr {
+                    base: nb, field: f.field
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::Index(ix) => {
+            let nb = subst_expr_types(ix.base, subst);
+            let ni = subst_expr_types(ix.index, subst);
+            return Expr {
+                kind: ExprKind::Index(IndexExpr {
+                    base: nb, index: ni
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::StructLit(sl) => {
+            var fields: Vec<FieldInit> = Vec::new();
+            var i = 0;
+            while (i<len(sl.fields)) {
+                let f = sl.fields[i];
+                let nv = subst_expr_types(f.value, subst);
+                push(fields, FieldInit {
+                    name: f.name, value: nv, span: f.span
+                });
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::StructLit(StructLit {
+                    name: sl.name, fields: fields
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::ArrayLit(elems) => {
+            var ne: Vec<Expr> = Vec::new();
+            var i = 0;
+            while (i<len(elems)) {
+                push(ne, subst_expr_types(elems[i], subst));
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::ArrayLit(ne), span: sp, ty: ety
+            };
+        }
+        ExprKind::Closure(cl) => {
+            var params: Vec<Param> = Vec::new();
+            var i = 0;
+            while (i<len(cl.params)) {
+                let p = cl.params[i];
+                push(params, Param {
+                    name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span
+                });
+                i = i + 1;
+            }
+            let nret = subst_ty_vars(cl.ret, subst);
+            var caps: Vec<Capture> = Vec::new();
+            i = 0;
+            while (i<len(cl.captures)) {
+                let c = cl.captures[i];
+                push(caps, Capture {
+                    name: c.name, ty: subst_ty_vars(c.ty, subst)
+                });
+                i = i + 1;
+            }
+            let nbody = subst_block_types(cl.body, subst);
+            return Expr {
+                kind: ExprKind::Closure(ClosureExpr {
+                    params: params, ret: nret, body: nbody, captures: caps
+                }), span: sp, ty: ety,
+            };
+        }
+    }
+}
+fn subst_block_types(b: Block, subst: Map<String, Ty>) -> Block {
+    var stmts: Vec<Stmt> = Vec::new();
+    var i = 0;
+    while (i<len(b.stmts)) {
+        push(stmts, subst_stmt_types(b.stmts[i], subst));
+        i = i + 1;
+    }
+    return Block {
+        stmts: stmts
+    };
+}
+fn subst_stmt_types(s: Stmt, subst: Map<String, Ty>) -> Stmt {
+    match (s) {
+        Stmt::Let(st) => {
+            var ty_ann: Option<Ty> = Option::None;
+            match (st.ty_ann) {
+                Option::Some(t) => {
+                    ty_ann = Option::Some(subst_ty_vars(t, subst));
+                }
+                Option::None => {
+                }
+            }
+            let init = subst_expr_types(st.init, subst);
+            return Stmt::Let(LetStmt {
+                name: st.name, mutable: st.mutable, ty_ann: ty_ann, init: init, span: st.span
+            });
+        }
+        Stmt::Assign(st) => {
+            let target = subst_expr_types(st.target, subst);
+            let value = subst_expr_types(st.value, subst);
+            return Stmt::Assign(AssignStmt {
+                target: target, value: value, span: st.span
+            });
+        }
+        Stmt::If(st) => {
+            let cond = subst_expr_types(st.cond, subst);
+            let thenb = subst_block_types(st.then, subst);
+            var els: Option<Block> = Option::None;
+            match (st.els) {
+                Option::Some(b) => {
+                    els = Option::Some(subst_block_types(b, subst));
+                }
+                Option::None => {
+                }
+            }
+            return Stmt::If(IfStmt {
+                cond: cond, then: thenb, els: els, span: st.span
+            });
+        }
+        Stmt::While(st) => {
+            let cond = subst_expr_types(st.cond, subst);
+            let body = subst_block_types(st.body, subst);
+            return Stmt::While(WhileStmt {
+                cond: cond, body: body, span: st.span
+            });
+        }
+        Stmt::Match(st) => {
+            let scrutinee = subst_expr_types(st.scrutinee, subst);
+            var arms: Vec<MatchArm> = Vec::new();
+            var i = 0;
+            while (i<len(st.arms)) {
+                let a = st.arms[i];
+                let body = subst_block_types(a.body, subst);
+                push(arms, MatchArm {
+                    pattern: a.pattern, body: body, span: a.span
+                });
+                i = i + 1;
+            }
+            return Stmt::Match(MatchStmt {
+                scrutinee: scrutinee, arms: arms, span: st.span
+            });
+        }
+        Stmt::Return(st) => {
+            var value: Option<Expr> = Option::None;
+            match (st.value) {
+                Option::Some(v) => {
+                    value = Option::Some(subst_expr_types(v, subst));
+                }
+                Option::None => {
+                }
+            }
+            return Stmt::Return(ReturnStmt {
+                value: value, span: st.span
+            });
+        }
+        Stmt::Expr(e) => {
+            return Stmt::Expr(subst_expr_types(e, subst));
+        }
+    }
+}
+fn subst_func_types(f: Func, subst: Map<String, Ty>) -> Func {
+    var params: Vec<Param> = Vec::new();
+    var i = 0;
+    while (i<len(f.params)) {
+        let p = f.params[i];
+        push(params, Param {
+            name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span
+        });
+        i = i + 1;
+    }
+    let nret = subst_ty_vars(f.ret, subst);
+    let nbody = subst_block_types(f.body, subst);
+    return Func {
+        name: f.name, type_params: f.type_params, params: params, ret: nret, body: nbody, span: f.span
+    };
+} // --- Divergence and free variables -----------------------------------------
+fn stmt_span(s: Stmt) -> Span {
+    match (s) {
+        Stmt::Let(st) => {
+            return st.span;
+        }
+        Stmt::Assign(st) => {
+            return st.span;
+        }
+        Stmt::If(st) => {
+            return st.span;
+        }
+        Stmt::While(st) => {
+            return st.span;
+        }
+        Stmt::Match(st) => {
+            return st.span;
+        }
+        Stmt::Return(st) => {
+            return st.span;
+        }
+        Stmt::Expr(e) => {
+            return e.span;
+        }
+    }
+}
+fn block_diverges(b: Block) -> bool {
+    var i = 0;
+    while (i<len(b.stmts)) {
+        if (stmt_diverges(b.stmts[i])) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn stmt_diverges(s: Stmt) -> bool {
+    match (s) {
+        Stmt::Return(_) => {
+            return true;
+        }
+        Stmt::Expr(e) => {
+            return expr_diverges(e);
+        }
+        Stmt::If(st) => {
+            match (st.els) {
+                Option::Some(els) => {
+                    return block_diverges(st.then) && block_diverges(els);
+                }
+                Option::None => {
+                    return false;
+                }
+            }
+        }
+        Stmt::Match(st) => {
+            if (len(st.arms) == 0) {
+                return false;
+            }
+            var i = 0;
+            while (i<len(st.arms)) {
+                if (!block_diverges(st.arms[i].body)) {
+                    return false;
+                }
+                i = i + 1;
+            }
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn expr_diverges(e: Expr) -> bool {
+    match (e.kind) {
+        ExprKind::Call(c) => {
+            return len(c.path) == 1 &&(c.path[0] == "exit" || c.path[0] == "exit_now");
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+struct FreeVar {
+    name: String, span: Span,
+}
+struct FreeBlockRes {
+    bound: Vec<String>, out: Vec<FreeVar>,
+}
+fn vec_has_string(v: Vec<String>, s: String) -> bool {
+    var i = 0;
+    while (i<len(v)) {
+        if (v[i] == s) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn vec_add_string(v: Vec<String>, s: String) -> Vec<String> {
+    var out = v;
+    push(out, s);
+    return out;
+}
+fn pattern_bindings_add(pat: Pattern, bound: Vec<String>) -> Vec<String> {
+    var out = bound;
+    match (pat) {
+        Pattern::Binding(n, _) => {
+            push(out, n);
+        }
+        Pattern::Enum(ep) => {
+            var i = 0;
+            while (i<len(ep.subs)) {
+                out = pattern_bindings_add(ep.subs[i], out);
+                i = i + 1;
+            }
+        }
+        _ => {
+        }
+    }
+    return out;
+}
+fn free_expr(e: Expr, bound: Vec<String>, out: Vec<FreeVar>) -> Vec<FreeVar> {
+    var o = out;
+    match (e.kind) {
+        ExprKind::Var(n) => {
+            if (!vec_has_string(bound, n)) {
+                push(o, FreeVar {
+                    name: n, span: e.span
+                });
+            }
+        }
+        ExprKind::Unary(_, a) => {
+            o = free_expr(a, bound, o);
+        }
+        ExprKind::Try(a) => {
+            o = free_expr(a, bound, o);
+        }
+        ExprKind::ArrayRepeat(a, _) => {
+            o = free_expr(a, bound, o);
+        }
+        ExprKind::Binary(_, a, b) => {
+            o = free_expr(a, bound, o);
+            o = free_expr(b, bound, o);
+        }
+        ExprKind::Call(c) => {
+            if (len(c.path) == 1 && !vec_has_string(bound, c.path[0]) && !is_builtin_fn(c.path[0])) {
+                push(o, FreeVar {
+                    name: c.path[0], span: e.span
+                });
+            }
+            var i = 0;
+            while (i<len(c.args)) {
+                o = free_expr(c.args[i], bound, o);
+                i = i + 1;
+            }
+        }
+        ExprKind::Field(f) => {
+            o = free_expr(f.base, bound, o);
+        }
+        ExprKind::Index(ix) => {
+            o = free_expr(ix.base, bound, o);
+            o = free_expr(ix.index, bound, o);
+        }
+        ExprKind::StructLit(sl) => {
+            var i = 0;
+            while (i<len(sl.fields)) {
+                o = free_expr(sl.fields[i].value, bound, o);
+                i = i + 1;
+            }
+        }
+        ExprKind::ArrayLit(elems) => {
+            var i = 0;
+            while (i<len(elems)) {
+                o = free_expr(elems[i], bound, o);
+                i = i + 1;
+            }
+        }
+        ExprKind::Closure(cl) => {
+            var b2 = bound;
+            var i = 0;
+            while (i<len(cl.params)) {
+                b2 = vec_add_string(b2, cl.params[i].name);
+                i = i + 1;
+            }
+            let br = free_block(cl.body, b2, o);
+            o = br.out;
+        }
+        _ => {
+        }
+    }
+    return o;
+}
+fn free_block(b: Block, bound: Vec<String>, out: Vec<FreeVar>) -> FreeBlockRes {
+    var bnd = bound;
+    var o = out;
+    var i = 0;
+    while (i<len(b.stmts)) {
+        let s = b.stmts[i];
+        match (s) {
+            Stmt::Let(st) => {
+                o = free_expr(st.init, bnd, o);
+                bnd = vec_add_string(bnd, st.name);
+            }
+            Stmt::Assign(st) => {
+                o = free_expr(st.target, bnd, o);
+                o = free_expr(st.value, bnd, o);
+            }
+            Stmt::If(st) => {
+                o = free_expr(st.cond, bnd, o);
+                let r2 = free_block(st.then, bnd, o);
+                o = r2.out;
+                match (st.els) {
+                    Option::Some(eb) => {
+                        let r3 = free_block(eb, bnd, o);
+                        o = r3.out;
+                    }
+                    Option::None => {
+                    }
+                }
+            }
+            Stmt::While(st) => {
+                o = free_expr(st.cond, bnd, o);
+                let r2 = free_block(st.body, bnd, o);
+                o = r2.out;
+            }
+            Stmt::Match(st) => {
+                o = free_expr(st.scrutinee, bnd, o);
+                var ai = 0;
+                while (ai<len(st.arms)) {
+                    let arm = st.arms[ai];
+                    let b2 = pattern_bindings_add(arm.pattern, bnd);
+                    let r2 = free_block(arm.body, b2, o);
+                    o = r2.out;
+                    ai = ai + 1;
+                }
+            }
+            Stmt::Return(st) => {
+                match (st.value) {
+                    Option::Some(v) => {
+                        o = free_expr(v, bnd, o);
+                    }
+                    Option::None => {
+                    }
+                }
+            }
+            Stmt::Expr(e) => {
+                o = free_expr(e, bnd, o);
+            }
+        }
+        i = i + 1;
+    }
+    return FreeBlockRes {
+        bound: bnd, out: o
+    };
+} // Small string/path helpers for the Vice stage1 compiler.
