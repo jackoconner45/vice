@@ -121,7 +121,7 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
     var ascii = true;
     var ndiags = 0;
     var stop = false;
-    var ctab: Vec<i64> = Vec::new();
+    var ctab: Vec<i64> = Vec::with_capacity(256);
     var ci = 0;
     while (ci<256) {
         push(ctab, 0);
@@ -209,7 +209,8 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
             var cont = true;
             while (i<n && cont) {
                 let c = byte_at(src, i);
-                if (ctab[c] == 2 || ctab[c] == 3) {
+                let cc = ctab[c];
+                if (cc == 2 || cc == 3) {
                     if (i - start<6) {
                         kcode = kcode * 128 + c;
                     }

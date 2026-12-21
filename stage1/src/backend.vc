@@ -466,9 +466,6 @@ fn hex_digit(n: i64) -> String {
 fn hex2(b: i64) -> String {
     return hex_digit((b / 16) % 16) + hex_digit(b % 16);
 }
-fn slot_off(slot: i64) -> i64 {
-    return- 8 *(slot + 1);
-}
 fn e_next_label(e_in: Emitter, kind: String) -> EStr {
     var e = e_in;
     let n = e.label_counter;

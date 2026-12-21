@@ -234,16 +234,6 @@ fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
     }
     return out;
 } // --- Binding map and name mangling ------------------------------------------
-fn bind_lookup(bindings: Map<String, String>, name: String) -> String {
-    match (get(bindings, name)) {
-        Option::Some(c) => {
-            return c;
-        }
-        Option::None => {
-            return name;
-        }
-    }
-}
 fn rewrite_path(path: Vec<String>, bindings: Map<String, String>, kind: i64) -> Vec<String> {
     if (len(path) == 0) {
         var out: Vec<String> = Vec::new();
