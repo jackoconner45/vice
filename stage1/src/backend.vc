@@ -114,7 +114,7 @@ fn e_new(prog: IrProgram, src: String) -> Emitter {
             ent = "\\t";
         } else if (bp_i == 13) {
             ent = "\\r";
-        } else if (bp_i<32 || bp_i> 126) {
+        } else {
             let d1 =(bp_i / 64) % 8;
             let d2 =(bp_i / 8) % 8;
             let d3 = bp_i % 8;
@@ -856,6 +856,7 @@ fn emit_program(e_in: Emitter) -> Emitter {
     e.off_strs = ofs_list;
     var hexs: Vec<String> = Vec::new();
     var decs: Vec<String> = Vec::new();
+    let bp = e.byte_parts;
     var hi = 0;
     while (hi<256) {
         push(hexs, hex2(hi));
@@ -884,17 +885,17 @@ fn emit_program(e_in: Emitter) -> Emitter {
             let b1 =(u / 256) % 256;
             let b2 =(u / 65536) % 256;
             let b3 =(u / 16777216) % 256;
-            let tail = "," + decs[b0] + "," + decs[b1] + "," + decs[b2] + "," + decs[b3];
-            push(fgs, ".byte 72,139,133" + tail);
-            push(fgs, ".byte 72,137,133" + tail);
-            push(fgs, ".byte 72,139,189" + tail);
-            push(fgs, ".byte 72,137,189" + tail);
-            push(fgs, ".byte 72,139,141" + tail);
-            push(fgs, ".byte 72,137,141" + tail);
-            push(fgs, ".byte 72,139,181" + tail);
-            push(fgs, ".byte 72,137,181" + tail);
-            push(fgs, ".byte 72,139,149" + tail);
-            push(fgs, ".byte 72,137,149" + tail);
+            let tail = bp[b0] + bp[b1] + bp[b2] + bp[b3];
+            push(fgs, ".ascii \"\\110\\213\\205" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\211\\205" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\213\\275" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\211\\275" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\213\\215" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\211\\215" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\213\\265" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\211\\265" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\213\\225" + tail + "\"");
+            push(fgs, ".ascii \"\\110\\211\\225" + tail + "\"");
         }
         fgi = fgi + 1;
     }
@@ -911,13 +912,13 @@ fn emit_program(e_in: Emitter) -> Emitter {
             push(fld, ".long 0x" + hb + "418948");
             push(fld, ".long 0x" + hb + "508948");
         } else {
-            let tail = "," + decs[foff % 256] + "," + decs[(foff / 256) % 256] + ",0,0";
-            push(fld, ".byte 72,139,136" + tail);
-            push(fld, ".byte 72,139,184" + tail);
-            push(fld, ".byte 72,139,176" + tail);
-            push(fld, ".byte 72,139,144" + tail);
-            push(fld, ".byte 72,137,129" + tail);
-            push(fld, ".byte 72,137,144" + tail);
+            let tail = bp[foff % 256] + bp[(foff / 256) % 256] + "\\000\\000";
+            push(fld, ".ascii \"\\110\\213\\210" + tail + "\"");
+            push(fld, ".ascii \"\\110\\213\\270" + tail + "\"");
+            push(fld, ".ascii \"\\110\\213\\260" + tail + "\"");
+            push(fld, ".ascii \"\\110\\213\\220" + tail + "\"");
+            push(fld, ".ascii \"\\110\\211\\201" + tail + "\"");
+            push(fld, ".ascii \"\\110\\211\\220" + tail + "\"");
         }
         foff = foff + 8;
     }
@@ -925,13 +926,13 @@ fn emit_program(e_in: Emitter) -> Emitter {
     var imm: Vec<String> = Vec::new();
     var iv = 0;
     while (iv<256) {
-        let vd = decs[iv];
-        push(imm, ".byte 72,199,198," + vd + ",0,0,0");
-        push(imm, ".byte 72,199,199," + vd + ",0,0,0");
-        push(imm, ".byte 72,199,192," + vd + ",0,0,0");
-        push(imm, ".byte 72,199,194," + vd + ",0,0,0");
-        push(imm, ".byte 72,199,193," + vd + ",0,0,0");
-        push(imm, ".byte 73,199,192," + vd + ",0,0,0");
+        let vd = bp[iv];
+        push(imm, ".ascii \"\\110\\307\\306" + vd + "\\000\\000\\000\"");
+        push(imm, ".ascii \"\\110\\307\\307" + vd + "\\000\\000\\000\"");
+        push(imm, ".ascii \"\\110\\307\\300" + vd + "\\000\\000\\000\"");
+        push(imm, ".ascii \"\\110\\307\\302" + vd + "\\000\\000\\000\"");
+        push(imm, ".ascii \"\\110\\307\\301" + vd + "\\000\\000\\000\"");
+        push(imm, ".ascii \"\\111\\307\\300" + vd + "\\000\\000\\000\"");
         iv = iv + 1;
     }
     e.imm_frags = imm;
