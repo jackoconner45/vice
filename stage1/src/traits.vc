@@ -1,0 +1,54 @@
+use ast::{Param, TraitDef, TraitMethod, Ty};
+use checkstate::{Checker};
+use diag::{Span};
+fn ck_set_trait_def(ck_in: Checker, k: String, v: TraitDef) -> Checker {
+    var c = ck_in;
+    var m = c.trait_defs;
+    c.trait_defs = Map::new();
+    insert(m, k, v);
+    c.trait_defs = m;
+    return c;
+}
+fn ck_set_impl_key(ck_in: Checker, k: String) -> Checker {
+    var c = ck_in;
+    var m = c.impls_keys;
+    c.impls_keys = Map::new();
+    insert(m, k, 1);
+    c.impls_keys = m;
+    return c;
+}
+fn ck_set_impl_method(ck_in: Checker, k: String, v: String) -> Checker {
+    var c = ck_in;
+    var m = c.impls_methods;
+    c.impls_methods = Map::new();
+    insert(m, k, v);
+    c.impls_methods = m;
+    return c;
+}
+fn dummy_trait_tmpl() -> TraitDef {
+    var ms: Vec<TraitMethod> = Vec::new();
+    return TraitDef {
+        name: "",
+        methods: ms,
+        span: Span {
+            start: 0,
+            end: 0
+        }
+    };
+}
+fn dummy_trait_method() -> TraitMethod {
+    var ps: Vec<Param> = Vec::new();
+    return TraitMethod {
+        name: "",
+        params: ps,
+        ret: Ty::Unit,
+        span: Span {
+            start: 0,
+            end: 0
+        }
+    };
+}
+struct ExpectedSig {
+    params: Vec<Ty>,
+    ret: Ty,
+}

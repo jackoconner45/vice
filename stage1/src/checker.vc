@@ -1,7 +1,8 @@
-use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UnOp, VariantDef, WhileStmt, binop_sym, dummy_expr, empty_block, option_ty, result_ty, ty_is_error, ty_name};
+use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, Ty, TypeParam, UnOp, VariantDef, WhileStmt, binop_sym, dummy_expr, empty_block, option_ty, result_ty, ty_is_error, ty_name};
 use checkstate::{BoolRes, Checker, EnumInfo, MonoRevInfo, NameTy, OptTy, PendingBound, Sig, StructInfo, VarInfo, VariantInfo, ck_buckets_new, ck_push_diag, ck_push_out_enum, ck_push_out_struct, ck_set_concrete_raw, ck_set_enum, ck_set_struct, ck_set_used_name, empty_sig, raw_find, raw_get, sig_find, struct_info, un_has};
 use diag::{Diag, Span, diag_is_warning, diag_new, diag_warning, diag_with_label, label_new};
 use generics::{check_bounds_now, dummy_enum_tmpl, dummy_func_tmpl, dummy_struct_tmpl, instantiate_enum, instantiate_func, instantiate_struct, reach_concrete, resolve_ty, solve_all, subst_partial, unify_pattern};
+use traits::{ExpectedSig, ck_set_impl_key, ck_set_impl_method, ck_set_trait_def, dummy_trait_method, dummy_trait_tmpl};
 use tyutil::{FreeVar, block_diverges, fnv1a_string, free_block, hex16, is_builtin_fn, is_reserved, stmt_diverges, stmt_span, subst_func_types, subst_ty_vars, ty_key};
 use util::{str_last_index_of, str_starts_with};
 struct CheckOutput {
@@ -210,30 +211,6 @@ fn ck_set_generic_enum(ck_in: Checker, k: String, v: EnumDef) -> Checker {
     c.generic_enums = Map::new();
     insert(m, k, v);
     c.generic_enums = m;
-    return c;
-}
-fn ck_set_trait_def(ck_in: Checker, k: String, v: TraitDef) -> Checker {
-    var c = ck_in;
-    var m = c.trait_defs;
-    c.trait_defs = Map::new();
-    insert(m, k, v);
-    c.trait_defs = m;
-    return c;
-}
-fn ck_set_impl_key(ck_in: Checker, k: String) -> Checker {
-    var c = ck_in;
-    var m = c.impls_keys;
-    c.impls_keys = Map::new();
-    insert(m, k, 1);
-    c.impls_keys = m;
-    return c;
-}
-fn ck_set_impl_method(ck_in: Checker, k: String, v: String) -> Checker {
-    var c = ck_in;
-    var m = c.impls_methods;
-    c.impls_methods = Map::new();
-    insert(m, k, v);
-    c.impls_methods = m;
     return c;
 }
 fn ck_push_scope_empty(ck_in: Checker) -> Checker {
@@ -2294,22 +2271,6 @@ fn check_trait_call(ck_in: Checker, trait_name: String, method: String, path_in:
         }
     }
 }
-fn dummy_trait_tmpl() -> TraitDef {
-    var ms: Vec<TraitMethod> = Vec::new();
-    return TraitDef {
-        name: "", methods: ms, span: Span {
-            start: 0, end: 0
-        }
-    };
-}
-fn dummy_trait_method() -> TraitMethod {
-    var ps: Vec<Param> = Vec::new();
-    return TraitMethod {
-        name: "", params: ps, ret: Ty::Unit, span: Span {
-            start: 0, end: 0
-        }
-    };
-}
 fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
     var c = ck_in;
     var path = path_in;
@@ -4289,9 +4250,6 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
     return ArgRes {
         ck: c, args: args, ty: Ty::Error
     };
-}
-struct ExpectedSig {
-    params: Vec<Ty>, ret: Ty,
 }
 struct NameSpan {
     name: String, span: Span,
