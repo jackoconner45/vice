@@ -35,15 +35,16 @@ Correct discrepancies relevant to your task.
 
 ## 3. Repository organization
 
-- stage1/ — active self-hosted compiler, written in Vice.
+- compiler/ — active self-hosted compiler, written in Vice.
 - src/ — frozen Rust bootstrap compiler.
 - libs/ — bundled standard libraries.
-- tests/ — permanent tests, fixtures and expected results.
+- tests/ — permanent tests grouped by language, compiler, runtime, stdlib, diagnostics, integration and regression, with fixtures and expected results.
 - bench/ — reusable benchmarks, baselines and reviewed results.
-- corpus/ — compiler performance workloads.
+- bench/corpus/ — compiler performance workloads.
 - examples/ — small, working examples of supported features.
 - docs/ — permanent technical documentation.
 - scripts/ — development, validation and installation automation.
+- tools/ — reusable development utilities.
 - build/ — ignored binaries, experiments and temporary artifacts.
 
 Use existing directories and conventions. Introduce new organization when
@@ -92,7 +93,7 @@ Use judgment when splitting cohesive implementations or generated tables.
 
 ## 6. Compiler invariants
 
-All active compiler development happens in Vice under stage1/.
+All active compiler development happens in Vice under compiler/.
 
 The Rust compiler in src/ and its Cargo configuration are frozen at
 stage0-freeze. Follow docs/development/self-hosting.md for any approved baseline change.

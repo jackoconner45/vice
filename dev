@@ -43,13 +43,13 @@ invalid() {
 build() {
     run mkdir -p build
     run cargo build --release --offline --locked
-    run target/release/vice build stage1/src/main.vc -o build/vice
+    run target/release/vice build compiler/src/main.vc -o build/vice
 }
 
 format() {
     local check=()
     if [[ ${1:-} == --check ]]; then check=(--check); shift; fi
-    if [[ $# == 0 ]]; then set -- stage1/src/*.vc; fi
+    if [[ $# == 0 ]]; then set -- compiler/src/*.vc; fi
     local path
     for path in "$@"; do
         [[ "$path" != -* && -f "$path" ]] || { echo "Invalid format path: $path" >&2; exit 2; }
@@ -60,14 +60,15 @@ format() {
 check() {
     build
     format --check
-    run build/vice check stage1/src/main.vc
+    run build/vice check compiler/src/main.vc
     run build/vice run hello.vc
 }
 
 workflow() {
-    run bash tests/ci.sh
-    run bash tests/worktrees.sh
-    run bash tests/dev.sh
+    run bash tests/integration/ci.sh
+    run bash tests/integration/worktrees.sh
+    run bash tests/integration/dev.sh
+    run python3 tests/integration/property.py
 }
 
 bootstrap() {

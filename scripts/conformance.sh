@@ -38,7 +38,7 @@ done
 if [[ $rc -eq 2 ]] && grep -q "cannot read" "$work/err"; then ok; else bad "missing file exit 2"; fi
 
 # --- Golden pass cases ------------------------------------------------------
-for vc in tests/golden/pass/*.vc; do
+for vc in tests/language/pass/*.vc; do
   base=$(basename "$vc")
   "$VICE" run "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
   if [[ $rc -ne 0 ]]; then bad "run $vc exit $rc: $(<"$work/$base.err")"; continue; fi
@@ -48,7 +48,7 @@ for vc in tests/golden/pass/*.vc; do
 done
 
 # --- Golden error cases -----------------------------------------------------
-for vc in tests/golden/errors/*.vc; do
+for vc in tests/diagnostics/errors/*.vc; do
   base=$(basename "$vc")
   "$VICE" check "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
   if [[ $rc -ne 1 ]]; then bad "check $vc exit $rc (want 1)"; continue; fi
@@ -69,7 +69,7 @@ for vc in tests/golden/errors/*.vc; do
 done
 
 # --- check_ok must typecheck and must not run main --------------------------
-for vc in tests/golden/check_ok/*.vc; do
+for vc in tests/runtime/check_ok/*.vc; do
   "$VICE" check "$vc" >"$work/out" 2>"$work/err"; rc=$?
   if [[ $rc -ne 0 || -s "$work/out" || -s "$work/err" ]]; then bad "check $vc should be silent success"; continue; fi
   "$VICE" run "$vc" >"$work/out" 2>"$work/err"; rc=$?
@@ -88,7 +88,7 @@ for vc in tests/golden/check_ok/*.vc; do
 done
 
 # --- Warnings (exit 0, JSON snapshot) ---------------------------------------
-for vc in tests/golden/warnings/*.vc; do
+for vc in tests/diagnostics/warnings/*.vc; do
   base=$(basename "$vc")
   "$VICE" --json check "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
   if [[ $rc -ne 0 || -s "$work/$base.out" ]]; then bad "--json check $vc should exit 0 silently on stdout"; continue; fi
@@ -101,11 +101,11 @@ for vc in tests/golden/warnings/*.vc; do
 done
 
 # --- Modules ----------------------------------------------------------------
-"$VICE" check tests/golden/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" check tests/compiler/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/out" && ! -s "$work/err" ]]; then ok; else bad "check module ok project"; fi
-"$VICE" run tests/golden/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/modules/ok/main.stdout; then ok; else bad "run module ok project"; fi
-for vc in tests/golden/modules/cycle/cyc.vc tests/golden/modules/missing/missing.vc tests/golden/modules/badname/badname.vc; do
+"$VICE" run tests/compiler/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/compiler/modules/ok/main.stdout; then ok; else bad "run module ok project"; fi
+for vc in tests/compiler/modules/cycle/cyc.vc tests/compiler/modules/missing/missing.vc tests/compiler/modules/badname/badname.vc; do
   base=$(basename "$vc")
   "$VICE" check "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
   if [[ $rc -ne 1 || -s "$work/$base.out" ]]; then bad "check $vc exit $rc (want 1)"; continue; fi
@@ -115,26 +115,28 @@ for vc in tests/golden/modules/cycle/cyc.vc tests/golden/modules/missing/missing
 done
 
 # --- Test runner ------------------------------------------------------------
-"$VICE" test tests/golden/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" test tests/compiler/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi
-"$VICE" test tests/golden/cli/test_order.vc >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/cli/test_order.stdout; then ok; else bad "test runner order/output"; fi
-"$VICE" test tests/golden/cli/test_fail.vc >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" test tests/compiler/cli/test_order.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/compiler/cli/test_order.stdout; then ok; else bad "test runner order/output"; fi
+"$VICE" test tests/compiler/cli/test_fail.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0703" "$work/err"; then ok; else bad "test runner failure contract"; fi
-"$VICE" test tests/golden/cli/test_sig.vc >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" test tests/compiler/cli/test_sig.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0106" "$work/err"; then ok; else bad "test runner signature contract"; fi
-"$VICE" test tests/golden/cli/reach_test.vc >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/cli/reach_test.stdout; then ok; else bad "test roots skip main"; fi
+"$VICE" test tests/compiler/cli/reach_test.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/compiler/cli/reach_test.stdout; then ok; else bad "test roots skip main"; fi
+VICE_LIBS="$repo_libs" "$VICE" test compiler/src/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "compiler IR verifier tests (rc=$rc err=$(<"$work/err"))"; fi
 
 # --- Corpus ----------------------------------------------------------------
-"$VICE" check corpus/main.vc >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && ! -s "$work/err" ]]; then ok; else bad "check corpus/main.vc exit $rc: $(<"$work/err")"; fi
-"$VICE" build corpus/main.vc -o "$work/corpus-bin" >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" check bench/corpus/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]]; then ok; else bad "check bench/corpus/main.vc exit $rc: $(<"$work/err")"; fi
+"$VICE" build bench/corpus/main.vc -o "$work/corpus-bin" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && -x "$work/corpus-bin" ]]; then
   "$work/corpus-bin" >"$work/corpus.out" 2>"$work/corpus.err"; rc=$?
   if [[ $rc -eq 0 ]]; then ok; else bad "corpus binary run exit $rc"; fi
 else
-  bad "build corpus/main.vc exit $rc: $(<"$work/err")"
+  bad "build bench/corpus/main.vc exit $rc: $(<"$work/err")"
 fi
 
 # --- vice create ------------------------------------------------------------
@@ -160,6 +162,16 @@ if [[ $rc -eq 2 ]]; then ok; else bad "vice create invalid name exit $rc (want 2
 # --- Misc programs ----------------------------------------------------------
 "$VICE" run hello.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && "$(<"$work/out")" == "Hello, Vice!" && ! -s "$work/err" ]]; then ok; else bad "run hello.vc"; fi
+
+# --- Regression pass cases --------------------------------------------------
+for vc in tests/regression/*.vc; do
+  base=$(basename "$vc")
+  VICE_VERIFY_IR=1 VICE_LIBS="$repo_libs" "$VICE" run "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
+  if [[ $rc -ne 0 ]]; then bad "run $vc exit $rc: $(<"$work/$base.err")"; continue; fi
+  if ! cmp -s "$work/$base.out" "${vc%.vc}.stdout"; then bad "run $vc stdout mismatch"; continue; fi
+  if [[ -s "$work/$base.err" ]]; then bad "run $vc stderr not empty"; continue; fi
+  ok
+done
 
 "$VICE" run examples/v02_syntax.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && "$(<"$work/out")" == $'3:true\n6\nx' && ! -s "$work/err" ]]; then ok; else bad "run examples/v02_syntax.vc (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
@@ -202,7 +214,7 @@ if [[ $rc -eq 0 ]]; then
 else
   bad "fmt examples/v02_syntax.vc exit $rc"
 fi
-cp tests/golden/cli/fmt_comments.vc "$work/fmtc.vc"
+cp tests/compiler/cli/fmt_comments.vc "$work/fmtc.vc"
 "$VICE" fmt "$work/fmtc.vc" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]] && grep -q '// hello' "$work/fmtc.vc" && grep -q '/\* c \*/' "$work/fmtc.vc"; then ok; else bad "fmt preserves comments"; fi
 cp "$work/fmtc.vc" "$work/fmtc.once.vc"
@@ -210,10 +222,10 @@ cp "$work/fmtc.vc" "$work/fmtc.once.vc"
 if [[ $rc -eq 0 ]] && cmp -s "$work/fmtc.vc" "$work/fmtc.once.vc"; then ok; else bad "fmt comments idempotence"; fi
 "$VICE" fmt --check "$work/fmtc.vc" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "fmt --check formatted file"; fi
-"$VICE" fmt --check tests/golden/cli/fmt_comments.vc >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" fmt --check tests/compiler/cli/fmt_comments.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 1 ]]; then ok; else bad "fmt --check unformatted file exit $rc (want 1)"; fi
 stage1_fmt_ok=1
-for vc in stage1/src/*.vc; do
+for vc in compiler/src/*.vc; do
   if ! "$VICE" fmt --check "$vc" >"$work/out" 2>"$work/err"; then
     stage1_fmt_ok=0
     break
@@ -232,7 +244,7 @@ else
   bad "--json check single diagnostic contract"
 fi
 
-"$VICE" build tests/golden/cli/dead_roots.vc -o "$work/deadbin" >"$work/out" 2>"$work/err"; rc=$?
+"$VICE" build tests/compiler/cli/dead_roots.vc -o "$work/deadbin" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && -x "$work/deadbin" ]]; then
   nm "$work/deadbin" >"$work/syms" 2>/dev/null
   if grep -q 'vfn_dead' "$work/syms" || grep -q 'vfn_id' "$work/syms"; then
@@ -246,12 +258,12 @@ else
   bad "build dead_roots exit $rc"
 fi
 
-VICE_TEST_VAR=world "$VICE" run tests/golden/cli/args_env.vc hello >"$work/out" 2>"$work/err"; rc=$?
+VICE_TEST_VAR=world "$VICE" run tests/compiler/cli/args_env.vc hello >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 5 && ! -s "$work/err" && "$(<"$work/out")" == $'2\nhello\nworld' ]]; then ok; else bad "run args/env/exit contract (rc=$rc out=$(<"$work/out"))"; fi
 
 # --- Manifest-aware commands ------------------------------------------------
 rm -rf "$work/proj"
-cp -R tests/golden/manifest_project "$work/proj"
+cp -R tests/integration/manifest_project "$work/proj"
 (
   cd "$work/proj" || exit 1
   "$VICE" check >"$work/out" 2>"$work/err" && [[ ! -s "$work/out" && ! -s "$work/err" ]] || exit 1
@@ -276,7 +288,7 @@ if [[ $libs_fmt_ok -eq 1 ]]; then ok; fi
 VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "stdlib test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
-for ex in stdlib_demo collections_demo fs_time_demo; do
+for ex in stdlib_demo collections_demo fs_time_demo modular_demo; do
   (
     cd "examples/$ex" || exit 1
     VICE_LIBS="$repo_libs" "$VICE" check >"$work/out" 2>"$work/err" || exit 1

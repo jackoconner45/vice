@@ -60,42 +60,42 @@ else
 fi
 
 # --- Check parity on all sources --------------------------------------------
-sources=(hello.vc corpus/main.vc examples/v02_syntax.vc)
-for vc in tests/golden/pass/*.vc tests/golden/errors/*.vc tests/golden/check_ok/*.vc; do
+sources=(hello.vc bench/corpus/main.vc examples/v02_syntax.vc)
+for vc in tests/language/pass/*.vc tests/diagnostics/errors/*.vc tests/runtime/check_ok/*.vc; do
   sources+=("$vc")
 done
 for vc in "${sources[@]}"; do
   compare_invocation "check $vc" check "$vc"
   compare_invocation "--json check $vc" --json check "$vc"
 done
-for vc in tests/golden/warnings/*.vc; do
+for vc in tests/diagnostics/warnings/*.vc; do
   compare_invocation "check $vc" check "$vc"
   compare_invocation "--json check $vc" --json check "$vc"
 done
-for vc in tests/golden/modules/ok/main.vc tests/golden/modules/cycle/cyc.vc tests/golden/modules/missing/missing.vc tests/golden/modules/badname/badname.vc; do
+for vc in tests/compiler/modules/ok/main.vc tests/compiler/modules/cycle/cyc.vc tests/compiler/modules/missing/missing.vc tests/compiler/modules/badname/badname.vc; do
   compare_invocation "check $vc" check "$vc"
   compare_invocation "--json check $vc" --json check "$vc"
 done
 
 # --- Run parity --------------------------------------------------------------
-runs=(hello.vc corpus/main.vc examples/v02_syntax.vc tests/golden/modules/ok/main.vc)
-for vc in tests/golden/pass/*.vc tests/golden/check_ok/*.vc; do
+runs=(hello.vc bench/corpus/main.vc examples/v02_syntax.vc tests/compiler/modules/ok/main.vc)
+for vc in tests/language/pass/*.vc tests/runtime/check_ok/*.vc; do
   runs+=("$vc")
 done
 for vc in "${runs[@]}"; do
   compare_invocation "run $vc" run "$vc"
 done
-for vc in tests/golden/check_ok/*.vc; do
+for vc in tests/runtime/check_ok/*.vc; do
   compare_invocation "--json run $vc" --json run "$vc"
 done
-compare_invocation "--json run json_runtime" --json run tests/golden/cli/json_runtime.vc
-compare_invocation "test test_suite.vc" test tests/golden/test_suite.vc
-compare_invocation "test test_order.vc" test tests/golden/cli/test_order.vc
-compare_invocation "test test_fail.vc" test tests/golden/cli/test_fail.vc
-compare_invocation "test test_sig.vc" test tests/golden/cli/test_sig.vc
-compare_invocation "test reach_test.vc" test tests/golden/cli/reach_test.vc
+compare_invocation "--json run json_runtime" --json run tests/compiler/cli/json_runtime.vc
+compare_invocation "test test_suite.vc" test tests/compiler/test_suite.vc
+compare_invocation "test test_order.vc" test tests/compiler/cli/test_order.vc
+compare_invocation "test test_fail.vc" test tests/compiler/cli/test_fail.vc
+compare_invocation "test test_sig.vc" test tests/compiler/cli/test_sig.vc
+compare_invocation "test reach_test.vc" test tests/compiler/cli/reach_test.vc
 export VICE_TEST_VAR=world
-compare_invocation "run args_env.vc" run tests/golden/cli/args_env.vc hello
+compare_invocation "run args_env.vc" run tests/compiler/cli/args_env.vc hello
 unset VICE_TEST_VAR
 
 # --- Format parity (on per-compiler copies) ---------------------------------
@@ -114,7 +114,7 @@ format_pair() { # relative source path
     ok
   fi
 }
-for vc in hello.vc tests/golden/pass/*.vc tests/golden/errors/*.vc tests/golden/warnings/*.vc tests/golden/cli/fmt_comments.vc examples/v02_syntax.vc; do
+for vc in hello.vc tests/language/pass/*.vc tests/diagnostics/errors/*.vc tests/diagnostics/warnings/*.vc tests/compiler/cli/fmt_comments.vc examples/v02_syntax.vc; do
   format_pair "$vc"
 done
 
@@ -138,9 +138,9 @@ compare_build_run() { # label source
   fi
 }
 compare_build_run "hello.vc" hello.vc
-compare_build_run "corpus/main.vc" corpus/main.vc
+compare_build_run "bench/corpus/main.vc" bench/corpus/main.vc
 compare_build_run "examples/v02_syntax.vc" examples/v02_syntax.vc
-compare_build_run "dead_roots.vc" tests/golden/cli/dead_roots.vc
+compare_build_run "dead_roots.vc" tests/compiler/cli/dead_roots.vc
 
 # --- Build failure parity: missing output parent ------------------------------
 missing_out="$work/missing-parent/sub/prog"
@@ -160,7 +160,7 @@ rm -rf "$work/missing-parent"
 # --- Manifest project parity --------------------------------------------------
 manifest_transcript() { # compiler outdir outfile
   local compiler=$1 dir=$2 outfile=$3
-  cp -R tests/golden/manifest_project "$dir"
+  cp -R tests/integration/manifest_project "$dir"
   {
     (cd "$dir" && "$compiler" check); echo "check rc=$?"
     (cd "$dir" && "$compiler" run); echo "run rc=$?"

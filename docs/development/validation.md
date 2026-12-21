@@ -15,7 +15,8 @@ lock with `scripts/task`. Separate worktrees can validate in parallel.
 | `./dev fmt [--check] [files...]` | Format selected files or check without writing. Defaults to stage1 sources. |
 | `./dev bench compiler` | Enforce the compile-time budgets. |
 | `./dev bench runtime` | Compare outputs, time and peak memory with C. Add `--record` only to update the tracked reports. |
-| `./dev verify` | Run the CI checks, including checkout cleanliness, quick checks, all tests, docs and compile budgets. |
+| `./dev verify` | Run the CI checks, including checkout cleanliness, quick checks, all tests, docs, reproducibility and compile budgets. |
+| `bash scripts/release_check.sh` | Run verification, runtime/compute/scaling reports and the installer smoke test for a release. |
 | `./dev clean` | Remove build/vice and known benchmark executables. Keep Cargo caches, local reports, profiles and scratch files. |
 
 ## Choosing checks
@@ -36,5 +37,13 @@ If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
   formatting. Run full verification for compiler changes.
 - For ownership and backend changes, add native regression cases and run
   runtime benchmarks. Compare optimizations against the same baseline inputs.
+- Compiler module imports and reachability are checked by
+  `python3 tools/compiler_deps.py` inside the bootstrap gate.
+- Set `VICE_VERIFY_IR=1` on `build`, `run` or `test` to verify lowered IR
+  during development. `build/vice test compiler/src/main.vc` runs the verifier
+  self-tests; `./dev bootstrap` enables the verifier for the stage1 self-build,
+  conformance and differential runs. Normal builds do not run it.
 - Before a release, run full verification, runtime benchmarks and an install
   smoke test in a disposable environment. Measure timings without competing jobs.
+- Generated assembly sources must stay readable; `python3 scripts/check_asm.py`
+  runs in the bootstrap gate and rejects encoded instruction directives.

@@ -10,32 +10,41 @@ cover four allocation and collection workloads.
 
 These are proposed engineering priorities without release dates.
 
-1. **Verify ownership lowering.** Restore a development verifier for stage1.
-   Exercise branch joins, loops, repeated arguments, captures and early returns
-   with valid programs and deliberately invalid IR.
-2. **Make deep destruction reliable.** Discard a million-node list without
-   traversing it first. Require success on a normal Linux stack. The current
-   [list benchmark](bench/list_sum.vc) consumes nodes as it walks.
-3. **Strengthen correctness tests.** Cover combinations of enum payloads in
-   exhaustiveness checks, UTF-8 search and numerical extremes. Add generated
-   programs, independent expected results and minimized regressions.
-4. **Separate compiler phases.** Measure module-loading overhead first.
-   Extract one component at a time, checking bootstrap parity and compile
-   budgets after each change. Keep the frozen Rust tree in place.
-5. **Broaden benchmarks.** Measure large maps, numeric loops and multi-module
-   applications. Use profiles to guide changes to representations and code
-   generation. Compare independent builds as well as successive bootstraps.
+1. **Extend ownership verification.** Keep `VICE_VERIFY_IR=1` in the bootstrap
+   gate and add cases whenever lowering introduces instructions or transfer
+   rules, including branch joins, loops, repeated arguments, captures and early
+   returns.
+2. **Close the compute-throughput gap.** [COMPUTE.md](bench/results/COMPUTE.md)
+   records the pure arithmetic loop above the 2x C RC gate. Profile register
+   allocation and instruction selection; acceptance is <= 2.0x C wall time with
+   output parity and no compile-budget regression, or an owner-reviewed gate
+   scope decision with evidence.
+3. **Expand generated and property testing.** Keep property seeds fixed, add
+   ownership and multi-module generators, and minimize every failure into a
+   permanent [regression fixture](tests/regression/).
+4. **Review large compiler modules.** Keep `checker`, `parser`, `loader` and
+   `lower` under review for independent responsibilities; extract a module
+   when its interface and tests are clear, not for line counts. Revisit
+   incremental compilation only when application compile budgets require it.
+5. **Maintain performance trends.** Add new benchmark checkpoints to
+   [TRENDS.md](bench/results/TRENDS.md) with host, toolchain, input and median
+   details, and keep compile speed, RC overhead, memory use and throughput
+   separate.
 
 ## Open decisions
 
-- Which language subset must always compile on frozen stage0? How should
-  stage1-only features be verified as the language evolves?
+- The frozen-stage0 compiler subset and stage1-only testing policy are
+  [recorded in the self-hosting guide](docs/development/self-hosting.md#compiler-source-subset-and-stage1-only-features).
+- Compatibility, deprecation and release rules are
+  [accepted for v0.7](docs/decisions/compatibility.md).
+- Scalable compilation, symbol/type queries, comprehensive checking and
+  Vice-written tools are [evaluated and deferred](docs/decisions/tooling.md)
+  until measured application compile budgets, editor/agent consumers or
+  escaped dead-body errors justify them.
 - How should modules, visibility, dependency versions and separate compilation
   scale to larger projects?
 - How should Vice expose resources, concurrency and foreign code while
   preserving value semantics and predictable lifetime management?
-- Which editor and agent tools need whole-project diagnostics, including
-  checks of unreachable function bodies?
 
 ## Deferred
 

@@ -1,18 +1,25 @@
 # Stage1 compiler
 
-The active compiler lives in one file, [stage1/src/main.vc](../../stage1/src/main.vc).
-Search for the names below to follow a program through it. The phases share
-data structures within one invocation. See the [decision records](../decisions/index.md)
-for design constraints and the [language reference](../language/reference.md)
-for observable behavior.
+The active compiler is a set of flat modules in
+[compiler/src/](../../compiler/src/), with [main.vc](../../compiler/src/main.vc) as
+the entry wrapper. The modules group the frontend (`loader`, `lexer`,
+`parser`, `ast`, `diag`, `format`), checking (`checker`, `checkstate`,
+`generics`, `traits`, `tyutil`), typed IR and analysis (`ir`, `liveness`,
+`ownership`, `verify`, `lower`), code generation (`emitter`, `x86_64`,
+`runtime`, `backend`) and command helpers (`cli`, `manifest`, `util`).
+Search for the names below to follow a program through the modules. The
+phases share data structures within one invocation. See the
+[decision records](../decisions/index.md) for design constraints and the
+[language reference](../language/reference.md) for observable behavior.
 
 ## Loading and diagnostics
 
-`main` dispatches commands. `load_entry` and `load_project` load the entry
-and its import graph. The loader looks for flat sibling files in the entry
-directory before bundled libraries. It enforces manifest dependency
-restrictions for libraries, rejects cycles and qualifies module names with
-a `$` separator. A project has a combined `Program` and a `SourceMap`.
+`cli::run_cli` dispatches commands. `load_entry` and `load_project` in
+`loader` load the entry and its import graph. The loader looks for flat
+sibling files in the entry directory before bundled libraries. It
+enforces manifest dependency restrictions for libraries, rejects cycles
+and qualifies module names with a `$` separator. A project has a combined
+`Program` and a `SourceMap`.
 
 `lex` produces tokens and `parse` builds the syntax tree. A `Span` is a
 half-open byte range in the combined source space. Each `FileSrc` retains
@@ -23,37 +30,44 @@ checking so labels and fixes refer to the same source as the primary error.
 
 ## Checking and specialization
 
-`check_full` collects declarations, checks data definitions and validates
-trait implementations, including method signatures. It saves concrete
-functions for later checking. `reach_concrete` starts with `main` for
-`check`, `build` and `run`. For `test`, roots are concrete top-level functions
-whose local names start with `test_` across the loaded modules.
+`check_full` in `checker` collects declarations, checks data definitions
+and validates trait implementations through `traits`, including method
+signatures. It saves concrete functions for later checking.
+`reach_concrete` starts with `main` for `check`, `build` and `run`. For
+`test`, roots are concrete top-level functions whose local names start
+with `test_` across the loaded modules.
 
 `check_func_body` processes the pending queue. Calls can add more functions
 and statically selected implementation methods. Reachability here follows
 references in checked bodies, independent of which branches run at runtime.
 An unused body can contain a type error that goes undiagnosed. Parsing,
 import resolution and declaration errors can still fail the project.
-See [test roots](../../tests/golden/cli/reach_test.vc) and
-[dead functions](../../tests/golden/cli/dead_roots.vc).
+See [test roots](../../tests/compiler/cli/reach_test.vc) and
+[dead functions](../../tests/compiler/cli/dead_roots.vc).
 
-`Ty` is a recursive value. `resolve_ty` resolves source names and substitutes
-type arguments. The checker uses argument and expected types for inference.
-`instantiate_func`, `instantiate_struct` and `instantiate_enum` share a
-per-compilation cache keyed by kind, name and structural type arguments.
-`fresh_mono_name` checks generated names for collisions. Successful checking
-supplies concrete definitions and typed expressions to lowering. `check`
-stops before code generation.
+`Ty` is a recursive value. `resolve_ty` in `generics` resolves source names
+and substitutes type arguments. The checker uses argument and expected types
+for inference. `instantiate_func`, `instantiate_struct` and
+`instantiate_enum` share a per-compilation cache keyed by kind, name and
+structural type arguments. `fresh_mono_name` checks generated names for
+collisions. `checkstate` holds the checker state, tables and result types
+shared by checking and monomorphization. Successful checking supplies
+concrete definitions and typed expressions to lowering. `check` stops
+before code generation.
 
 ## Control flow and ownership
 
-`lower` and `lower_tests` produce an `IrProgram` containing layout metadata
-and functions. Each `IrFunc` has numbered slots with types and cached
-ownership flags. Basic blocks contain three-address instructions and end
-in `Jmp`, `Br`, `Ret` or `Unreachable`. Assignments and branch results can
-reuse a slot. Lowering turns patterns, short-circuit operators and `?`
-into control flow before ownership analysis. Closures have separate lowered
-functions and capture storage.
+`lower` and `lower_tests` in `lower` produce an `IrProgram` (typed in `ir`)
+containing layout metadata and functions. Each `IrFunc` has numbered slots
+with types and cached ownership flags. Basic blocks contain three-address
+instructions and end in `Jmp`, `Br`, `Ret` or `Unreachable`. Assignments and
+branch results can reuse a slot. Lowering turns patterns, short-circuit
+operators and `?` into control flow before ownership analysis. Closures have
+separate lowered functions and capture storage.
+
+`liveness` propagates owned slots across blocks; `ownership` performs
+liveness-driven duplication, release and mutating-call handling; `verify`
+contains the development verifier.
 
 `lower_func` and `lower_lambda` run `ownership_pass`. Each live owned value
 must have a reference to transfer or release on every normal path.
@@ -71,21 +85,33 @@ function values, even aggregates with only scalar fields.
    final borrowed use. `edge_drops` handles references that die on only
    some outgoing paths.
 
-Stage1 has no separate IR ownership verifier. A missing duplication or
-misplaced drop can cause a leak or use after free. Check repeated operands,
-loops, early exits and nested writes in native execution. Start with the
-[aggregate and early return fixture](../../tests/golden/pass/v03_owned_aggregate_cow.vc)
-and [coverage map](../../tests/COVERAGE.md).
+Normal stage1 compilation omits the IR verifier. Set `VICE_VERIFY_IR=1`
+to check block, slot and instruction types plus path-sensitive ownership
+after lowering. The `verify` module runs all blocks to a fixed point and
+rejects invalid slot or type references, repeated consuming operands,
+state mismatch at joins and loop back edges, leaked owned slots and bad
+returns. Self-tests in `compiler/src/verify.vc` cover malformed IR, duplicate
+arguments, branch joins, loops, closures, mutation and early returns. The
+[bootstrap gate](../../scripts/bootstrap_gate.sh) enables the verifier for
+the stage1 self-build, conformance and differential runs. A missing
+duplication or misplaced drop can still escape golden tests in normal
+compilation. Check repeated operands, loops, early exits and nested writes
+in native execution. Start with the
+[aggregate and early return fixture](../../tests/language/pass/v03_owned_aggregate_cow.vc)
+and [coverage map](../../tests/compiler/COVERAGE.md).
 
 ## Native output and runtime
 
-`compile_native` uses `mktemp -d --tmpdir` for a private directory under `TMPDIR` or
-`/tmp`. `backend_build` writes GNU assembly from `emit_asm`, invokes
-`as --64` and links with `cc` against libc. The emitter mixes assembly
-instructions with directives encoding x86-64 instruction bytes. Changes
-to stack offsets or instruction encodings must cover both forms.
-`run` and `test` execute temporary binaries. `build` keeps the requested
-output.
+`compile_native` in `cli` uses `mktemp -d --tmpdir` for a private directory
+under `TMPDIR` or `/tmp`. `backend_build` in `backend` writes GNU assembly
+from `emit_asm` in `x86_64`, invokes `as --64` and links with `cc` against
+libc. `emitter` holds the string, label, type-table and instruction
+fragment helpers; `runtime` holds the runtime and type-operation assembly.
+All instruction sources are readable GNU assembly strings; only data
+directives remain. `scripts/check_asm.py` rejects encoded instruction
+templates. `run` and `test` execute temporary binaries. `build` keeps the
+requested output. See the [native ABI](native-abi.md) for the calling
+convention, object layouts and ownership transfer rules.
 
 Slots hold eight-byte words. Managed objects have a reference count and
 a pointer to type operations in a 16-byte header. `emit_runtime` supplies
@@ -99,7 +125,39 @@ copy so existing values stay unchanged. The small-object pool recycles
 blocks up to 256 bytes by size class. Larger allocations use libc.
 Two-variant enums with exactly one unit variant can omit a tag by testing
 against a static unit singleton. Keep constructor, pattern test, field
-offsets and type helpers consistent when changing layouts.
+offsets and type helpers consistent when changing layouts; the concrete
+layouts are recorded in [the native ABI](native-abi.md).
+
+## Performance invariants
+
+Value semantics and copy-on-write make direct mutation of a shared
+aggregate field copy it. Hot state updates in `checkstate`, `checker`,
+`emitter`, `parser`, `lower`, `ownership` and `ir` therefore temporarily
+detach a field through an empty buffer before mutating its local copy:
+`var keys = c.sig_keys; c.sig_keys = c.empty_strs; push(keys, k);
+c.sig_keys = keys;`. This gives the local variable unique ownership so the
+update happens in place; `Map::new()` plays the same role for map fields.
+The extra assignments and empty-buffer fields are intentional. Do not
+remove them or add per-node copies without before/after compile and runtime
+measurements recorded per [the maintenance guide](../development/maintenance.md),
+within `./dev bench compiler` and the [compiler baseline](../../bench/results/COMPILER.md).
+
+## Code organization review
+
+The extraction leaves four modules above the 1,200-line review prompt:
+`checker` (core expression, statement and declaration checking plus the
+builtin dispatch chain), `loader` (module graph, source map and diagnostic
+resolution), `lower` (one-pass AST-to-IR lowering) and `parser`
+(recursive-descent grammar productions). Each is one cohesive responsibility;
+`checkstate`, `generics` and `traits` were separated from `checker`, and
+`verify_tests` was separated from `verify` to keep the verifier under the
+review size. `check_builtin`, `lex`, `check_full`, `transform_inst` and the
+assembly emitters exceed the function prompt because they are cohesive
+dispatch tables, lexer/state machines or emitted assembly sources. No
+standalone optimizer passes exist today; add an optimizer module only when
+a pass owns its own state, rules and tests. Split a large module or function
+when an independent responsibility with a clear interface appears, not
+just to satisfy a line count.
 
 ## Bootstrap boundary
 

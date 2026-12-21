@@ -1,0 +1,1544 @@
+use ast::{BinOp, Block, CallExpr, Capture, Expr, ExprKind, Field, Func, Item, Param, Pattern, Stmt, StructLit, Ty, TypeParam};
+use diag::{Span};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, owned_flags};
+use ownership::{ownership_pass};
+use tyutil::{is_mutating_builtin};
+use verify::{run_ir_verifier};
+fn layout_field_names_from_program(items: Vec<Item>) -> Map<String, Vec<String>> {
+    var m: Map<String, Vec<String>> = Map::new();
+    var rr: Vec<String> = Vec::new();
+    push(rr, "code");
+    push(rr, "stdout");
+    push(rr, "stderr");
+    insert(m, "RunResult", rr);
+    var i = 0;
+    while (i<len(items)) {
+        let it = items[i];
+        match (it) {
+            Item::Struct(sd) => {
+                if (len(sd.type_params) == 0) {
+                    var names: Vec<String> = Vec::new();
+                    var fi = 0;
+                    while (fi<len(sd.fields)) {
+                        push(names, sd.fields[fi].name);
+                        fi = fi + 1;
+                    }
+                    var mm = m;
+                    m = Map::new();
+                    insert(mm, sd.name, names);
+                    m = mm;
+                }
+            }
+            _ => {
+            }
+        }
+        i = i + 1;
+    }
+    return m;
+}
+fn layouts_from_program(items: Vec<Item>) -> Layouts {
+    var l = layouts_empty();
+    var rr: Vec<Ty> = Vec::new();
+    push(rr, Ty::I64);
+    push(rr, Ty::String);
+    push(rr, Ty::String);
+    l = layouts_set_struct(l, "RunResult", rr);
+    var i = 0;
+    while (i<len(items)) {
+        let it = items[i];
+        match (it) {
+            Item::Struct(s) => {
+                if (len(s.type_params) == 0) {
+                    var fs: Vec<Ty> = Vec::new();
+                    var fi = 0;
+                    while (fi<len(s.fields)) {
+                        push(fs, s.fields[fi].ty);
+                        fi = fi + 1;
+                    }
+                    l = layouts_set_struct(l, s.name, fs);
+                }
+            }
+            Item::Enum(e) => {
+                if (len(e.type_params) == 0) {
+                    var vs: Vec<IrVariant> = Vec::new();
+                    var vi = 0;
+                    while (vi<len(e.variants)) {
+                        let v = e.variants[vi];
+                        push(vs, IrVariant {
+                            name: v.name, fields: v.fields
+                        });
+                        vi = vi + 1;
+                    }
+                    l = layouts_set_enum(l, e.name, vs);
+                }
+            }
+            _ => {
+            }
+        }
+        i = i + 1;
+    }
+    return l;
+} // --- Set helpers (sorted unique Vec<i64>) -----------------------------------
+struct StepField {
+    offset: i64, ty: Ty,
+}
+struct StepIndex {
+    index: i64, elem_ty: Ty, is_vec: bool, span: Span,
+}
+enum Step {
+    Field(StepField), Index(StepIndex),
+}
+struct Ctx {
+    layouts: Layouts, field_names: Map<String, Vec<String>>,
+}
+struct BindingIR {
+    name: String, slot: i64,
+}
+struct Lowerer {
+    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, current: i64, scopes: Vec<Vec<BindingIR>>, flat: Vec<Inst>, block_starts: Vec<i64>, block_lens: Vec<i64>, block_terms: Vec<Option<Terminator>>, cur_started: i64, r_val: i64, e_lams: Vec<IrFunc>, e_params: Vec<i64>, e_slots: Vec<Ty>, e_scopes: Vec<Vec<BindingIR>>, e_flat: Vec<Inst>, e_terms: Vec<Option<Terminator>>, e_i64: Vec<i64>,
+}
+struct LSlot {
+    l: Lowerer, slot: i64,
+}
+struct LId {
+    l: Lowerer, id: i64,
+}
+struct LSlotLookup {
+    found: bool, slot: i64,
+}
+struct LSteps {
+    l: Lowerer, slot: i64, steps: Vec<Step>,
+}
+struct LLambda {
+    l: Lowerer, lid: i64, lname: String,
+}
+struct VarIndex {
+    idx: i64, fields: Vec<Ty>,
+}
+struct LFuncAll {
+    irf: IrFunc, lambda_counter: i64, lambdas: Vec<IrFunc>,
+}
+struct TestEntry {
+    callee: String, display: String,
+}
+fn l_alloc_slot(l_in: Lowerer, ty: Ty) -> Lowerer {
+    var l = l_in;
+    // Detach through the empty buffer so push mutates a unique vector, not a COW copy.
+    var slots = l.slots;
+    l.slots = l.e_slots;
+    let slot = len(slots);
+    push(slots, ty);
+    l.slots = slots;
+    l.r_val = slot;
+    return l;
+}
+fn l_slot_ty(l: Lowerer, slot: i64) -> Ty {
+    return l.slots[slot];
+}
+fn l_new_block(l_in: Lowerer) -> Lowerer {
+    var l = l_in;
+    var starts = l.block_starts;
+    l.block_starts = l.e_i64;
+    push(starts, 0);
+    l.block_starts = starts;
+    var lens = l.block_lens;
+    l.block_lens = l.e_i64;
+    push(lens, 0);
+    l.block_lens = lens;
+    var terms = l.block_terms;
+    l.block_terms = l.e_terms;
+    push(terms, Option::None);
+    l.block_terms = terms;
+    let id = len(starts) - 1;
+    l.r_val = id;
+    return l;
+}
+fn l_build_blocks(l_in: Lowerer) -> Vec<BasicBlock> {
+    var l = l_in;
+    if (l.cur_started >= 0) {
+        var lens = l.block_lens;
+        l.block_lens = l.e_i64;
+        let st0 = l.block_starts[l.cur_started];
+        lens[l.cur_started] = len(l.flat) - st0;
+        l.block_lens = lens;
+    }
+    var cs = l.block_starts;
+    var cl = l.block_lens;
+    var blocks: Vec<BasicBlock> = Vec::new();
+    var n = len(cs);
+    var bi = 0;
+    while (bi<n) {
+        var insts: Vec<Inst> = Vec::new();
+        let st = cs[bi];
+        let ln = cl[bi];
+        var k = 0;
+        while (k<ln) {
+            push(insts, l.flat[st + k]);
+            k = k + 1;
+        }
+        push(blocks, BasicBlock {
+            instructions: insts, terminator: l.block_terms[bi]
+        });
+        bi = bi + 1;
+    }
+    return blocks;
+}
+fn l_terminated(l: Lowerer) -> bool {
+    match (l.block_terms[l.current]) {
+        Option::Some(_) => {
+            return true;
+        }
+        Option::None => {
+            return false;
+        }
+    }
+}
+fn l_emit(l_in: Lowerer, inst: Inst) -> Lowerer {
+    var l = l_in;
+    if (l.cur_started != l.current) {
+        if (l.cur_started >= 0) {
+            var lens = l.block_lens;
+            l.block_lens = l.e_i64;
+            let oldst = l.block_starts[l.cur_started];
+            lens[l.cur_started] = len(l.flat) - oldst;
+            l.block_lens = lens;
+        }
+        var starts = l.block_starts;
+        l.block_starts = l.e_i64;
+        starts[l.current] = len(l.flat);
+        l.block_starts = starts;
+        l.cur_started = l.current;
+    }
+    var flat = l.flat;
+    l.flat = l.e_flat;
+    push(flat, inst);
+    l.flat = flat;
+    return l;
+}
+fn l_terminate(l_in: Lowerer, term: Terminator) -> Lowerer {
+    var l = l_in;
+    var ts = l.block_terms;
+    l.block_terms = l.e_terms;
+    ts[l.current] = Option::Some(term);
+    l.block_terms = ts;
+    return l;
+}
+fn l_push_scope_empty(l_in: Lowerer) -> Lowerer {
+    var l = l_in;
+    var ss = l.scopes;
+    l.scopes = l.e_scopes;
+    var sc: Vec<BindingIR> = Vec::new();
+    push(ss, sc);
+    l.scopes = ss;
+    return l;
+}
+fn l_pop_scope(l_in: Lowerer) -> Lowerer {
+    var l = l_in;
+    var ss = l.scopes;
+    l.scopes = l.e_scopes;
+    let ignored = pop(ss);
+    l.scopes = ss;
+    return l;
+}
+fn l_bind(l_in: Lowerer, name: String, slot: i64) -> Lowerer {
+    var l = l_in;
+    var ss = l.scopes;
+    l.scopes = l.e_scopes;
+    let topopt = pop(ss);
+    match (topopt) {
+        Option::Some(top0) => {
+            var sc = top0;
+            push(sc, BindingIR {
+                name: name, slot: slot
+            });
+            push(ss, sc);
+        }
+        Option::None => {
+        }
+    }
+    l.scopes = ss;
+    return l;
+}
+fn l_try_lookup(l: Lowerer, name: String) -> i64 {
+    var si = len(l.scopes) - 1;
+    while (si >= 0) {
+        let sc = l.scopes[si];
+        var bi = len(sc) - 1;
+        while (bi >= 0) {
+            if (sc[bi].name == name) {
+                return sc[bi].slot;
+            }
+            bi = bi - 1;
+        }
+        si = si - 1;
+    }
+    return- 1;
+}
+fn l_bind_scope(l_in: Lowerer, scope: Vec<BindingIR>) -> Lowerer {
+    var l = l_in;
+    var ss = l.scopes;
+    l.scopes = l.e_scopes;
+    push(ss, scope);
+    l.scopes = ss;
+    return l;
+}
+fn l_field_names(l: Lowerer, sname: String) -> Vec<String> {
+    match (get(l.ctx.field_names, sname)) {
+        Option::Some(v) => {
+            return v;
+        }
+        Option::None => {
+            var e: Vec<String> = Vec::new();
+            return e;
+        }
+    }
+}
+fn l_enum_variant_index(l: Lowerer, ename: String, args: Vec<Ty>, variant: String) -> VarIndex {
+    let vr = layouts_enum_variants(l.ctx.layouts, ename, args);
+    var i = 0;
+    while (i<len(vr.variants)) {
+        if (vr.variants[i].name == variant) {
+            return VarIndex {
+                idx: i, fields: vr.variants[i].fields
+            };
+        }
+        i = i + 1;
+    }
+    var empty: Vec<Ty> = Vec::new();
+    return VarIndex {
+        idx: 0, fields: empty
+    };
+}
+fn lower_block(l_in: Lowerer, b: Block) -> Lowerer {
+    var l = l_push_scope_empty(l_in);
+    var bstmts = b.stmts;
+    var i = 0;
+    var looping = true;
+    while (i<len(bstmts) && looping) {
+        if (l_terminated(l)) {
+            looping = false;
+        } else {
+            l = lower_stmt(l, bstmts[i]);
+            i = i + 1;
+        }
+    }
+    l = l_pop_scope(l);
+    return l;
+}
+fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
+    var l = l_in;
+    match (s) {
+        Stmt::Let(st) => {
+            let init_ty = st.init.ty;
+            l = lower_expr(l, st.init);
+            let __h0_slot = l.r_val;
+            l = l_alloc_slot(l, init_ty);
+            let __k9000_slot = l.r_val;
+            l = l_emit(l, Inst::Mov(IrMov {
+                dst: __k9000_slot, src: __h0_slot
+            }));
+            if (len(l.scopes) == 0) {
+                l = l_push_scope_empty(l);
+            }
+            l = l_bind(l, st.name, __k9000_slot);
+        }
+        Stmt::Assign(st) => {
+            let pr = collect_place(l, st.target);
+            let __h1_steps = pr.steps;
+            let __h1_slot = pr.slot;
+            l = pr.l;
+            l = lower_expr(l, st.value);
+            let __k9001_slot = l.r_val;
+            if (len(__h1_steps) == 0) {
+                l = l_emit(l, Inst::Mov(IrMov {
+                    dst: __h1_slot, src: __k9001_slot
+                }));
+            } else {
+                l = apply_update(l, __h1_slot, __h1_steps, __k9001_slot);
+                let __k9002_slot = l.r_val;
+                l = l_emit(l, Inst::Mov(IrMov {
+                    dst: __h1_slot, src: __k9002_slot
+                }));
+            }
+        }
+        Stmt::If(st) => {
+            l = lower_expr(l, st.cond);
+            let __h2_slot = l.r_val;
+            l = l_new_block(l);
+            let then_b = l.r_val;
+            l = l_new_block(l);
+            let else_b = l.r_val;
+            l = l_new_block(l);
+            let end_b = l.r_val;
+            l = l_terminate(l, Terminator::Br(IrBr {
+                cond: __h2_slot, then_block: then_b, else_block: else_b
+            }));
+            l.current = then_b;
+            l = lower_block(l, st.then);
+            let then_fell = !l_terminated(l);
+            if (then_fell) {
+                l = l_terminate(l, Terminator::Jmp(end_b));
+            }
+            l.current = else_b;
+            match (st.els) {
+                Option::Some(elsb) => {
+                    l = lower_block(l, elsb);
+                }
+                Option::None => {
+                }
+            }
+            let else_fell = !l_terminated(l);
+            if (else_fell) {
+                l = l_terminate(l, Terminator::Jmp(end_b));
+            }
+            l.current = end_b;
+            if (!then_fell && !else_fell) {
+                l = l_terminate(l, Terminator::Unreachable);
+            }
+        }
+        Stmt::While(st) => {
+            l = l_new_block(l);
+            let loop_b = l.r_val;
+            l = l_new_block(l);
+            let body_b = l.r_val;
+            l = l_new_block(l);
+            let end_b = l.r_val;
+            l = l_terminate(l, Terminator::Jmp(loop_b));
+            l.current = loop_b;
+            l = lower_expr(l, st.cond);
+            let __k9008_slot = l.r_val;
+            l = l_terminate(l, Terminator::Br(IrBr {
+                cond: __k9008_slot, then_block: body_b, else_block: end_b
+            }));
+            l.current = body_b;
+            l = lower_block(l, st.body);
+            if (!l_terminated(l)) {
+                l = l_terminate(l, Terminator::Jmp(loop_b));
+            }
+            l.current = end_b;
+        }
+        Stmt::Match(st) => {
+            l = lower_expr(l, st.scrutinee);
+            let scrut = l.r_val;
+            let sty = st.scrutinee.ty;
+            l = l_new_block(l);
+            let end_b = l.r_val;
+            var fell_through = false;
+            var test_start = l.current;
+            var ai = 0;
+            var arms_loop = true;
+            while (ai<len(st.arms) && arms_loop) {
+                let arm = st.arms[ai];
+                l.current = test_start;
+                if (l_terminated(l)) {
+                    l = l_new_block(l);
+                    let __k9010_id = l.r_val;
+                    l.current = __k9010_id;
+                    l = l_terminate(l, Terminator::Unreachable);
+                    arms_loop = false;
+                } else {
+                    l = l_new_block(l);
+                    let body_b = l.r_val;
+                    l = l_new_block(l);
+                    let next_b = l.r_val;
+                    l = l_push_scope_empty(l);
+                    l = lower_pattern_test(l, arm.pattern, scrut, sty, next_b);
+                    if (!l_terminated(l)) {
+                        l = l_terminate(l, Terminator::Jmp(body_b));
+                    }
+                    l.current = body_b;
+                    l = lower_block(l, arm.body);
+                    let arm_fell = !l_terminated(l);
+                    if (arm_fell) {
+                        l = l_terminate(l, Terminator::Jmp(end_b));
+                    }
+                    if (arm_fell) {
+                        fell_through = true;
+                    }
+                    l = l_pop_scope(l);
+                    if (ai + 1 == len(st.arms)) {
+                        l.current = next_b;
+                        l = l_terminate(l, Terminator::Unreachable);
+                    } else {
+                        test_start = next_b;
+                    }
+                    ai = ai + 1;
+                }
+            }
+            if (len(st.arms) == 0) {
+                l = l_new_block(l);
+                let __k9013_id = l.r_val;
+                l.current = __k9013_id;
+                l = l_terminate(l, Terminator::Unreachable);
+            }
+            l.current = end_b;
+            if (!fell_through) {
+                l = l_terminate(l, Terminator::Unreachable);
+            }
+        }
+        Stmt::Return(st) => {
+            var val: Option<i64> = Option::None;
+            match (st.value) {
+                Option::Some(e) => {
+                    l = lower_expr(l, e);
+                    val = Option::Some(l.r_val);
+                }
+                Option::None => {
+                }
+            }
+            let ret_ty = l.ret;
+            l = l_terminate(l, Terminator::Ret(IrRet {
+                value: val, ty: ret_ty
+            }));
+        }
+        Stmt::Expr(e) => {
+            l = lower_expr(l, e);
+        }
+    }
+    return l;
+}
+fn collect_place(l_in: Lowerer, target: Expr) -> LSteps {
+    var l = l_in;
+    let tty = target.ty;
+    let sp = target.span;
+    match (target.kind) {
+        ExprKind::Var(name) => {
+            let lk = l_try_lookup(l, name);
+            var steps: Vec<Step> = Vec::new();
+            return LSteps {
+                l: l, slot: lk, steps: steps
+            };
+        }
+        ExprKind::Field(f) => {
+            let bty = f.base.ty;
+            let rr = collect_place(l, f.base);
+            let __h6_slot = rr.slot;
+            l = rr.l;
+            var steps = rr.steps;
+            var sname = "";
+            match (bty) {
+                Ty::Struct(sn, _) => {
+                    sname = sn;
+                }
+                _ => {
+                }
+            }
+            let fnames = l_field_names(l, sname);
+            var idx = 0;
+            var found = false;
+            var i = 0;
+            while (i<len(fnames)) {
+                if (fnames[i] == f.field) {
+                    idx = i;
+                    found = true;
+                }
+                i = i + 1;
+            }
+            push(steps, Step::Field(StepField {
+                offset: 16 + 8 * idx, ty: tty
+            }));
+            return LSteps {
+                l: l, slot: __h6_slot, steps: steps
+            };
+        }
+        ExprKind::Index(ix) => {
+            let bty = ix.base.ty;
+            let rr = collect_place(l, ix.base);
+            let __h7_slot = rr.slot;
+            l = rr.l;
+            var steps = rr.steps;
+            l = lower_expr(l, ix.index);
+            let __k9014_slot = l.r_val;
+            var is_vec = false;
+            match (bty) {
+                Ty::Vec(_) => {
+                    is_vec = true;
+                }
+                _ => {
+                }
+            }
+            push(steps, Step::Index(StepIndex {
+                index: __k9014_slot, elem_ty: tty, is_vec: is_vec, span: sp
+            }));
+            return LSteps {
+                l: l, slot: __h7_slot, steps: steps
+            };
+        }
+        _ => {
+            var steps2: Vec<Step> = Vec::new();
+            return LSteps {
+                l: l, slot: 0, steps: steps2
+            };
+        }
+    }
+}
+fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> Lowerer {
+    var l = l_in;
+    let step = steps[0];
+    if (len(steps) == 1) {
+        let obj_ty = l_slot_ty(l, obj);
+        l = l_alloc_slot(l, obj_ty);
+        let dst = l.r_val;
+        match (step) {
+            Step::Field(sf) => {
+                l = l_emit(l, Inst::StoreField(IrStoreField {
+                    dst: dst, obj: obj, offset: sf.offset, field_ty: sf.ty, value: value
+                }));
+            }
+            Step::Index(si) => {
+                l = l_emit(l, Inst::StoreIndex(IrStoreIndex {
+                    dst: dst, obj: obj, index: si.index, elem_ty: si.elem_ty, is_vec: si.is_vec, value: value, span: si.span
+                }));
+            }
+        }
+        return l;
+    }
+    var is_field = false;
+    var foff = 0;
+    var fty = Ty::Unit;
+    var iidx = 0;
+    var iety = Ty::Unit;
+    var ivec = false;
+    var isp = Span {
+        start: 0, end: 0
+    };
+    match (step) {
+        Step::Field(sf) => {
+            is_field = true;
+            foff = sf.offset;
+            fty = sf.ty;
+        }
+        Step::Index(si) => {
+            iidx = si.index;
+            iety = si.elem_ty;
+            ivec = si.is_vec;
+            isp = si.span;
+        }
+    }
+    var child_ty = iety;
+    if (is_field) {
+        child_ty = fty;
+    }
+    l = l_alloc_slot(l, child_ty);
+    let child = l.r_val;
+    if (is_field) {
+        l = l_emit(l, Inst::LoadField(IrLoadField {
+            dst: child, obj: obj, offset: foff, ty: fty
+        }));
+    } else {
+        l = l_emit(l, Inst::LoadIndex(IrLoadIndex {
+            dst: child, obj: obj, index: iidx, elem_ty: iety, is_vec: ivec, span: isp
+        }));
+    }
+    var rest: Vec<Step> = Vec::new();
+    var ri = 1;
+    while (ri<len(steps)) {
+        push(rest, steps[ri]);
+        ri = ri + 1;
+    }
+    l = apply_update(l, child, rest, value);
+    let updated_child = l.r_val;
+    let obj_ty = l_slot_ty(l, obj);
+    l = l_alloc_slot(l, obj_ty);
+    let dst = l.r_val;
+    if (is_field) {
+        l = l_emit(l, Inst::StoreField(IrStoreField {
+            dst: dst, obj: obj, offset: foff, field_ty: fty, value: updated_child
+        }));
+    } else {
+        l = l_emit(l, Inst::StoreIndex(IrStoreIndex {
+            dst: dst, obj: obj, index: iidx, elem_ty: iety, is_vec: ivec, value: updated_child, span: isp
+        }));
+    }
+    return l;
+}
+fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_b: i64) -> Lowerer {
+    var l = l_in;
+    match (pat) {
+        Pattern::Wild(_) => {
+        }
+        Pattern::Binding(name, _) => {
+            l = l_alloc_slot(l, val_ty);
+            let __h10_slot = l.r_val;
+            l = l_emit(l, Inst::Mov(IrMov {
+                dst: __h10_slot, src: value
+            }));
+            l = l_bind(l, name, __h10_slot);
+        }
+        Pattern::Int(v, sp) => {
+            l = l_alloc_slot(l, Ty::I64);
+            let __h11_slot = l.r_val;
+            l = l_emit(l, Inst::ConstInt(IrConstInt {
+                dst: __h11_slot, val: v
+            }));
+            l = branch_eq(l, value, __h11_slot, Ty::I64, sp, fail_b);
+        }
+        Pattern::Float(v, sp) => {
+            l = l_alloc_slot(l, Ty::F64);
+            let __h12_slot = l.r_val;
+            l = l_emit(l, Inst::ConstFloat(IrConstFloat {
+                dst: __h12_slot, val: v
+            }));
+            l = branch_eq(l, value, __h12_slot, Ty::F64, sp, fail_b);
+        }
+        Pattern::Bool(v, sp) => {
+            l = l_alloc_slot(l, Ty::Bool);
+            let __h13_slot = l.r_val;
+            l = l_emit(l, Inst::ConstBool(IrConstBool {
+                dst: __h13_slot, val: v
+            }));
+            l = branch_eq(l, value, __h13_slot, Ty::Bool, sp, fail_b);
+        }
+        Pattern::Str(v, sp) => {
+            l = l_alloc_slot(l, Ty::String);
+            let __h14_slot = l.r_val;
+            l = l_emit(l, Inst::ConstStr(IrConstStr {
+                dst: __h14_slot, bytes: v
+            }));
+            l = branch_eq(l, value, __h14_slot, Ty::String, sp, fail_b);
+        }
+        Pattern::Enum(ep) => {
+            var ename = "";
+            var eargs: Vec<Ty> = Vec::new();
+            match (val_ty) {
+                Ty::Enum(en, aa) => {
+                    ename = en;
+                    eargs = aa;
+                }
+                _ => {
+                }
+            }
+            let vi = l_enum_variant_index(l, ename, eargs, ep.variant);
+            l = l_alloc_slot(l, Ty::I64);
+            let __h15_slot = l.r_val;
+            l = l_emit(l, Inst::LoadTag(IrLoadTag {
+                dst: __h15_slot, obj: value
+            }));
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9017_slot = l.r_val;
+            l = l_emit(l, Inst::ConstInt(IrConstInt {
+                dst: __k9017_slot, val: vi.idx
+            }));
+            l = branch_eq(l, __h15_slot, __k9017_slot, Ty::I64, ep.span, fail_b);
+            let base_off = layouts_enum_payload_offset(l.ctx.layouts, ename, eargs, vi.idx);
+            var i = 0;
+            while (i<len(ep.subs)) {
+                let fty = vi.fields[i];
+                l = l_alloc_slot(l, fty);
+                let __k9018_slot = l.r_val;
+                l = l_emit(l, Inst::LoadField(IrLoadField {
+                    dst: __k9018_slot, obj: value, offset: base_off + 8 * i, ty: fty
+                }));
+                l = lower_pattern_test(l, ep.subs[i], __k9018_slot, fty, fail_b);
+                i = i + 1;
+            }
+        }
+    }
+    return l;
+}
+fn branch_eq(l_in: Lowerer, value: i64, constant: i64, ty: Ty, span: Span, fail_b: i64) -> Lowerer {
+    var l = l_in;
+    l = l_alloc_slot(l, Ty::Bool);
+    let __h16_slot = l.r_val;
+    l = l_emit(l, Inst::Binary(IrBinary {
+        dst: __h16_slot, op: BinOp::Eq, lhs: value, rhs: constant, operand_ty: ty, span: span
+    }));
+    l = l_new_block(l);
+    let __k9019_id = l.r_val;
+    l = l_terminate(l, Terminator::Br(IrBr {
+        cond: __h16_slot, then_block: __k9019_id, else_block: fail_b
+    }));
+    l.current = __k9019_id;
+    return l;
+}
+fn l_push_param(l_in: Lowerer, slot: i64) -> Lowerer {
+    var l = l_in;
+    var v = l.params;
+    l.params = l.e_params;
+    push(v, slot);
+    l.params = v;
+    return l;
+}
+fn l_push_lambda(l_in: Lowerer, irf: IrFunc) -> Lowerer {
+    var l = l_in;
+    var v = l.lambdas;
+    l.lambdas = l.e_lams;
+    push(v, irf);
+    l.lambdas = v;
+    return l;
+}
+fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, captures: Vec<Capture>) -> LLambda {
+    var l = l_in;
+    let lid = l.lambda_counter;
+    l.lambda_counter = lid + 1;
+    let lname = "__lambda_" + to_string(lid);
+    var e_lams: Vec<IrFunc> = Vec::new();
+    var e_params: Vec<i64> = Vec::new();
+    var e_slots: Vec<Ty> = Vec::new();
+    var e_scopes: Vec<Vec<BindingIR>> = Vec::new();
+    var e_flat: Vec<Inst> = Vec::new();
+    var e_terms: Vec<Option<Terminator>> = Vec::new();
+    var e_i64: Vec<i64> = Vec::new();
+    var nl = Lowerer {
+        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
+    };
+    nl = l_new_block(nl);
+    let __h17_id = nl.r_val;
+    nl.current = __h17_id;
+    nl = l_alloc_slot(nl, Ty::I64);
+    let __k9020_slot = nl.r_val;
+    nl = l_push_param(nl, __k9020_slot);
+    var scope: Vec<BindingIR> = Vec::new();
+    var pi = 0;
+    while (pi<len(params)) {
+        let p = params[pi];
+        nl = l_alloc_slot(nl, p.ty);
+        let __k9021_slot = nl.r_val;
+        nl = l_push_param(nl, __k9021_slot);
+        push(scope, BindingIR {
+            name: p.name, slot: __k9021_slot
+        });
+        pi = pi + 1;
+    }
+    var ci = 0;
+    while (ci<len(captures)) {
+        let c = captures[ci];
+        nl = l_alloc_slot(nl, c.ty);
+        let __k9022_slot = nl.r_val;
+        nl = l_emit(nl, Inst::LoadField(IrLoadField {
+            dst: __k9022_slot, obj: __k9020_slot, offset: 24 + 8 * ci, ty: c.ty
+        }));
+        push(scope, BindingIR {
+            name: c.name, slot: __k9022_slot
+        });
+        ci = ci + 1;
+    }
+    nl = l_bind_scope(nl, scope);
+    nl = lower_block(nl, body);
+    if (!l_terminated(nl)) {
+        nl = l_terminate(nl, Terminator::Ret(IrRet {
+            value: Option::None, ty: ret
+        }));
+    }
+    let irf = IrFunc {
+        name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), blocks: l_build_blocks(nl), entry: __h17_id
+    };
+    let irf2 = ownership_pass(irf);
+    l.lambda_counter = nl.lambda_counter;
+    l.lambdas = nl.lambdas;
+    l = l_push_lambda(l, irf2);
+    return LLambda {
+        l: l, lid: lid, lname: lname
+    };
+}
+fn lower_short_circuit(l_in: Lowerer, op: BinOp, lexpr: Expr, rexpr: Expr) -> Lowerer {
+    var l = l_in;
+    l = lower_expr(l, lexpr);
+    let __h18_slot = l.r_val;
+    l = l_alloc_slot(l, Ty::Bool);
+    let res = l.r_val;
+    l = l_new_block(l);
+    let rhs_b = l.r_val;
+    l = l_new_block(l);
+    let short_b = l.r_val;
+    l = l_new_block(l);
+    let end_b = l.r_val;
+    var then_b = rhs_b;
+    var else_b = short_b;
+    if (op != BinOp::And) {
+        then_b = short_b;
+        else_b = rhs_b;
+    }
+    l = l_terminate(l, Terminator::Br(IrBr {
+        cond: __h18_slot, then_block: then_b, else_block: else_b
+    }));
+    l.current = short_b;
+    l = l_alloc_slot(l, Ty::Bool);
+    let __k9027_slot = l.r_val;
+    var cval = false;
+    if (op == BinOp::Or) {
+        cval = true;
+    }
+    l = l_emit(l, Inst::ConstBool(IrConstBool {
+        dst: __k9027_slot, val: cval
+    }));
+    l = l_emit(l, Inst::Mov(IrMov {
+        dst: res, src: __k9027_slot
+    }));
+    l = l_terminate(l, Terminator::Jmp(end_b));
+    l.current = rhs_b;
+    l = lower_expr(l, rexpr);
+    let __k9028_slot = l.r_val;
+    l = l_emit(l, Inst::Mov(IrMov {
+        dst: res, src: __k9028_slot
+    }));
+    if (!l_terminated(l)) {
+        l = l_terminate(l, Terminator::Jmp(end_b));
+    }
+    l.current = end_b;
+    l.r_val = res;
+    return l;
+}
+fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
+    var l = l_in;
+    let ety = e.ty;
+    match (e.kind) {
+        ExprKind::Int(v) => {
+            l = l_alloc_slot(l, Ty::I64);
+            let __h19_slot = l.r_val;
+            l = l_emit(l, Inst::ConstInt(IrConstInt {
+                dst: __h19_slot, val: v
+            }));
+            return l;
+        }
+        ExprKind::Float(v) => {
+            l = l_alloc_slot(l, Ty::F64);
+            let __h20_slot = l.r_val;
+            l = l_emit(l, Inst::ConstFloat(IrConstFloat {
+                dst: __h20_slot, val: v
+            }));
+            return l;
+        }
+        ExprKind::Bool(v) => {
+            l = l_alloc_slot(l, Ty::Bool);
+            let __h21_slot = l.r_val;
+            l = l_emit(l, Inst::ConstBool(IrConstBool {
+                dst: __h21_slot, val: v
+            }));
+            return l;
+        }
+        ExprKind::Str(s) => {
+            l = l_alloc_slot(l, Ty::String);
+            let __h22_slot = l.r_val;
+            l = l_emit(l, Inst::ConstStr(IrConstStr {
+                dst: __h22_slot, bytes: s
+            }));
+            return l;
+        }
+        ExprKind::Var(name) => {
+            let lk = l_try_lookup(l, name);
+            l.r_val = lk;
+            return l;
+        }
+        ExprKind::Path(path) => {
+            var ename = "";
+            var eargs: Vec<Ty> = Vec::new();
+            match (ety) {
+                Ty::Enum(en, aa) => {
+                    ename = en;
+                    eargs = aa;
+                }
+                _ => {
+                }
+            }
+            let variant = path[len(path) - 1];
+            let vi = l_enum_variant_index(l, ename, eargs, variant);
+            l = l_alloc_slot(l, ety);
+            let __h23_slot = l.r_val;
+            var empty_args: Vec<i64> = Vec::new();
+            l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
+                dst: __h23_slot, enum_name: ename, type_args: eargs, variant_idx: vi.idx, args: empty_args
+            }));
+            return l;
+        }
+        ExprKind::Unary(op, inner) => {
+            let ity = inner.ty;
+            l = lower_expr(l, inner);
+            let __h24_slot = l.r_val;
+            l = l_alloc_slot(l, ety);
+            let __k9029_slot = l.r_val;
+            l = l_emit(l, Inst::Unary(IrUnary {
+                dst: __k9029_slot, op: op, src: __h24_slot, operand_ty: ity
+            }));
+            return l;
+        }
+        ExprKind::Binary(op, lhs_e, rhs_e) => {
+            if (op == BinOp::And || op == BinOp::Or) {
+                return lower_short_circuit(l, op, lhs_e, rhs_e);
+            }
+            let lty = lhs_e.ty;
+            l = lower_expr(l, lhs_e);
+            let __h25_slot = l.r_val;
+            l = lower_expr(l, rhs_e);
+            let __k9030_slot = l.r_val;
+            l = l_alloc_slot(l, ety);
+            let __k9031_slot = l.r_val;
+            l = l_emit(l, Inst::Binary(IrBinary {
+                dst: __k9031_slot, op: op, lhs: __h25_slot, rhs: __k9030_slot, operand_ty: lty, span: e.span
+            }));
+            return l;
+        }
+        ExprKind::Call(c) => {
+            return lower_call(l, c.path, c.args, ety, e.span);
+        }
+        ExprKind::Field(f) => {
+            let bty = f.base.ty;
+            l = lower_expr(l, f.base);
+            let __h26_slot = l.r_val;
+            var sname = "";
+            match (bty) {
+                Ty::Struct(sn, _) => {
+                    sname = sn;
+                }
+                _ => {
+                }
+            }
+            let fnames = l_field_names(l, sname);
+            var idx = 0;
+            var i = 0;
+            while (i<len(fnames)) {
+                if (fnames[i] == f.field) {
+                    idx = i;
+                }
+                i = i + 1;
+            }
+            l = l_alloc_slot(l, ety);
+            let __k9032_slot = l.r_val;
+            l = l_emit(l, Inst::LoadField(IrLoadField {
+                dst: __k9032_slot, obj: __h26_slot, offset: 16 + 8 * idx, ty: ety
+            }));
+            return l;
+        }
+        ExprKind::Index(ix) => {
+            let bty = ix.base.ty;
+            l = lower_expr(l, ix.base);
+            let __h27_slot = l.r_val;
+            l = lower_expr(l, ix.index);
+            let __k9033_slot = l.r_val;
+            var is_vec = false;
+            match (bty) {
+                Ty::Vec(_) => {
+                    is_vec = true;
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, ety);
+            let __k9034_slot = l.r_val;
+            l = l_emit(l, Inst::LoadIndex(IrLoadIndex {
+                dst: __k9034_slot, obj: __h27_slot, index: __k9033_slot, elem_ty: ety, is_vec: is_vec, span: e.span
+            }));
+            return l;
+        }
+        ExprKind::Try(inner) => {
+            let ity = inner.ty;
+            l = lower_expr(l, inner);
+            let r = l.r_val;
+            var ok_ty = Ty::Error;
+            var err_ty = Ty::Error;
+            match (ity) {
+                Ty::Enum(_, rargs) => {
+                    ok_ty = rargs[0];
+                    err_ty = rargs[1];
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9035_slot = l.r_val;
+            l = l_emit(l, Inst::LoadTag(IrLoadTag {
+                dst: __k9035_slot, obj: r
+            }));
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9036_slot = l.r_val;
+            l = l_emit(l, Inst::ConstInt(IrConstInt {
+                dst: __k9036_slot, val: 0
+            }));
+            l = l_alloc_slot(l, Ty::Bool);
+            let __k9037_slot = l.r_val;
+            l = l_emit(l, Inst::Binary(IrBinary {
+                dst: __k9037_slot, op: BinOp::Eq, lhs: __k9035_slot, rhs: __k9036_slot, operand_ty: Ty::I64, span: e.span
+            }));
+            l = l_new_block(l);
+            let ok_b = l.r_val;
+            l = l_new_block(l);
+            let err_b = l.r_val;
+            l = l_new_block(l);
+            let cont_b = l.r_val;
+            l = l_terminate(l, Terminator::Br(IrBr {
+                cond: __k9037_slot, then_block: ok_b, else_block: err_b
+            }));
+            l.current = err_b;
+            l = l_alloc_slot(l, err_ty);
+            let __k9041_slot = l.r_val;
+            l = l_emit(l, Inst::LoadField(IrLoadField {
+                dst: __k9041_slot, obj: r, offset: 24, ty: err_ty
+            }));
+            var ret_name = "";
+            var ret_args: Vec<Ty> = Vec::new();
+            let ret_ty_self = l.ret;
+            match (ret_ty_self) {
+                Ty::Enum(rn, ra) => {
+                    ret_name = rn;
+                    ret_args = ra;
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, ret_ty_self);
+            let __k9042_slot = l.r_val;
+            let evi = l_enum_variant_index(l, ret_name, ret_args, "Err");
+            var err_args: Vec<i64> = Vec::new();
+            push(err_args, __k9041_slot);
+            l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
+                dst: __k9042_slot, enum_name: ret_name, type_args: ret_args, variant_idx: evi.idx, args: err_args
+            }));
+            l = l_terminate(l, Terminator::Ret(IrRet {
+                value: Option::Some(__k9042_slot), ty: ret_ty_self
+            }));
+            l.current = ok_b;
+            l = l_alloc_slot(l, ok_ty);
+            let __k9043_slot = l.r_val;
+            l = l_emit(l, Inst::LoadField(IrLoadField {
+                dst: __k9043_slot, obj: r, offset: 24, ty: ok_ty
+            }));
+            l = l_terminate(l, Terminator::Jmp(cont_b));
+            l.current = cont_b;
+            return l;
+        }
+        ExprKind::StructLit(sl) => {
+            let field_names = l_field_names(l, sl.name);
+            var lowered: Vec<BindingIR> = Vec::new();
+            var i = 0;
+            while (i<len(sl.fields)) {
+                let f = sl.fields[i];
+                l = lower_expr(l, f.value);
+                let __h29_slot = l.r_val;
+                push(lowered, BindingIR {
+                    name: f.name, slot: __h29_slot
+                });
+                i = i + 1;
+            }
+            var args: Vec<i64> = Vec::new();
+            i = 0;
+            while (i<len(field_names)) {
+                var got = 0;
+                var j = 0;
+                while (j<len(lowered)) {
+                    if (lowered[j].name == field_names[i]) {
+                        got = lowered[j].slot;
+                    }
+                    j = j + 1;
+                }
+                push(args, got);
+                i = i + 1;
+            }
+            l = l_alloc_slot(l, ety);
+            let __h30_slot = l.r_val;
+            l = l_emit(l, Inst::MakeStruct(IrMakeStruct {
+                dst: __h30_slot, name: sl.name, args: args
+            }));
+            return l;
+        }
+        ExprKind::ArrayLit(elems) => {
+            var slots: Vec<i64> = Vec::new();
+            var i = 0;
+            while (i<len(elems)) {
+                l = lower_expr(l, elems[i]);
+                push(slots, l.r_val);
+                i = i + 1;
+            }
+            var elem_ty = Ty::Error;
+            match (ety) {
+                Ty::Array(t, _) => {
+                    elem_ty = t;
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, ety);
+            let __h32_slot = l.r_val;
+            l = l_emit(l, Inst::MakeArray(IrMakeArray {
+                dst: __h32_slot, elem_ty: elem_ty, elems: slots
+            }));
+            return l;
+        }
+        ExprKind::ArrayRepeat(elem, count) => {
+            l = lower_expr(l, elem);
+            let __h33_slot = l.r_val;
+            var elem_ty = Ty::Error;
+            match (ety) {
+                Ty::Array(t, _) => {
+                    elem_ty = t;
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, ety);
+            let __k9044_slot = l.r_val;
+            l = l_emit(l, Inst::ArrayRepeat(IrArrayRepeat {
+                dst: __k9044_slot, elem_ty: elem_ty, count: count, elem: __h33_slot
+            }));
+            return l;
+        }
+        ExprKind::Closure(cl) => {
+            let lr = lower_lambda(l, cl.params, cl.ret, cl.body, cl.captures);
+            let __h34_lname = lr.lname;
+            let __h34_lid = lr.lid;
+            l = lr.l;
+            var cap_slots: Vec<i64> = Vec::new();
+            var cap_tys: Vec<Ty> = Vec::new();
+            var i = 0;
+            while (i<len(cl.captures)) {
+                let c = cl.captures[i];
+                let lk = l_try_lookup(l, c.name);
+                push(cap_slots, lk);
+                push(cap_tys, c.ty);
+                i = i + 1;
+            }
+            l = l_alloc_slot(l, ety);
+            let __k9045_slot = l.r_val;
+            l = l_emit(l, Inst::MakeClosure(IrMakeClosure {
+                dst: __k9045_slot, lambda_name: __h34_lname, lambda_id: __h34_lid, capture_tys: cap_tys, captures: cap_slots
+            }));
+            return l;
+        }
+    }
+}
+fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, span: Span) -> Lowerer {
+    var l = l_in;
+    if (len(path) == 2) {
+        let first = path[0];
+        let second = path[1];
+        if (first == "Vec" && second == "new") {
+            var elem_ty = Ty::Error;
+            match (ret_ty) {
+                Ty::Vec(elem) => {
+                    elem_ty = elem;
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, ret_ty);
+            let __h35_slot = l.r_val;
+            l = l_emit(l, Inst::VecNew(IrVecNew {
+                dst: __h35_slot, elem_ty: elem_ty
+            }));
+            return l;
+        }
+        if (first == "Vec" && second == "with_capacity") {
+            var elem_ty = Ty::Error;
+            match (ret_ty) {
+                Ty::Vec(elem) => {
+                    elem_ty = elem;
+                }
+                _ => {
+                }
+            }
+            l = lower_expr(l, args[0]);
+            let __h36_slot = l.r_val;
+            l = l_alloc_slot(l, ret_ty);
+            let __k9046_slot = l.r_val;
+            l = l_emit(l, Inst::VecWithCapacity(IrVecWithCapacity {
+                dst: __k9046_slot, elem_ty: elem_ty, cap: __h36_slot, span: span
+            }));
+            return l;
+        }
+        if (first == "Map" && second == "new") {
+            var key_ty = Ty::Error;
+            var val_ty = Ty::Error;
+            match (ret_ty) {
+                Ty::Map(k, v) => {
+                    key_ty = k;
+                    val_ty = v;
+                }
+                _ => {
+                }
+            }
+            l = l_alloc_slot(l, ret_ty);
+            let __h37_slot = l.r_val;
+            l = l_emit(l, Inst::MapNew(IrMapNew {
+                dst: __h37_slot, key_ty: key_ty, val_ty: val_ty
+            }));
+            return l;
+        }
+        var ename = "";
+        var eargs: Vec<Ty> = Vec::new();
+        match (ret_ty) {
+            Ty::Enum(en, ta) => {
+                ename = en;
+                eargs = ta;
+            }
+            _ => {
+            }
+        }
+        var slots: Vec<i64> = Vec::new();
+        var i = 0;
+        while (i<len(args)) {
+            l = lower_expr(l, args[i]);
+            push(slots, l.r_val);
+            i = i + 1;
+        }
+        let vi = l_enum_variant_index(l, ename, eargs, second);
+        l = l_alloc_slot(l, ret_ty);
+        let __h39_slot = l.r_val;
+        l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
+            dst: __h39_slot, enum_name: ename, type_args: eargs, variant_idx: vi.idx, args: slots
+        }));
+        return l;
+    }
+    let name = path[0];
+    if (is_mutating_builtin(name)) {
+        var recv_name = "";
+        match (args[0].kind) {
+            ExprKind::Var(vn) => {
+                recv_name = vn;
+            }
+            _ => {
+            }
+        }
+        let lk = l_try_lookup(l, recv_name);
+        let recv_in = lk;
+        let recv_ty = args[0].ty;
+        var arg_slots: Vec<i64> = Vec::new();
+        var i = 1;
+        while (i<len(args)) {
+            l = lower_expr(l, args[i]);
+            push(arg_slots, l.r_val);
+            i = i + 1;
+        }
+        l = l_alloc_slot(l, ret_ty);
+        let __h41_slot = l.r_val;
+        l = l_alloc_slot(l, recv_ty);
+        let __k9047_slot = l.r_val;
+        l = l_emit(l, Inst::MutCall(IrMutCall {
+            dst: __h41_slot, recv_in: recv_in, recv_out: __k9047_slot, op: name, args: arg_slots, recv_ty: recv_ty, ret_ty: ret_ty, span: span
+        }));
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: recv_in, src: __k9047_slot
+        }));
+        l.r_val = __h41_slot;
+        return l;
+    }
+    if (name == "print" || name == "eprint") {
+        let arg_ty = args[0].ty;
+        l = lower_expr(l, args[0]);
+        let __h42_slot = l.r_val;
+        var is_err = false;
+        if (name == "eprint") {
+            is_err = true;
+        }
+        l = l_emit(l, Inst::Print(IrPrint {
+            arg: __h42_slot, ty: arg_ty, stderr: is_err
+        }));
+        l = l_alloc_slot(l, Ty::Unit);
+        let __k9048_slot = l.r_val;
+        l = l_emit(l, Inst::ConstUnit(__k9048_slot));
+        return l;
+    }
+    let lk = l_try_lookup(l, name);
+    if (lk >= 0) {
+        match (l.slots[lk]) {
+            Ty::Fn(_, _) => {
+                var arg_slots: Vec<i64> = Vec::new();
+                var i = 0;
+                while (i<len(args)) {
+                    l = lower_expr(l, args[i]);
+                    push(arg_slots, l.r_val);
+                    i = i + 1;
+                }
+                l = l_alloc_slot(l, ret_ty);
+                let __h44_slot = l.r_val;
+                l = l_emit(l, Inst::CallClosure(IrCallClosure {
+                    dst: __h44_slot, closure: lk, args: arg_slots, ret_ty: ret_ty, span: span
+                }));
+                return l;
+            }
+            _ => {
+            }
+        }
+    }
+    var arg_slots2: Vec<i64> = Vec::new();
+    var i2 = 0;
+    while (i2<len(args)) {
+        l = lower_expr(l, args[i2]);
+        push(arg_slots2, l.r_val);
+        i2 = i2 + 1;
+    }
+    l = l_alloc_slot(l, ret_ty);
+    let __h46_slot = l.r_val;
+    l = l_emit(l, Inst::Call(IrCall {
+        dst: __h46_slot, callee: name, args: arg_slots2, ret_ty: ret_ty, span: span
+    }));
+    return l;
+}
+fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) -> LFuncAll {
+    var ret_ty = f.ret;
+    var e_lams: Vec<IrFunc> = Vec::new();
+    var e_params: Vec<i64> = Vec::new();
+    var e_slots: Vec<Ty> = Vec::new();
+    var e_scopes: Vec<Vec<BindingIR>> = Vec::new();
+    var e_flat: Vec<Inst> = Vec::new();
+    var e_terms: Vec<Option<Terminator>> = Vec::new();
+    var e_i64: Vec<i64> = Vec::new();
+    var l = Lowerer {
+        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
+    };
+    l = l_new_block(l);
+    let __h47_id = l.r_val;
+    l.current = __h47_id;
+    var param_scope: Vec<BindingIR> = Vec::new();
+    var fparams = f.params;
+    var i = 0;
+    while (i<len(fparams)) {
+        let p1 = fparams[i];
+        l = l_alloc_slot(l, p1.ty);
+        let __k9049_slot = l.r_val;
+        l = l_push_param(l, __k9049_slot);
+        push(param_scope, BindingIR {
+            name: p1.name, slot: __k9049_slot
+        });
+        i = i + 1;
+    }
+    l = l_bind_scope(l, param_scope);
+    l = lower_block(l, f.body);
+    if (!l_terminated(l)) {
+        l = l_terminate(l, Terminator::Ret(IrRet {
+            value: Option::None, ty: ret_ty
+        }));
+    }
+    let irf = IrFunc {
+        name: f.name, params: l.params, ret: ret_ty, slots: l.slots, owned: owned_flags(l.slots), blocks: l_build_blocks(l), entry: __h47_id
+    };
+    let irf2 = ownership_pass(irf);
+    return LFuncAll {
+        irf: irf2, lambda_counter: l.lambda_counter, lambdas: l.lambdas
+    };
+}
+fn lower(items: Vec<Item>) -> IrProgram {
+    let layouts = layouts_from_program(items);
+    let field_names = layout_field_names_from_program(items);
+    let ctx = Ctx {
+        layouts: layouts, field_names: field_names
+    };
+    var funcs: Vec<IrFunc> = Vec::new();
+    var lambda_counter = 0;
+    var lambdas: Vec<IrFunc> = Vec::new();
+    var i = 0;
+    while (i<len(items)) {
+        let it = items[i];
+        match (it) {
+            Item::Func(f) => {
+                if (len(f.type_params) == 0) {
+                    let rf = lower_func(f, ctx, lambda_counter, lambdas);
+                    lambda_counter = rf.lambda_counter;
+                    lambdas = rf.lambdas;
+                    push(funcs, rf.irf);
+                }
+            }
+            _ => {
+            }
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(lambdas)) {
+        push(funcs, lambdas[i]);
+        i = i + 1;
+    }
+    let ir = IrProgram {
+        funcs: funcs, layouts: layouts
+    };
+    run_ir_verifier(ir);
+    return ir;
+}
+fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
+    let layouts = layouts_from_program(items);
+    let field_names = layout_field_names_from_program(items);
+    let ctx = Ctx {
+        layouts: layouts, field_names: field_names
+    };
+    var funcs: Vec<IrFunc> = Vec::new();
+    var lambda_counter = 0;
+    var lambdas: Vec<IrFunc> = Vec::new();
+    var i = 0;
+    while (i<len(items)) {
+        let it = items[i];
+        match (it) {
+            Item::Func(f) => {
+                if (f.name != "main" && len(f.type_params) == 0) {
+                    let rf = lower_func(f, ctx, lambda_counter, lambdas);
+                    lambda_counter = rf.lambda_counter;
+                    lambdas = rf.lambdas;
+                    push(funcs, rf.irf);
+                }
+            }
+            _ => {
+            }
+        }
+        i = i + 1;
+    }
+    var stmts: Vec<Stmt> = Vec::new();
+    var ti = 0;
+    while (ti<len(tests)) {
+        let te = tests[ti];
+        var path1: Vec<String> = Vec::new();
+        push(path1, te.callee);
+        var noargs: Vec<Expr> = Vec::new();
+        let call = Expr {
+            kind: ExprKind::Call(CallExpr {
+                path: path1, args: noargs
+            }), span: Span {
+                start: 0, end: 0
+            }, ty: Ty::Unit
+        };
+        push(stmts, Stmt::Expr(call));
+        let msg = Expr {
+            kind: ExprKind::Str("ok " + te.display), span: Span {
+                start: 0, end: 0
+            }, ty: Ty::String
+        };
+        var path2: Vec<String> = Vec::new();
+        push(path2, "print");
+        var args2: Vec<Expr> = Vec::new();
+        push(args2, msg);
+        let pr = Expr {
+            kind: ExprKind::Call(CallExpr {
+                path: path2, args: args2
+            }), span: Span {
+                start: 0, end: 0
+            }, ty: Ty::Unit
+        };
+        push(stmts, Stmt::Expr(pr));
+        ti = ti + 1;
+    }
+    let summary = Expr {
+        kind: ExprKind::Str(to_string(len(tests)) + " tests passed"), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::String
+    };
+    var path3: Vec<String> = Vec::new();
+    push(path3, "print");
+    var args3: Vec<Expr> = Vec::new();
+    push(args3, summary);
+    let pr2 = Expr {
+        kind: ExprKind::Call(CallExpr {
+            path: path3, args: args3
+        }), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::Unit
+    };
+    push(stmts, Stmt::Expr(pr2));
+    var empty_tp: Vec<TypeParam> = Vec::new();
+    var empty_params: Vec<Param> = Vec::new();
+    let harness = Func {
+        name: "main", type_params: empty_tp, params: empty_params, ret: Ty::Unit, body: Block {
+            stmts: stmts
+        }, span: Span {
+            start: 0, end: 0
+        },
+    };
+    let rf2 = lower_func(harness, ctx, lambda_counter, lambdas);
+    lambdas = rf2.lambdas;
+    push(funcs, rf2.irf);
+    i = 0;
+    while (i<len(lambdas)) {
+        push(funcs, lambdas[i]);
+        i = i + 1;
+    }
+    let ir = IrProgram {
+        funcs: funcs, layouts: layouts
+    };
+    run_ir_verifier(ir);
+    return ir;
+}

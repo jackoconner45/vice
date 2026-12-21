@@ -1,0 +1,163 @@
+use util::{path_join, path_parent_opt, split_lines, str_ends_with, str_index_of, str_starts_with, str_trim};
+struct Manifest {
+    name: String,
+    version: String,
+    entry: String,
+    root: String,
+    deps: Vec<String>,
+}
+fn manifest_unquote(s: String) -> String {
+    let t = str_trim(s);
+    if (len(t) >= 2 && byte_at(t, 0) == 34 && byte_at(t, len(t) - 1) == 34) {
+        return slice(t, 1, len(t) - 1);
+    }
+    return t;
+}
+fn version_valid(v: String) -> bool {
+    let parts = split_by_char(v, 46);
+    if (len(parts) != 3) {
+        return false;
+    }
+    var i = 0;
+    while (i<len(parts)) {
+        let p = parts[i];
+        if (len(p) == 0) {
+            return false;
+        }
+        var j = 0;
+        while (j<len(p)) {
+            let c = byte_at(p, j);
+            if (c<48 || c> 57) {
+                return false;
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+fn split_by_char(s: String, ch: i64) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    var i = 0;
+    var start = 0;
+    let n = len(s);
+    while (i<n) {
+        if (byte_at(s, i) == ch) {
+            push(out, slice(s, start, i));
+            i = i + 1;
+            start = i;
+        } else {
+            i = i + 1;
+        }
+    }
+    push(out, slice(s, start, n));
+    return out;
+}
+fn parse_manifest(src: String, root: String) -> Result<Manifest, String> {
+    var name = "";
+    var version = "";
+    var entry: Option<String> = Option::None;
+    var deps: Vec<String> = Vec::new();
+    var in_deps = false;
+    let lines = split_lines(src);
+    var ln = 0;
+    while (ln<len(lines)) {
+        var raw = lines[ln];
+        let hash = str_index_of(raw, "#");
+        if (hash >= 0) {
+            raw = slice(raw, 0, hash);
+        }
+        let line = str_trim(raw);
+        var skip = false;
+        if (len(line) == 0) {
+            skip = true;
+        } else if (str_starts_with(line, "[") && str_ends_with(line, "]")) {
+            let section = str_trim(slice(line, 1, len(line) - 1));
+            in_deps = section == "deps";
+            skip = true;
+        }
+        if (!skip) {
+            if (in_deps) {
+                let eq = str_index_of(line, "=");
+                var dep = line;
+                if (eq >= 0) {
+                    dep = str_trim(slice(line, 0, eq));
+                }
+                if (len(dep) == 0) {
+                    return Result::Err("vice.toml:" + to_string(ln + 1) + ": expected dependency name");
+                }
+                push(deps, dep);
+            } else {
+                let eq = str_index_of(line, "=");
+                if (eq<0) {
+                    return Result::Err("vice.toml:" + to_string(ln + 1) + ": expected `key = value`");
+                }
+                let key = str_trim(slice(line, 0, eq));
+                let val = manifest_unquote(slice(line, eq + 1, len(line)));
+                if (key == "name") {
+                    name = val;
+                } else if (key == "version") {
+                    version = val;
+                } else if (key == "entry") {
+                    entry = Option::Some(val);
+                } else if (key == "package.name") {
+                    name = val;
+                } else if (key == "package.version") {
+                    version = val;
+                } else if (key == "package.entry") {
+                    entry = Option::Some(val);
+                } else if (key == "edition") {
+                    // ignored
+                } else {
+                    return Result::Err("vice.toml:" + to_string(ln + 1) + ": unknown key `" + key + "`");
+                }
+            }
+        }
+        ln = ln + 1;
+    }
+    if (len(name) == 0) {
+        return Result::Err("vice.toml: missing `name`");
+    }
+    if (len(version) == 0) {
+        return Result::Err("vice.toml: missing `version`");
+    }
+    if (!version_valid(version)) {
+        return Result::Err("vice.toml: invalid semantic version `" + version + "`");
+    }
+    var entry_rel = "src/main.vc";
+    match (entry) {
+        Option::Some(v) => {
+            entry_rel = v;
+        }
+        Option::None => {
+        }
+    }
+    let entry_path = path_join(root, entry_rel);
+    return Result::Ok(Manifest {
+        name: name, version: version, entry: entry_path, root: root, deps: deps
+    });
+}
+fn manifest_details(start: String) -> Result<Manifest, String> {
+    var dir = start;
+    var count = 0;
+    while (count<8) {
+        let path = path_join(dir, "vice.toml");
+        match (read_file(path)) {
+            Result::Ok(src) => {
+                return parse_manifest(src, dir);
+            }
+            Result::Err(_) => {
+            }
+        }
+        match (path_parent_opt(dir)) {
+            Option::Some(parent) => {
+                dir = parent;
+            }
+            Option::None => {
+                return Result::Err("no vice.toml manifest found");
+            }
+        }
+        count = count + 1;
+    }
+    return Result::Err("no vice.toml manifest found");
+}

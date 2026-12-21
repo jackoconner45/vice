@@ -1,0 +1,5 @@
+use calc::{square_sum};
+use text::{label};
+fn main() {
+    print(label("sum", square_sum(10)));
+}

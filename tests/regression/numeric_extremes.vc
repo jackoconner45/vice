@@ -1,0 +1,44 @@
+use math::{cos, exp, floor, ln, pow, sin, sqrt};
+fn main() {
+    let pinf = 1.0 / 0.0;
+    let nan = 0.0 / 0.0;
+    assert(floor(pinf) == pinf, "floor inf");
+    assert(floor(0.0 - pinf) == 0.0 - pinf, "floor -inf");
+    assert(floor(nan) != floor(nan), "floor nan");
+    assert(floor(4503599627370496.0) == 4503599627370496.0, "large floor");
+    var big = 1.0;
+    var i = 0;
+    while (i<300) {
+        big = big * 10.0;
+        i = i + 1;
+    }
+    let sb = sqrt(big);
+    assert(sb> 0.0 && sb * sb > big * 0.999 && sb * sb < big * 1.001, "sqrt large");
+    let small = 1.0 / big;
+    let ss = sqrt(small);
+    assert(ss > 0.0 && ss * ss > small * 0.999 && ss * ss < small * 1.001, "sqrt small");
+    assert(sqrt(pinf) == pinf, "sqrt inf");
+    assert(sqrt(- 1.0) != sqrt(- 1.0), "sqrt negative");
+    assert(ln(pinf) == pinf, "ln inf");
+    assert(ln(nan) != ln(nan), "ln nan");
+    assert(ln(big) > 690.0 && ln(big) < 692.0, "ln large");
+    assert(exp(1000.0) == pinf, "exp overflow");
+    assert(exp(0.0 - 1000.0) == 0.0, "exp underflow");
+    assert(exp(pinf) == pinf, "exp inf");
+    assert(exp(0.0 - pinf) == 0.0, "exp -inf");
+    assert(exp(nan) != exp(nan), "exp nan");
+    assert(pow(2.0, 10.0) == 1024.0, "pow integer");
+    assert(pow(0.0, 0.0) == 1.0, "pow zero zero");
+    assert(pow(pinf, 2.0) == pinf, "pow inf");
+    assert(pow(2.0, pinf) == pinf, "pow inf exponent");
+    assert(pow(0.5, pinf) == 0.0, "pow half inf exponent");
+    assert(sin(pinf) != sin(pinf), "sin inf");
+    assert(cos(pinf) != cos(pinf), "cos inf");
+    assert(sin(0.0) == 0.0, "sin zero");
+    assert(cos(0.0) == 1.0, "cos zero");
+    let s1 = sin(1000000.0);
+    assert(s1 >=- 1.0 && s1 <= 1.0, "sin large angle");
+    let c1 = cos(1000000.0);
+    assert(c1 >=- 1.0 && c1 <= 1.0, "cos large angle");
+    print("ok numeric extremes");
+}

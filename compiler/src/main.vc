@@ -1,0 +1,7 @@
+// Command-line entry point for the Vice stage1 compiler.
+use cli::{run_cli};
+// Loading the test module lets `vice test compiler/src/main.vc` discover its roots.
+use verify_tests::{test_ir_verifier_accepts_borrowed_calls};
+fn main() {
+    run_cli();
+}
