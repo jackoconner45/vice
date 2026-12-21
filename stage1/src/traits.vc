@@ -1,6 +1,8 @@
-use ast::{Param, TraitDef, TraitMethod, Ty};
-use checkstate::{Checker};
-use diag::{Span};
+use ast::{ImplDef, Param, TraitDef, TraitMethod, Ty, TypeParam, ty_is_error, ty_name};
+use checkstate::{Checker, ck_push_diag, ck_set_concrete_raw, ck_set_used_name, un_has};
+use diag::{Span, diag_new};
+use generics::{resolve_ty};
+use tyutil::{fnv1a_string, hex16, subst_func_types, subst_ty_vars, ty_key};
 fn ck_set_trait_def(ck_in: Checker, k: String, v: TraitDef) -> Checker {
     var c = ck_in;
     var m = c.trait_defs;
@@ -51,4 +53,201 @@ fn dummy_trait_method() -> TraitMethod {
 struct ExpectedSig {
     params: Vec<Ty>,
     ret: Ty,
+}
+fn check_trait_methods(c_in: Checker, t: TraitDef) -> Checker {
+    var c = c_in;
+    var ms: Map<String, i64> = Map::new();
+    var mi = 0;
+    while (mi<len(t.methods)) {
+        let m = t.methods[mi];
+        if (contains_key(ms, m.name)) {
+            c = ck_push_diag(c, diag_new("E0903", "duplicate trait method `" + m.name + "`", m.span));
+        } else {
+            var mm = ms;
+            ms = Map::new();
+            insert(mm, m.name, 1);
+            ms = mm;
+        }
+        var self_ok = false;
+        if (len(m.params)> 0) {
+            match (m.params[0].ty) {
+                Ty::Var(n) => {
+                    if (n == "Self") {
+                        self_ok = true;
+                    }
+                }
+                _ => {
+                }
+            }
+        }
+        if (!self_ok) {
+            c = ck_push_diag(c, diag_new("E0904", "trait method `" + m.name + "` must take `Self` as its first parameter", m.span));
+        }
+        mi = mi + 1;
+    }
+    return ck_set_trait_def(c, t.name, t);
+}
+fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
+    var c = c_in;
+    var empty_m: Map<String, Ty> = Map::new();
+    var i = 0;
+    while (i<len(impls)) {
+        let im = impls[i];
+        var skip = false;
+        if (!contains_key(c.trait_defs, im.trait_name)) {
+            c = ck_push_diag(c, diag_new("E0901", "unknown trait `" + im.trait_name + "`", im.span));
+            skip = true;
+        }
+        if (!skip) {
+            let tr = resolve_ty(c, im.target_ty, empty_m, im.span);
+            let __h103_ty = tr.ty;
+            c = tr.ck;
+            if (ty_is_error(__h103_ty)) {
+                skip = true;
+            } else {
+                let target = __h103_ty;
+                let key = im.trait_name + "|" + ty_key(target);
+                if (contains_key(c.impls_keys, key)) {
+                    let msg = "duplicate impl of trait `" + im.trait_name + "` for `" + ty_name(target) + "`";
+                    c = ck_push_diag(c, diag_new("E0903", msg, im.span));
+                    skip = true;
+                }
+                if (!skip) {
+                    var tdef = dummy_trait_tmpl();
+                    match (get(c.trait_defs, im.trait_name)) {
+                        Option::Some(t) => {
+                            tdef = t;
+                        }
+                        Option::None => {
+                        }
+                    }
+                    var self_subst: Map<String, Ty> = Map::new();
+                    insert(self_subst, "Self", target);
+                    var expected: Map<String, ExpectedSig> = Map::new();
+                    var mi = 0;
+                    while (mi<len(tdef.methods)) {
+                        let m = tdef.methods[mi];
+                        var eparams: Vec<Ty> = Vec::new();
+                        var pi = 0;
+                        while (pi<len(m.params)) {
+                            let p = m.params[pi];
+                            let st = subst_ty_vars(p.ty, self_subst);
+                            let r = resolve_ty(c, st, empty_m, p.span);
+                            c = r.ck;
+                            push(eparams, r.ty);
+                            pi = pi + 1;
+                        }
+                        let sret = subst_ty_vars(m.ret, self_subst);
+                        let rr = resolve_ty(c, sret, empty_m, m.span);
+                        let __k20169_ty = rr.ty;
+                        c = rr.ck;
+                        var em = expected;
+                        expected = Map::new();
+                        insert(em, m.name, ExpectedSig {
+                            params: eparams, ret: __k20169_ty
+                        });
+                        expected = em;
+                        mi = mi + 1;
+                    }
+                    var seen_methods: Map<String, i64> = Map::new();
+                    var mfi = 0;
+                    while (mfi<len(im.methods)) {
+                        let mf = im.methods[mfi];
+                        var ms_skip = false;
+                        if (len(mf.type_params)> 0) {
+                            c = ck_push_diag(c, diag_new("E0904", "impl methods cannot have type parameters", mf.span));
+                            ms_skip = true;
+                        }
+                        if (!ms_skip) {
+                            if (contains_key(seen_methods, mf.name)) {
+                                c = ck_push_diag(c, diag_new("E0903", "duplicate impl method `" + mf.name + "`", mf.span));
+                                ms_skip = true;
+                            } else {
+                                var sm = seen_methods;
+                                seen_methods = Map::new();
+                                insert(sm, mf.name, 1);
+                                seen_methods = sm;
+                            }
+                        }
+                        if (!ms_skip) {
+                            match (get(expected, mf.name)) {
+                                Option::None => {
+                                    c = ck_push_diag(c, diag_new("E0904", "method `" + mf.name + "` is not declared by trait `" + im.trait_name + "`", mf.span));
+                                }
+                                Option::Some(esig) => {
+                                    var mf2 = subst_func_types(mf, self_subst);
+                                    var params: Vec<Param> = Vec::new();
+                                    var pi2 = 0;
+                                    while (pi2<len(mf2.params)) {
+                                        let p = mf2.params[pi2];
+                                        let r = resolve_ty(c, p.ty, empty_m, p.span);
+                                        let __k20170_ty = r.ty;
+                                        c = r.ck;
+                                        push(params, Param {
+                                            name: p.name, ty: __k20170_ty, span: p.span
+                                        });
+                                        pi2 = pi2 + 1;
+                                    }
+                                    mf2.params = params;
+                                    let rr2 = resolve_ty(c, mf2.ret, empty_m, mf2.span);
+                                    c = rr2.ck;
+                                    mf2.ret = rr2.ty;
+                                    var ps: Vec<Ty> = Vec::new();
+                                    pi2 = 0;
+                                    while (pi2<len(params)) {
+                                        push(ps, params[pi2].ty);
+                                        pi2 = pi2 + 1;
+                                    }
+                                    var mismatch = len(ps) != len(esig.params);
+                                    if (!mismatch) {
+                                        var ci = 0;
+                                        while (ci<len(ps)) {
+                                            if (ps[ci] != esig.params[ci]) {
+                                                mismatch = true;
+                                            }
+                                            ci = ci + 1;
+                                        }
+                                        if (mf2.ret != esig.ret) {
+                                            mismatch = true;
+                                        }
+                                    }
+                                    if (mismatch) {
+                                        let msg = "impl method `" + mf2.name + "` does not match trait `" + im.trait_name + "` signature";
+                                        c = ck_push_diag(c, diag_new("E0906", msg, mf2.span));
+                                    }
+                                    let orig_name = mf2.name;
+                                    let h = fnv1a_string(im.trait_name + "|" + ty_key(target) + "|" + orig_name);
+                                    let hx = hex16(h);
+                                    var cname = "__impl_" + hx + "_" + orig_name;
+                                    var extra = 0;
+                                    while (un_has(c, cname)) {
+                                        extra = extra + 1;
+                                        cname = "__impl_" + hx + "_" + orig_name + "_" + to_string(extra);
+                                    }
+                                    c = ck_set_used_name(c, cname);
+                                    mf2.name = cname;
+                                    var empty_tp3: Vec<TypeParam> = Vec::new();
+                                    mf2.type_params = empty_tp3;
+                                    c = ck_set_impl_method(c, key + "|" + orig_name, cname);
+                                    c = ck_set_concrete_raw(c, cname, mf2);
+                                }
+                            }
+                        }
+                        mfi = mfi + 1;
+                    }
+                    var mj = 0;
+                    while (mj<len(tdef.methods)) {
+                        if (!contains_key(seen_methods, tdef.methods[mj].name)) {
+                            let msg = "impl of trait `" + im.trait_name + "` for `" + ty_name(target) + "` is missing method `" + tdef.methods[mj].name + "`";
+                            c = ck_push_diag(c, diag_new("E0905", msg, im.span));
+                        }
+                        mj = mj + 1;
+                    }
+                    c = ck_set_impl_key(c, key);
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return c;
 }
