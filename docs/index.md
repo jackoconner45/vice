@@ -17,6 +17,7 @@ for release boundaries and the [roadmap](../ROADMAP.md) for proposed work.
 | What syntax is accepted? | [Parser and checker](../stage1/src/main.vc) | [Valid programs](../tests/golden/pass/) and [errors](../tests/golden/errors/) |
 | Where does native code come from? | [Compiler architecture](architecture/compiler.md) | [Bootstrap chain](development/self-hosting.md) |
 | What does a library function do? | [Library sources](../libs/) | [Library tests](../tests/stdlib/test_suite.vc) |
+| What does compilation cost? | [Validation](development/validation.md) | [Compiler and bootstrap baseline](../bench/results/COMPILER.md) |
 | Why was a design chosen? | [Decision records](decisions/index.md) | [Historical research](history/research.md) and [benchmark results](../bench/results/RESULTS.md) |
 
 ## Develop Vice

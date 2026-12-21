@@ -25,7 +25,9 @@ Add the smallest reproducer to [the suite](../../tests/COVERAGE.md). Use
 
 Take before and after measurements using identical inputs, tools and hardware.
 Run one timing job at a time. Use [validation](validation.md) for the commands
-and [recorded results](../../bench/results/RESULTS.md) for the workload scope.
+and [recorded runtime results](../../bench/results/RESULTS.md) for the workload
+scope; the [compiler and bootstrap baseline](../../bench/results/COMPILER.md)
+records compile, bootstrap, module-overhead and profile measurements.
 A runtime run writes reports to `build/reports/bench/`. Review both files
 before committing an intentional `--record` update under `bench/results/`.
 
