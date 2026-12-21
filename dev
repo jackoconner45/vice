@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd "$(dirname "$0")"
+export CARGO_TARGET_DIR="$PWD/target" VICE_LIBS="$PWD/libs"
+unset STAGE0
+run() {
+    local status
+    if "$@"; then return 0; else status=$?; fi
+    printf 'dev: command failed (%s):' "$status" >&2
+    printf ' %q' "$@" >&2
+    printf '\n' >&2
+    exit "$status"
+}
+usage() { echo 'Usage: ./dev build | check | test [all|language|stdlib|compiler|workflow] | fmt [--check] [paths...] | bootstrap | bench compiler|runtime [--record] | clean | verify [--quick]'; }
+build() {
+    run mkdir -p build
+    run cargo build --release --offline --locked
+    run target/release/vice build stage1/src/main.vc -o build/vice
+}
+format() {
+    local check=()
+    if [[ ${1:-} == --check ]]; then check=(--check); shift; fi
+    if [[ $# == 0 ]]; then set -- stage1/src/*.vc; fi
+    local path
+    for path in "$@"; do run build/vice fmt "${check[@]}" "$path"; done
+}
+check() {
+    build
+    format --check
+    run build/vice check stage1/src/main.vc
+    run build/vice run hello.vc
+}
+workflow() { run bash tests/ci.sh; run bash tests/worktrees.sh; run bash tests/dev.sh; }
+bootstrap() { run bash scripts/bootstrap_gate.sh; }
+test_suite() {
+    case "$1" in
+        all) bootstrap; workflow ;;
+        language) build; run bash scripts/conformance.sh "$PWD/build/vice" ;;
+        stdlib) build; run build/vice test tests/stdlib/test_suite.vc ;;
+        compiler) bootstrap ;;
+        workflow) workflow ;;
+        *) usage >&2; exit 2 ;;
+    esac
+}
+command=${1:-}; shift || true
+case "$command" in
+    build) [[ $# == 0 ]] || { usage >&2; exit 2; }; build ;;
+    check) [[ $# == 0 ]] || { usage >&2; exit 2; }; check ;;
+    test) [[ $# -le 1 ]] || { usage >&2; exit 2; }; test_suite "${1:-all}" ;;
+    fmt) build; format "$@" ;;
+    bootstrap) [[ $# == 0 ]] || { usage >&2; exit 2; }; bootstrap ;;
+    bench)
+        case "${1:-}" in
+            compiler) [[ $# == 1 ]] || { usage >&2; exit 2; }; run bash scripts/compile_budget.sh --check ;;
+            runtime) shift; [[ $# == 0 || ( $# == 1 && $1 == --record ) ]] || { usage >&2; exit 2; }; run python3 bench/gate.py "$@" ;;
+            *) usage >&2; exit 2 ;;
+        esac ;;
+    clean)
+        [[ $# == 0 ]] || { usage >&2; exit 2; }
+        if [[ ! -L build && ! -L build/vice && -f build/vice ]]; then run rm -- build/vice; fi
+        if [[ ! -L bench && ! -L bench/bin ]]; then
+            for name in list_sum string_build tree_fold mut_loop; do
+                for suffix in vice c; do
+                    path="bench/bin/$name.$suffix"
+                    [[ ! -L "$path" && -f "$path" ]] || continue
+                    run rm -- "$path"
+                done
+            done
+        fi ;;
+    verify)
+        [[ $# -le 1 && ( $# == 0 || $1 == --quick ) ]] || { usage >&2; exit 2; }
+        if [[ $# == 1 ]]; then check; else
+            run python3 scripts/check_repo.py
+            check
+            bootstrap
+            workflow
+            run bash scripts/check_docs.sh
+            run bash scripts/compile_budget.sh --check
+            run python3 scripts/check_repo.py
+        fi ;;
+    help|-h|--help) [[ $# == 0 ]] || { usage >&2; exit 2; }; usage ;;
+    *) usage >&2; exit 2 ;;
+esac

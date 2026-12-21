@@ -62,11 +62,9 @@ case "$action" in
             build|test)
                 [[ $# == 0 ]] || die "$action takes no arguments"
                 if [[ "$action" == build ]]; then
-                    set -- bash -ec 'mkdir -p build
-                        cargo build --release --offline --locked
-                        target/release/vice build stage1/src/main.vc -o build/vice'
+                    set -- ./dev build
                 else
-                    set -- bash scripts/bootstrap_gate.sh
+                    set -- ./dev bootstrap
                 fi
                 ;;
             run) [[ $# -gt 0 ]] || die 'run needs a command' ;;
