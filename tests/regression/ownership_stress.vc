@@ -1,0 +1,82 @@
+struct Box {
+    text: String,
+    nums: Vec<i64>,
+    tags: Map<String, i64>,
+}
+enum Choice {
+    One(String),
+    Many(Vec<i64>),
+    None,
+}
+fn pair(a: String, b: String) -> i64 {
+    return len(a) + len(b);
+}
+fn early(flag: bool, s: String) -> String {
+    if (flag) {
+        return s;
+    }
+    return s + "!";
+}
+fn main() {
+    let s = "abc";
+    assert_eq(pair(s, s), 6, "repeated owned args");
+    assert_eq(early(true, s), "abc", "early return");
+    assert_eq(early(false, s), "abc!", "fallthrough return");
+    var items: Vec<i64> = Vec::new();
+    var meta: Map<String, i64> = Map::new();
+    var i = 0;
+    while (i<50) {
+        push(items, i);
+        insert(meta, to_string(i), i);
+        i = i + 1;
+    }
+    let n = Box {
+        text: "n", nums: items, tags: meta
+    };
+    let alias = n;
+    push(items, 99);
+    insert(meta, "k", 7);
+    assert_eq(len(n.nums), 50, "cow struct vec");
+    assert_eq(len(alias.nums), 50, "alias vec");
+    assert_eq(len(items), 51, "source vec");
+    assert(!contains_key(n.tags, "k"), "cow struct map");
+    assert(contains_key(meta, "k"), "source map");
+    var words: Vec<String> = Vec::new();
+    i = 0;
+    while (i<100) {
+        push(words, to_string(i));
+        i = i + 1;
+    }
+    let kept = words;
+    var j = 0;
+    while (j<100) {
+        push(words, "extra");
+        j = j + 1;
+    }
+    assert_eq(len(kept), 100, "loop cow");
+    assert_eq(len(words), 200, "loop source");
+    let base = 10;
+    let add = fn (x: i64) -> i64 {
+        return x + base;
+    };
+    assert_eq(add(5), 15, "closure scalar capture");
+    let greet = fn (name: String) -> String {
+        return s + ":" + name;
+    };
+    assert_eq(greet("x"), "abc:x", "closure owned capture");
+    var out = Choice::One("one");
+    let copy = out;
+    out = Choice::Many(items);
+    match (copy) {
+        Choice::One(v) => {
+            assert_eq(v, "one", "enum copy");
+        }
+        Choice::Many(_) => {
+            assert(false, "unexpected many");
+        }
+        Choice::None => {
+            assert(false, "unexpected none");
+        }
+    }
+    print("ok ownership");
+}

@@ -1,0 +1,35 @@
+// Large-map scaling benchmark: insert then look up argv[1] distinct entries.
+fn main() {
+    let av = args();
+    var n: i64 = 500;
+    if (len(av) > 1) {
+        match (to_i64(av[1])) {
+            Option::Some(v) => {
+                n = v;
+            }
+            Option::None => {
+                exit(2);
+            }
+        }
+    }
+    var m: Map<String, i64> = Map::new();
+    var i = 0;
+    while (i<n) {
+        insert(m, to_string(i), i * 3);
+        i = i + 1;
+    }
+    var total: i64 = 0;
+    i = 0;
+    while (i<n) {
+        match (get(m, to_string(i))) {
+            Option::Some(v) => {
+                total = total + v;
+            }
+            Option::None => {
+            }
+        }
+        i = i + 1;
+    }
+    print(total);
+    print(len(m));
+}

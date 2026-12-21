@@ -11,9 +11,12 @@ implementation and the [roadmap](../../ROADMAP.md) for open work.
 | [Value semantics and automatic ownership](ownership.md) | Accepted |
 | [Reachable specialization](specialization.md) | Accepted |
 | [Native output and bootstrap](native.md) | Accepted |
+| Stage0 baseline update for iterative destruction | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-iterative-destruction)) |
 | [Compile and runtime budgets](performance.md) | Accepted |
 | Tree interpreter and proposed C99 output | Superseded by [direct native output](native.md) |
 | Always running the ownership verifier | Superseded in stage1; available behind `VICE_VERIFY_IR=1` for development ([ownership](ownership.md)) |
+| Compatibility, deprecation and releases | Accepted ([compatibility](compatibility.md)) |
+| Scalable compilation and query tooling | Evaluated and deferred with revisit conditions ([tooling](tooling.md)) |
 
 Keep significant decisions here. When replacing one, mark its status and
 link to the new record so earlier constraints and tradeoffs remain visible.

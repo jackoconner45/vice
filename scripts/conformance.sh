@@ -163,6 +163,16 @@ if [[ $rc -eq 2 ]]; then ok; else bad "vice create invalid name exit $rc (want 2
 "$VICE" run hello.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && "$(<"$work/out")" == "Hello, Vice!" && ! -s "$work/err" ]]; then ok; else bad "run hello.vc"; fi
 
+# --- Regression pass cases --------------------------------------------------
+for vc in tests/regression/*.vc; do
+  base=$(basename "$vc")
+  VICE_VERIFY_IR=1 VICE_LIBS="$repo_libs" "$VICE" run "$vc" >"$work/$base.out" 2>"$work/$base.err"; rc=$?
+  if [[ $rc -ne 0 ]]; then bad "run $vc exit $rc: $(<"$work/$base.err")"; continue; fi
+  if ! cmp -s "$work/$base.out" "${vc%.vc}.stdout"; then bad "run $vc stdout mismatch"; continue; fi
+  if [[ -s "$work/$base.err" ]]; then bad "run $vc stderr not empty"; continue; fi
+  ok
+done
+
 "$VICE" run examples/v02_syntax.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && "$(<"$work/out")" == $'3:true\n6\nx' && ! -s "$work/err" ]]; then ok; else bad "run examples/v02_syntax.vc (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
@@ -278,7 +288,7 @@ if [[ $libs_fmt_ok -eq 1 ]]; then ok; fi
 VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "stdlib test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
-for ex in stdlib_demo collections_demo fs_time_demo; do
+for ex in stdlib_demo collections_demo fs_time_demo modular_demo; do
   (
     cd "examples/$ex" || exit 1
     VICE_LIBS="$repo_libs" "$VICE" check >"$work/out" 2>"$work/err" || exit 1

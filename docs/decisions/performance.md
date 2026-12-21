@@ -18,7 +18,10 @@ revision. Revisit workloads if they cease to represent actual projects.
 **Accepted for v0.6.** Compare against equivalent, explicitly freed C
 implementations on the same host to bound the cost of automatic management.
 The [reviewed results](../../bench/results/RESULTS.md) cover four workload
-shapes and one environment. These ratios measure whole programs, including
+shapes and one environment; [TRENDS.md](../../bench/results/TRENDS.md),
+[COMPUTE.md](../../bench/results/COMPUTE.md) and
+[SCALING.md](../../bench/results/SCALING.md) record separate compile, compute
+and large-map trends. These ratios measure whole programs, including
 allocation and code generation. They cannot isolate RC overhead.
 
 Use checksum-validated runs on a quiet machine. For a gate decision repeat

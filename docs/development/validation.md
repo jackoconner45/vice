@@ -15,7 +15,8 @@ lock with `scripts/task`. Separate worktrees can validate in parallel.
 | `./dev fmt [--check] [files...]` | Format selected files or check without writing. Defaults to stage1 sources. |
 | `./dev bench compiler` | Enforce the compile-time budgets. |
 | `./dev bench runtime` | Compare outputs, time and peak memory with C. Add `--record` only to update the tracked reports. |
-| `./dev verify` | Run the CI checks, including checkout cleanliness, quick checks, all tests, docs and compile budgets. |
+| `./dev verify` | Run the CI checks, including checkout cleanliness, quick checks, all tests, docs, reproducibility and compile budgets. |
+| `bash scripts/release_check.sh` | Run verification, runtime/compute/scaling reports and the installer smoke test for a release. |
 | `./dev clean` | Remove build/vice and known benchmark executables. Keep Cargo caches, local reports, profiles and scratch files. |
 
 ## Choosing checks

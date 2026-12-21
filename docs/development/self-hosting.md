@@ -71,7 +71,10 @@ and parity tests before using it.
 ## Changing the baseline
 
 Keep stage0 frozen unless the maintainer explicitly approves a baseline
-change. If an oracle bug blocks parity, show the failing case first.
+change. The v0.7 iterative-destruction update is the currently approved
+example: `src/backend.rs`, the `stage0-freeze` tag and the pin in
+[fetch_stage0.sh](../../scripts/fetch_stage0.sh) were updated together with
+full verification. If an oracle bug blocks parity, show the failing case first.
 For an approved update, record the reason in [decisions](../decisions/index.md),
 commit the stage0 changes, move `stage0-freeze` to the approved commit
 and update the pin in [fetch_stage0.sh](../../scripts/fetch_stage0.sh).

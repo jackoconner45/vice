@@ -192,7 +192,7 @@ impl<'a> Emitter<'a> {
         out.push_str(&self.stubs);
         out.push_str("\n.section .rodata\n");
         out.push_str(&self.rodata);
-        out.push_str("\n.data\n.align 8\nvice_argc:\n    .quad 0\nvice_argv:\n    .quad 0\nvice_free_lists:\n    .skip 264\nvice_pool_cur:\n    .quad 0\nvice_pool_end:\n    .quad 0\n");
+        out.push_str("\n.data\n.align 8\nvice_argc:\n    .quad 0\nvice_argv:\n    .quad 0\nvice_free_lists:\n    .skip 264\nvice_pool_cur:\n    .quad 0\nvice_pool_end:\n    .quad 0\nvice_drop_head:\n    .quad 0\nvice_drop_active:\n    .quad 0\n");
         out.push_str("\n.section .note.GNU-stack,\"\",@progbits\n");
         out
     }
@@ -1391,9 +1391,27 @@ vice_dup:
 vice_drop:
     subq $1, (%rdi)
     jne .Ldrop_ret
+    leaq vice_drop_head(%rip), %rax
+    movq (%rax), %rcx
+    movq %rcx, (%rdi)
+    movq %rdi, (%rax)
+    cmpq $0, vice_drop_active(%rip)
+    jne .Ldrop_ret
+    movq $1, vice_drop_active(%rip)
+.Ldrop_loop:
+    movq vice_drop_head(%rip), %rdi
+    testq %rdi, %rdi
+    je .Ldrop_done
+    movq (%rdi), %rcx
+    movq %rcx, vice_drop_head(%rip)
     movq 8(%rdi), %rax
     movq 32(%rax), %rax
-    jmp *%rax
+    subq $8, %rsp
+    call *%rax
+    addq $8, %rsp
+    jmp .Ldrop_loop
+.Ldrop_done:
+    movq $0, vice_drop_active(%rip)
 .Ldrop_ret:
     ret
 

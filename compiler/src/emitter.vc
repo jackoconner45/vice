@@ -902,7 +902,7 @@ fn e_finish(e_in: Emitter) -> String {
         push(parts, rodata[i]);
         i = i + 1;
     }
-    push(parts, "\n.data\n.align 8\nvice_argc:;.quad 0x0\nvice_argv:;.quad 0x0\nvice_free_lists:;.skip 264\nvice_pool_cur:;.quad 0x0\nvice_pool_end:;.quad 0x0\n");
+    push(parts, "\n.data\n.align 8\nvice_argc:;.quad 0x0\nvice_argv:;.quad 0x0\nvice_free_lists:;.skip 264\nvice_pool_cur:;.quad 0x0\nvice_pool_end:;.quad 0x0\nvice_drop_head:;.quad 0x0\nvice_drop_active:;.quad 0x0\n");
     push(parts, "\n.section .note.GNU-stack,\"\",@progbits\n");
     return join(parts, "");
 }

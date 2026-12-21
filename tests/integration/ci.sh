@@ -17,7 +17,6 @@ echo expected > tests/compiler/example.stdout
 git add .
 git commit -qm clean
 echo local > build/profile
-echo local > maintainablity.md
 python3 "$root/scripts/check_repo.py"
 
 echo profile > tests/gmon.out

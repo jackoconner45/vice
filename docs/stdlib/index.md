@@ -48,10 +48,10 @@ packages nor checks versions.
 | `replace(s, from, to)` | `String` | Replaces all non-overlapping matches left to right. Empty `from` leaves `s` unchanged. |
 | `contains(s, needle)` | `bool` | Tests for an exact substring. An empty needle always matches. |
 
-**Use ASCII input for searches.** `contains`, `split` and `replace` try
-candidate slices at successive byte offsets. Either end can land inside a
-multibyte character and terminate the program with `E0702`. Even
-`contains("éa", "a")` fails. `trim` only advances past ASCII whitespace.
+`contains`, `split` and `replace` search byte offsets without slicing inside
+a code point, so multibyte UTF-8 text is searched safely at byte boundaries.
+`trim` only advances past ASCII whitespace. Returned splits and replacements
+preserve the original bytes around matched separators.
 
 ```vice
 use string::{split, trim};
@@ -142,13 +142,10 @@ no error bounds or checked error results.
 | Call | Behavior and limits |
 | --- | --- |
 | `abs(x)`, `floor(x)` | Absolute value and rounding toward negative infinity. |
-| `sqrt(x)` | Negative inputs give NaN. The fixed 40 iterations can leave large errors for very small or very large positive inputs. |
-| `ln(x)`, `exp(x)` | Natural logarithm and exponential. Nonpositive log inputs give NaN. Exponentials can overflow or underflow. |
-| `pow(x, y)` | Integer exponents use repeated squaring. Negative bases with fractional exponents give NaN. A zero exponent gives 1 even for zero base. Zero to a negative exponent gives positive infinity. |
-| `sin(x)`, `cos(x)` | Angles in radians. Repeated subtraction or addition of a full turn loses precision and can be very slow or stop making progress for huge angles. |
-
-Avoid infinite inputs. For example, `ln` repeatedly halves large arguments
-and never finishes for positive infinity.
+| `sqrt(x)` | Negative inputs give NaN. Converges to the rounded result for finite positive inputs, including very large and very small values; positive infinity returns infinity. |
+| `ln(x)`, `exp(x)` | Natural logarithm and exponential. Nonpositive log inputs give NaN; logarithm of positive infinity returns infinity. Exponential overflow returns infinity, underflow returns zero, and infinite/NaN inputs return the corresponding infinity/NaN. |
+| `pow(x, y)` | Integer exponents use repeated squaring. Negative bases with fractional exponents give NaN; infinite exponents follow the magnitude of the base, with an undefined `-1` base giving NaN. A zero exponent gives 1 even for zero base; zero to a negative exponent gives positive infinity. |
+| `sin(x)`, `cos(x)` | Angles in radians. Range reduction is finite for large angles but loses precision for huge magnitudes; infinities give NaN. |
 
 ## random
 

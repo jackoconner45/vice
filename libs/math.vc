@@ -6,6 +6,15 @@ fn abs(x: f64) -> f64 {
     return x;
 }
 fn floor_pos(x: f64) -> f64 {
+    if (x != x) {
+        return x;
+    }
+    if (x == 1.0 / 0.0) {
+        return x;
+    }
+    if (x >= 4503599627370496.0) {
+        return x;
+    }
     if (x<1.0) {
         return 0.0;
     }
@@ -25,6 +34,9 @@ fn floor_pos(x: f64) -> f64 {
     return low;
 }
 fn floor(x: f64) -> f64 {
+    if (x != x) {
+        return x;
+    }
     if (x >= 0.0) {
         return floor_pos(x);
     }
@@ -35,20 +47,32 @@ fn floor(x: f64) -> f64 {
     return 0.0 - p - 1.0;
 }
 fn sqrt(x: f64) -> f64 {
+    if (x != x) {
+        return x;
+    }
     if (x<0.0) {
         return 0.0 / 0.0;
     }
     if (x == 0.0) {
         return 0.0;
     }
+    if (x == 1.0 / 0.0) {
+        return x;
+    }
     var g = x;
     if (g<1.0) {
         g = 1.0;
     }
-    var i = 0.0;
-    while (i<40.0) {
-        g = 0.5 *(g + x / g);
-        i = i + 1.0;
+    var i = 0;
+    var done = false;
+    while (i<4000 && !done) {
+        let ng = 0.5 *(g + x / g);
+        if (ng == g) {
+            done = true;
+        } else {
+            g = ng;
+        }
+        i = i + 1;
     }
     return g;
 }
@@ -75,6 +99,22 @@ fn pow2_int(n: f64) -> f64 {
     return res;
 }
 fn exp(x: f64) -> f64 {
+    if (x != x) {
+        return x;
+    }
+    let pinf = 1.0 / 0.0;
+    if (x == pinf) {
+        return x;
+    }
+    if (x == 0.0 - pinf) {
+        return 0.0;
+    }
+    if (x> 709.782712893384) {
+        return pinf;
+    }
+    if (x<- 745.1332191019411) {
+        return 0.0;
+    }
     let ln2 = 0.6931471805599453;
     let k = floor(x / ln2 + 0.5);
     let r = x - k * ln2;
@@ -89,6 +129,12 @@ fn exp(x: f64) -> f64 {
     return sum * pow2_int(k);
 }
 fn ln(x: f64) -> f64 {
+    if (x != x) {
+        return x;
+    }
+    if (x == 1.0 / 0.0) {
+        return x;
+    }
     if (x <= 0.0) {
         return 0.0 / 0.0;
     }
@@ -132,11 +178,40 @@ fn pow(x: f64, y: f64) -> f64 {
     if (y == 0.0) {
         return 1.0;
     }
+    if (x != x) {
+        return x;
+    }
+    if (y != y) {
+        return y;
+    }
+    let pinf = 1.0 / 0.0;
+    if (x == 1.0) {
+        return 1.0;
+    }
     if (x == 0.0) {
         if (y> 0.0) {
             return 0.0;
         }
-        return 1.0 / 0.0;
+        return pinf;
+    }
+    if (y == pinf || y == 0.0 - pinf) {
+        let ax = abs(x);
+        if (ax == 1.0) {
+            if (x<0.0) {
+                return 0.0 / 0.0;
+            }
+            return 1.0;
+        }
+        if (ax> 1.0) {
+            if (y> 0.0) {
+                return pinf;
+            }
+            return 0.0;
+        }
+        if (y> 0.0) {
+            return 0.0;
+        }
+        return pinf;
     }
     if (floor(y) == y) {
         var e = y;
@@ -156,13 +231,29 @@ fn pow(x: f64, y: f64) -> f64 {
     }
     return exp(y * ln(x));
 }
-fn sin(x: f64) -> f64 {
-    var r = x;
-    while (r> 3.141592653589793) {
-        r = r - 6.283185307179586;
+fn reduce_angle(x: f64) -> f64 {
+    if (x != x) {
+        return x;
     }
-    while (r<- 3.141592653589793) {
-        r = r + 6.283185307179586;
+    let pinf = 1.0 / 0.0;
+    if (x == pinf || x == 0.0 - pinf) {
+        return 0.0 / 0.0;
+    }
+    let two_pi = 6.283185307179586;
+    let turns = floor(x / two_pi);
+    var r = x - turns * two_pi;
+    if (r> 3.141592653589793) {
+        r = r - two_pi;
+    }
+    if (r<- 3.141592653589793) {
+        r = r + two_pi;
+    }
+    return r;
+}
+fn sin(x: f64) -> f64 {
+    let r = reduce_angle(x);
+    if (r != r) {
+        return r;
     }
     var term = r;
     var sum = r;
@@ -175,12 +266,9 @@ fn sin(x: f64) -> f64 {
     return sum;
 }
 fn cos(x: f64) -> f64 {
-    var r = x;
-    while (r> 3.141592653589793) {
-        r = r - 6.283185307179586;
-    }
-    while (r<- 3.141592653589793) {
-        r = r + 6.283185307179586;
+    let r = reduce_angle(x);
+    if (r != r) {
+        return r;
     }
     var term = 1.0;
     var sum = 1.0;

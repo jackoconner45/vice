@@ -75,6 +75,7 @@ if ! cmp -s "$work/stage1" "$work/stage2"; then
   exit 1
 fi
 echo "bootstrap: fixpoint ok (stage1 == stage2 == stage3)"
+python3 scripts/reproducibility.py "$stage0"
 
 # --- Stage1 source formatting ------------------------------------------------
 fmt_fail=0

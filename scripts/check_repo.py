@@ -32,7 +32,6 @@ def main():
                 errors.append(f"tracked binary: {name!r}")
 
     changes = git_paths("status", "--porcelain=v1", "--no-renames", "--untracked-files=all")
-    changes.discard("?? maintainablity.md")  # Temporary local migration plan.
     errors.extend(f"working tree changed: {change!r}" for change in sorted(changes))
     for error in errors:
         print(error, file=sys.stderr)

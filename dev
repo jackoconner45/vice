@@ -68,6 +68,7 @@ workflow() {
     run bash tests/integration/ci.sh
     run bash tests/integration/worktrees.sh
     run bash tests/integration/dev.sh
+    run python3 tests/integration/property.py
 }
 
 bootstrap() {
