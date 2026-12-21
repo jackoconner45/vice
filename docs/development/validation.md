@@ -37,8 +37,8 @@ If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
   `tests/integration/tui_pty.py`; the `net` module has TCP, UDP, DNS and
   protocol loopback tests in `tests/stdlib/net_test.vc`, and the `web_chat`
   example is exercised in `--tcp` and `--udp` relay modes plus interactive
-  WebSocket clients by `tests/integration/web_chat.py`. All of them run in
-  conformance.
+  WebSocket clients, HTTP client helpers and captured request headers by
+  `tests/integration/web_chat.py`. All of them run in conformance.
 - For syntax or diagnostics, cover valid and invalid input, JSON output and
   formatting. Run full verification for compiler changes.
 - For ownership and backend changes, add native regression cases and run

@@ -193,9 +193,9 @@ fn parse_arg_port(s: String) -> i64 {
         }
     }
 }
-fn run_server(relay: ChatTransport, port: i64, mode_name: String, page_html: String) {
+fn run_server(relay: ChatTransport, host: String, port: i64, mode_name: String, page_html: String) {
     var listener = 0;
-    match (tcp_listen("0.0.0.0", port)) {
+    match (tcp_listen(host, port)) {
         Result::Ok(fd) => {
             listener = fd;
         }
@@ -204,7 +204,7 @@ fn run_server(relay: ChatTransport, port: i64, mode_name: String, page_html: Str
             exit_now(1);
         }
     }
-    print("web_chat listening on http://localhost:" + to_string(port) + " (relay=" + mode_name + ")");
+    print("web_chat listening on http://" + host + ":" + to_string(port) + " (relay=" + mode_name + ")");
     var clients: Vec<ChatClient> = Vec::new();
     var pending: Vec<ChatClient> = Vec::new();
     var running = true;
@@ -301,6 +301,7 @@ fn run_server(relay: ChatTransport, port: i64, mode_name: String, page_html: Str
 }
 fn main() {
     var udp_mode = false;
+    var host = "0.0.0.0";
     var port = 5050;
     let av = args();
     var i = 1;
@@ -321,6 +322,9 @@ fn main() {
             }
             port = p;
             i = i + 2;
+        } else if (arg == "--host" && i + 1<len(av)) {
+            host = av[i + 1];
+            i = i + 2;
         } else if (arg == "--transport" && i + 1<len(av)) {
             let mode = av[i + 1];
             if (mode == "udp") {
@@ -333,7 +337,7 @@ fn main() {
             }
             i = i + 2;
         } else {
-            eprint("usage: web_chat [--tcp | --udp] [--transport tcp|udp] [--port PORT]");
+            eprint("usage: web_chat [--tcp | --udp] [--transport tcp|udp] [--port PORT] [--host ADDR]");
             exit_now(2);
         }
     }
@@ -343,7 +347,7 @@ fn main() {
     }
     match (transport_init(udp_mode)) {
         Result::Ok(relay) => {
-            run_server(relay, port, mode_name, page());
+            run_server(relay, host, port, mode_name, page());
         }
         Result::Err(e) => {
             eprint("web_chat: relay init failed: " + e);

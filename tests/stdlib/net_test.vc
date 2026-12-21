@@ -1,10 +1,11 @@
 use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
 use net::{udp_bind, udp_connect, udp_send, udp_recv, udp_send_to, udp_recv_from, udp_peer, udp_peer_port, udp_port, udp_close};
 use net::{resolve, resolve_first, split_lines};
-use net::{base64_encode, base64_decode, sha1_hex, url_encode, url_decode, url_decode_form, parse_query, format_query, parse_url, url_target, random_bytes, wait_readable};
-use net::{HttpHeader, http_header_add, http_header_get, http_header_set, http_build_request, parse_http_request, http_encode_chunked, http_decode_chunked, parse_http_response, http_status_reason, http_read_request, http_write_response, http_read_response};
+use net::{base64_encode, base64_decode, sha1_hex, url_encode, url_decode, url_decode_form, parse_query, format_query, parse_url, url_target, url_hostport, random_bytes, wait_readable};
+use net::{HttpHeader, http_header_add, http_header_get, http_header_set, http_build_request, parse_http_request, http_encode_chunked, http_decode_chunked, parse_http_response, http_status_reason, http_read_request, http_write_response, http_read_response, http_client_request, http_request_url, http_get, http_post};
 use net::{sse_format, sse_format_event, sse_parse, sse_read_event};
 use net::{ws_accept_key, ws_encode_frame, ws_parse_frame, ws_handshake_request, ws_is_upgrade, ws_accept_handshake, ws_write_frame, ws_read_frame, ws_read_message};
+use net::{ws_opcode_continuation, ws_opcode_text, ws_opcode_binary, ws_opcode_close, ws_opcode_ping, ws_opcode_pong};
 use convert::{toString};
 fn expect_fd(r: Result<i64, String>, what: String) -> i64 {
     match (r) {
@@ -341,6 +342,7 @@ fn test_net_utils() {
             assert_eq(u.query, "x=1", "url query");
             assert_eq(u.fragment, "frag", "url fragment");
             assert_eq(url_target(u), "/a/b?x=1", "url target");
+            assert_eq(url_hostport(u), "example.com:8080", "url hostport");
         }
         Result::Err(e) => {
             assert(false, "url parse: " + e);
@@ -350,6 +352,7 @@ fn test_net_utils() {
         Result::Ok(u) => {
             assert_eq(u.host, "::1", "url ipv6 host");
             assert_eq(u.port, 443, "url ipv6 default port");
+            assert_eq(url_hostport(u), "[::1]:443", "url ipv6 hostport");
         }
         Result::Err(e) => {
             assert(false, "url ipv6 parse: " + e);
@@ -548,6 +551,12 @@ fn test_sse() {
 }
 fn test_websocket() {
     assert_eq(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "websocket accept key");
+    assert_eq(ws_opcode_continuation(), 0, "ws opcode continuation");
+    assert_eq(ws_opcode_text(), 1, "ws opcode text");
+    assert_eq(ws_opcode_binary(), 2, "ws opcode binary");
+    assert_eq(ws_opcode_close(), 8, "ws opcode close");
+    assert_eq(ws_opcode_ping(), 9, "ws opcode ping");
+    assert_eq(ws_opcode_pong(), 10, "ws opcode pong");
     match (ws_encode_frame(1, "hello", false, "")) {
         Result::Ok(f) => {
             assert_eq(len(f), 7, "ws unmasked frame length");
@@ -602,6 +611,37 @@ fn test_websocket() {
         }
         Result::Err(e) => {
             assert(false, "ws encode extended: " + e);
+        }
+    }
+    var unit = "";
+    var ui = 0;
+    while (ui<70) {
+        unit = unit + "0123456789";
+        ui = ui + 1;
+    }
+    var pieces: Vec<String> = Vec::new();
+    var piece_i = 0;
+    while (piece_i<100) {
+        push(pieces, unit);
+        piece_i = piece_i + 1;
+    }
+    let huge = join(pieces, "");
+    assert_eq(len(huge), 70000, "ws huge length");
+    match (ws_encode_frame(2, huge, false, "")) {
+        Result::Ok(f) => {
+            assert_eq(len(f), 70010, "ws 64-bit frame length");
+            match (ws_parse_frame(f)) {
+                Result::Ok(fr) => {
+                    assert_eq(len(fr.payload), 70000, "ws 64-bit payload length");
+                    assert_eq(fr.payload, huge, "ws 64-bit payload");
+                }
+                Result::Err(e) => {
+                    assert(false, "ws parse 64-bit: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws encode 64-bit: " + e);
         }
     }
     let listener = expect_fd(tcp_listen("127.0.0.1", 0), "ws listen");
@@ -786,4 +826,39 @@ fn test_websocket() {
     tcp_close(server);
     tcp_close(client);
     tcp_close(listener);
+}
+fn test_http_client_errors() {
+    var h0: Vec<HttpHeader> = Vec::new();
+    match (http_request_url("GET", "https://example.com/", h0, "")) {
+        Result::Ok(_) => {
+            assert(false, "https scheme should be rejected");
+        }
+        Result::Err(_) => {
+        }
+    }
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "client error listen");
+    let port = tcp_port(listener);
+    tcp_close(listener);
+    let base = "http://127.0.0.1:" + toString(port);
+    match (http_get(base + "/")) {
+        Result::Ok(_) => {
+            assert(false, "http_get refused should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (http_post(base + "/", "text/plain", "x")) {
+        Result::Ok(_) => {
+            assert(false, "http_post refused should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (http_client_request("127.0.0.1", port, "GET", "/", h0, "")) {
+        Result::Ok(_) => {
+            assert(false, "http_client_request refused should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
 }

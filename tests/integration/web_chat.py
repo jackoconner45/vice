@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +43,103 @@ fn main() {
     }
 }
 '''
+
+
+HTTP_APP_CLIENT = r'''use net::{HttpResponse, HttpHeader, http_header_add, http_get, http_post, http_request_url, http_client_request};
+fn port_value(s: String) -> i64 {
+    match (to_i64(s)) {
+        Option::Some(n) => { return n; }
+        Option::None => { return -1; }
+    }
+}
+fn report(label: String, r: Result<HttpResponse, String>) {
+    match (r) {
+        Result::Ok(resp) => { print(label + " " + to_string(resp.status) + " " + resp.body); }
+        Result::Err(e) => { print(label + " ERR " + e); }
+    }
+}
+fn main() {
+    let av = args();
+    let port = port_value(av[1]);
+    let base = "http://127.0.0.1:" + to_string(port);
+    report("get", http_get(base + "/health"));
+    report("post", http_post(base + "/health", "text/plain", "abc"));
+    var hdrs: Vec<HttpHeader> = Vec::new();
+    hdrs = http_header_add(hdrs, "X-Test", "one");
+    report("url", http_request_url("GET", base + "/health", hdrs, ""));
+    var empty: Vec<HttpHeader> = Vec::new();
+    report("direct", http_client_request("127.0.0.1", port, "GET", "/health", empty, ""));
+}
+'''
+
+HTTP_CAPTURE_CLIENT = r'''use net::{HttpHeader, http_header_add, http_get, http_post, http_client_request};
+fn port_value(s: String) -> i64 {
+    match (to_i64(s)) {
+        Option::Some(n) => { return n; }
+        Option::None => { return -1; }
+    }
+}
+fn main() {
+    let av = args();
+    let port = port_value(av[1]);
+    let base = "http://127.0.0.1:" + to_string(port);
+    match (http_get(base + "/hello?x=1")) {
+        Result::Ok(_) => { }
+        Result::Err(e) => { eprint("get: " + e); exit_now(1); }
+    }
+    match (http_post(base + "/submit", "application/json", "{\"a\":1}")) {
+        Result::Ok(_) => { }
+        Result::Err(e) => { eprint("post: " + e); exit_now(1); }
+    }
+    var hdrs: Vec<HttpHeader> = Vec::new();
+    hdrs = http_header_add(hdrs, "X-Test", "yes");
+    match (http_client_request("127.0.0.1", port, "PUT", "/custom", hdrs, "body")) {
+        Result::Ok(_) => { }
+        Result::Err(e) => { eprint("direct: " + e); exit_now(1); }
+    }
+}
+'''
+
+class CaptureServer(threading.Thread):
+    def __init__(self, expected):
+        super().__init__(daemon=True)
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.sock.settimeout(10)
+        self.port = self.sock.getsockname()[1]
+        self.requests = []
+        self.expected = expected
+        self.error = None
+
+    def run(self):
+        try:
+            for _ in range(self.expected):
+                conn, _ = self.sock.accept()
+                conn.settimeout(5)
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+                head, _, rest = data.partition(b"\r\n\r\n")
+                length = 0
+                for line in head.split(b"\r\n")[1:]:
+                    if line.lower().startswith(b"content-length:"):
+                        length = int(line.split(b":", 1)[1].strip())
+                while len(rest) < length:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    rest += chunk
+                self.requests.append(head + b"\r\n\r\n" + rest)
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                conn.close()
+        except Exception as error:
+            self.error = error
+        finally:
+            self.sock.close()
 
 
 def build_program(source, output):
@@ -140,7 +238,7 @@ def wait_port(port, proc):
     raise TimeoutError("server did not start")
 
 
-def run_mode(exe, client_exe, mode):
+def run_mode(exe, client_exe, app_client_exe, mode):
     port = free_port()
     proc = subprocess.Popen([str(exe), "--port", str(port), mode], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -152,6 +250,11 @@ def run_mode(exe, client_exe, mode):
         assert b"200 OK" in health and health.endswith(b"ok"), health[-100:]
         missing = http_get(port, "/nope")
         assert b"404 Not Found" in missing
+        result = subprocess.run([str(app_client_exe), str(port)], capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+        assert result.stdout.strip().splitlines() == [
+            "get 200 ok", "post 404 not found", "url 200 ok", "direct 200 ok"
+        ], result.stdout
         idle = socket.create_connection(("127.0.0.1", port), timeout=5)
         start = time.time()
         health2 = http_get(port, "/health")
@@ -211,14 +314,43 @@ def main():
         temp = Path(tmp)
         exe = temp / "web_chat"
         client = temp / "ws_client"
+        app_client = temp / "http_app_client"
+        capture_client = temp / "http_capture_client"
         build_program(ROOT / "examples/web_chat/src/main.vc", exe)
-        source = temp / "client.vc"
-        source.write_text(VICE_CLIENT)
-        build_program(source, client)
-        for mode in ("--tcp", "--udp"):
-            run_mode(exe, client, mode)
-    print("web_chat integration passed")
+        for name, text, out in (
+            ("client.vc", VICE_CLIENT, client),
+            ("app_client.vc", HTTP_APP_CLIENT, app_client),
+            ("capture_client.vc", HTTP_CAPTURE_CLIENT, capture_client),
+        ):
+            source = temp / name
+            source.write_text(text)
+            build_program(source, out)
 
+        capture = CaptureServer(3)
+        capture.start()
+        result = subprocess.run([str(capture_client), str(capture.port)], capture_output=True, text=True, timeout=15)
+        capture.join(timeout=5)
+        assert capture.error is None, capture.error
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+        reqs = capture.requests
+        assert len(reqs) == 3, reqs
+        r0, r1, r2 = reqs
+        host_hdr = f"Host: 127.0.0.1:{capture.port}".encode()
+        assert r0.startswith(b"GET /hello?x=1 HTTP/1.1\r\n"), r0
+        assert host_hdr in r0 and b"Connection: close" in r0 and b"Content-Length: 0" in r0, r0
+        assert r0.endswith(b"\r\n\r\n"), r0
+        assert r1.startswith(b"POST /submit HTTP/1.1\r\n"), r1
+        assert b"Content-Type: application/json" in r1 and b"Content-Length: 7" in r1, r1
+        assert r1.endswith(b"\r\n\r\n{\"a\":1}"), r1
+        assert r2.startswith(b"PUT /custom HTTP/1.1\r\n"), r2
+        assert b"X-Test: yes" in r2 and b"Content-Length: 4" in r2, r2
+        assert host_hdr in r2 and b"Connection: close" in r2, r2
+        assert r2.endswith(b"\r\n\r\nbody"), r2
+        print("http client helpers OK")
+
+        for mode in ("--tcp", "--udp"):
+            run_mode(exe, client, app_client, mode)
+    print("web_chat integration passed")
 
 if __name__ == "__main__":
     main()
