@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The bundled standard library adds `net` for TCP networking with IPv4/IPv6
+  and DNS resolution: `tcp_listen`, `tcp_connect`, `tcp_accept`, `tcp_read`,
+  `tcp_write`, `tcp_close` and `tcp_port`, backed by stage1 socket runtime
+  helpers and covered by `tests/stdlib/net_test.vc`.
 - The bundled standard library adds a native terminal UI toolkit in
   `libs/tui.vc`: raw/alternate-screen lifecycle with exit cleanup, 256-color
   styling, strict UTF-8 and width-aware cell screens, key decoding/input,

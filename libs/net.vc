@@ -1,0 +1,23 @@
+// TCP networking helpers over native socket descriptors.
+// shortcut: streams are raw i64 file descriptors; the caller owns each one and must close it once before reuse.
+fn tcp_listen(host: String, port: i64) -> Result<i64, String> {
+    return net_tcp_listen(host, port);
+}
+fn tcp_connect(host: String, port: i64) -> Result<i64, String> {
+    return net_tcp_connect(host, port);
+}
+fn tcp_accept(listener: i64) -> Result<i64, String> {
+    return net_tcp_accept(listener);
+}
+fn tcp_read(stream: i64, max_bytes: i64) -> Result<String, String> {
+    return net_tcp_read(stream, max_bytes);
+}
+fn tcp_write(stream: i64, data: String) -> Result<i64, String> {
+    return net_tcp_write(stream, data);
+}
+fn tcp_close(stream: i64) {
+    net_tcp_close(stream);
+}
+fn tcp_port(stream: i64) -> i64 {
+    return net_tcp_port(stream);
+}

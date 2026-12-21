@@ -290,5 +290,10 @@ character counts.
 | `read_byte(timeout_ms)` | Read one byte from stdin without buffering. Nonnegative timeouts wait that many milliseconds; negative timeouts wait indefinitely. Returns `0..255`, `-1` on timeout, `-2` on EOF and `-3` on read/poll error. |
 | `flush_stdout()` | Flush buffered standard output, returning unit. |
 | `term_cols()`, `term_rows()` | Query the terminal size with `TIOCGWINSZ`, falling back to 80 columns and 24 rows. Both return `i64`. |
+| `net_tcp_listen(host, port)`, `net_tcp_connect(host, port)` | Open a TCP listener or connection using system IPv4/IPv6/DNS resolution. Ports are `0..65535`; an empty `host` binds all interfaces. Both return `Result<i64, String>` with the socket descriptor. |
+| `net_tcp_accept(listener)` | Wait for one incoming TCP connection and return `Result<i64, String>` with the descriptor. |
+| `net_tcp_read(stream, max_bytes)` | Read up to `max_bytes` (clamped to 1 MiB) and return `Result<String, String>`; an empty string reports EOF. |
+| `net_tcp_write(stream, data)` | Send every byte of `data` without raising `SIGPIPE` and return `Result<i64, String>` with the count written. |
+| `net_tcp_close(stream)`, `net_tcp_port(stream)` | Close a descriptor, returning unit, or return its local bound port as `i64` (`-1` on error). |
 | `exit(code)`, `exit_now(code)` | Terminate with the given integer status. Both count as terminating control flow. |
 | `assert(condition, message)`, `assert_eq(a, b, message)` | Abort with `E0703` and a string message on a false condition or unequal values. |

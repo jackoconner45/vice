@@ -8,7 +8,7 @@ fn is_reserved(name: String) -> bool {
 }
 fn is_builtin_fn(name: String) -> bool {
     let l = len(name);
-    if (l<3 || l> 13) {
+    if (l<3 || l> 15) {
         return false;
     }
     let b = byte_at(name, 0);
@@ -161,6 +161,30 @@ fn is_builtin_fn(name: String) -> bool {
             return true;
         }
         if (l == 12 && name == "write_stdout") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 110) {
+        if (l == 14 && name == "net_tcp_listen") {
+            return true;
+        }
+        if (l == 15 && name == "net_tcp_connect") {
+            return true;
+        }
+        if (l == 14 && name == "net_tcp_accept") {
+            return true;
+        }
+        if (l == 12 && name == "net_tcp_read") {
+            return true;
+        }
+        if (l == 13 && name == "net_tcp_write") {
+            return true;
+        }
+        if (l == 13 && name == "net_tcp_close") {
+            return true;
+        }
+        if (l == 12 && name == "net_tcp_port") {
             return true;
         }
         return false;

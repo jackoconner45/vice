@@ -1,10 +1,10 @@
 # Bundled standard library
 
-Vice ships eleven source modules. Choose [string](#string), [convert](#convert)
+Vice ships twelve source modules. Choose [string](#string), [convert](#convert)
 and [io](#io) for text, [collections](#collections) for data structures,
 [math](#math) and [random](#random) for numbers, [path](#path), [fs](#fs),
-[time](#time) and [os](#os) for system tasks, or [tui](#tui) for interactive
-terminal applications. For builtins such as `len`,
+[time](#time) and [os](#os) for system tasks, [net](#net) for TCP networking,
+or [tui](#tui) for interactive terminal applications. For builtins such as `len`,
 `push` and `print`, see the [language reference](../language/reference.md).
 
 ## Imports and dependencies
@@ -242,6 +242,52 @@ move backwards.
 - `getenv(name: String) -> Option<String>` returns `None` for an unset variable.
 - `exit(code: i64)` terminates the process with the supplied status.
 - `platform() -> String` always returns `"linux"`.
+
+
+## net
+
+[Source](../../libs/net.vc) · Raw `i64` TCP socket descriptors from the native
+runtime. Host strings use the platform resolver, so IPv4 addresses, IPv6
+addresses and DNS names work for both listening and connecting. Ports are
+`0..65535`; port `0` in `tcp_listen` asks the kernel for an ephemeral port,
+which `tcp_port` reports.
+
+| Call | Behavior |
+| --- | --- |
+| `tcp_listen(host, port) -> Result<i64, String>` | Create a listening socket. An empty `host` binds every interface; `SO_REUSEADDR` is set. |
+| `tcp_connect(host, port) -> Result<i64, String>` | Connect to a TCP peer, trying each resolved address in order. |
+| `tcp_accept(listener) -> Result<i64, String>` | Wait for one connection; retries interrupted waits. |
+| `tcp_read(stream, max_bytes) -> Result<String, String>` | Read up to `max_bytes` bytes (clamped to 1 MiB; nonpositive sizes return an empty string). An empty string also reports EOF; errors return `Err` with the OS message. |
+| `tcp_write(stream, data) -> Result<i64, String>` | Send all bytes and return the count. Writes suppress `SIGPIPE`. |
+| `tcp_close(stream)` | Close the descriptor, returning unit. |
+| `tcp_port(stream) -> i64` | Local bound port, or `-1` if the descriptor is invalid. |
+
+Descriptors are plain `i64` values without lifetime tracking; close each one
+once and do not reuse it afterwards. There are no timeouts, TLS, UDP or
+WebSocket helpers yet. In a project manifest add `net = "0.1.0"` to `[deps]`.
+
+```vice
+use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
+
+fn ping() -> Result<String, String> {
+    let listener = tcp_listen("127.0.0.1", 0)?;
+    let client = tcp_connect("127.0.0.1", tcp_port(listener))?;
+    let server = tcp_accept(listener)?;
+    tcp_write(client, "ping")?;
+    let reply = tcp_read(server, 16)?;
+    tcp_close(client);
+    tcp_close(server);
+    tcp_close(listener);
+    return Result::Ok(reply);
+}
+
+fn main() {
+    match (ping()) {
+        Result::Ok(reply) => { print("echo: " + reply); }
+        Result::Err(e) => { print("failed: " + e); }
+    }
+}
+```
 
 
 ## tui

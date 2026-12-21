@@ -3044,6 +3044,62 @@ fn expect_ty(ck_in: Checker, func: String, what: String, actual: Ty, expected: T
         ck: ck_in, val: true
     };
 }
+fn check_net_host_port(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
+    var c = ck_in;
+    let ar = builtin_arity(c, name, args_in, 2, span);
+    c = ar.ck;
+    var args = ar.args;
+    if (!ar.ok) {
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    let s0 = args[0].span;
+    let s1 = args[1].span;
+    c = expr(c, args[0], Option::Some(Ty::String));
+    let e0 = c.v_expr;
+    args[0] = e0;
+    c = expr(c, args[1], Option::Some(Ty::I64));
+    let e1 = c.v_expr;
+    args[1] = e1;
+    let k0 = expect_ty(c, name, "host", e0.ty, Ty::String, s0);
+    c = k0.ck;
+    let k1 = expect_ty(c, name, "port", e1.ty, Ty::I64, s1);
+    c = k1.ck;
+    if (k0.val && k1.val) {
+        return ArgRes {
+            ck: c, args: args, ty: result_ty(Ty::I64, Ty::String)
+        };
+    }
+    return ArgRes {
+        ck: c, args: args, ty: Ty::Error
+    };
+}
+fn check_net_fd_result(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span, ret: Ty) -> ArgRes {
+    var c = ck_in;
+    let ar = builtin_arity(c, name, args_in, 1, span);
+    c = ar.ck;
+    var args = ar.args;
+    if (!ar.ok) {
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    let s0 = args[0].span;
+    c = expr(c, args[0], Option::Some(Ty::I64));
+    let e0 = c.v_expr;
+    args[0] = e0;
+    let k0 = expect_ty(c, name, "stream", e0.ty, Ty::I64, s0);
+    c = k0.ck;
+    if (k0.val) {
+        return ArgRes {
+            ck: c, args: args, ty: ret
+        };
+    }
+    return ArgRes {
+        ck: c, args: args, ty: Ty::Error
+    };
+}
 fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
     var c = ck_in;
     var args = args_in;
@@ -4268,6 +4324,81 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         return ArgRes {
             ck: c, args: args, ty: Ty::I64
         };
+    }
+    if (name == "net_tcp_listen") {
+        return check_net_host_port(c, name, args, span);
+    }
+    if (name == "net_tcp_connect") {
+        return check_net_host_port(c, name, args, span);
+    }
+    if (name == "net_tcp_accept") {
+        return check_net_fd_result(c, name, args, span, result_ty(Ty::I64, Ty::String));
+    }
+    if (name == "net_tcp_read") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_tcp_read", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_tcp_read", "max_bytes", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_tcp_write") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::String));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_tcp_write", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_tcp_write", "data", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::I64, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_tcp_close") {
+        return check_net_fd_result(c, name, args, span, Ty::Unit);
+    }
+    if (name == "net_tcp_port") {
+        return check_net_fd_result(c, name, args, span, Ty::I64);
     }
     if (name == "exit_now") {
         let ar = builtin_arity(c, name, args, 1, span);

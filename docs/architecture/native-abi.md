@@ -104,6 +104,20 @@ error; `term_cols`/`term_rows` issue `TIOCGWINSZ` (`0x5413`) on stdout then
 stdin. The implementation is deliberately POSIX/xterm-oriented and Linux
 x86-64-specific like the rest of the native runtime.
 
+## Network runtime helpers
+
+Stage1 appends `vice_tcp_open`, `vice_tcp_accept`, `vice_tcp_read`,
+`vice_tcp_write`, `vice_tcp_close` and `vice_tcp_port` to the extra runtime
+block when a program uses the `net_tcp_*` builtins. They call libc socket
+functions (`getaddrinfo`, `socket`, `setsockopt`, `bind`, `listen`, `connect`,
+`accept`, `recv`, `send`, `getsockname`, `close`, `freeaddrinfo`), so Linux
+resolves IPv4, IPv6 and DNS names through the system resolver. Listeners set
+`SO_REUSEADDR`. Descriptors are plain `i64` values returned inside `Result`
+objects; `libs/net.vc` wraps them as `tcp_*` helpers. Reads clamp to 1 MiB;
+writes use `MSG_NOSIGNAL` (`0x4000`) and loop until all bytes are sent. The
+frozen stage0 compiler source does not use these builtins, so the fixpoint is
+unchanged.
+
 ## Emitted assembly checks
 
 Generated assembly is checked through native execution in

@@ -1,0 +1,164 @@
+use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
+use convert::{toString};
+fn expect_fd(r: Result<i64, String>, what: String) -> i64 {
+    match (r) {
+        Result::Ok(fd) => {
+            return fd;
+        }
+        Result::Err(e) => {
+            assert(false, what + ": " + e);
+            return- 1;
+        }
+    }
+}
+fn expect_written(r: Result<i64, String>, what: String, want: i64) {
+    match (r) {
+        Result::Ok(n) => {
+            assert_eq(n, want, what);
+        }
+        Result::Err(e) => {
+            assert(false, what + ": " + e);
+        }
+    }
+}
+fn expect_text(r: Result<String, String>, what: String, want: String) {
+    match (r) {
+        Result::Ok(s) => {
+            assert_eq(s, want, what);
+        }
+        Result::Err(e) => {
+            assert(false, what + ": " + e);
+        }
+    }
+}
+fn test_tcp_roundtrip() {
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "listen");
+    let port = tcp_port(listener);
+    assert(port > 0, "ephemeral port");
+    let client = expect_fd(tcp_connect("127.0.0.1", port), "connect");
+    let server = expect_fd(tcp_accept(listener), "accept");
+    expect_written(tcp_write(client, "hello"), "write client", 5);
+    expect_text(tcp_read(server, 16), "read server", "hello");
+    expect_written(tcp_write(server, "world"), "write server", 5);
+    expect_text(tcp_read(client, 16), "read client", "world");
+    expect_written(tcp_write(client, "abcdef"), "write partial", 6);
+    expect_text(tcp_read(server, 3), "partial one", "abc");
+    expect_text(tcp_read(server, 3), "partial two", "def");
+    tcp_close(server);
+    tcp_close(client);
+    tcp_close(listener);
+}
+fn test_tcp_eof_and_large_write() {
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "listen");
+    let client = expect_fd(tcp_connect("127.0.0.1", tcp_port(listener)), "connect");
+    let server = expect_fd(tcp_accept(listener), "accept");
+    var big = "";
+    var i = 0;
+    while (i<1000) {
+        big = big + "0123456789";
+        i = i + 1;
+    }
+    expect_written(tcp_write(client, big), "large write", 10000);
+    tcp_close(client);
+    var total = "";
+    var open = true;
+    while (open) {
+        match (tcp_read(server, 4096)) {
+            Result::Ok(chunk) => {
+                if (len(chunk) == 0) {
+                    open = false;
+                } else {
+                    total = total + chunk;
+                }
+            }
+            Result::Err(e) => {
+                assert(false, "read until eof: " + e);
+                open = false;
+            }
+        }
+    }
+    assert_eq(len(total), 10000, "large read length");
+    assert_eq(total, big, "large read contents");
+    expect_text(tcp_read(server, 16), "eof empty", "");
+    tcp_close(server);
+    tcp_close(listener);
+}
+fn test_tcp_errors() {
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "listen");
+    let port = tcp_port(listener);
+    match (tcp_listen("127.0.0.1", port)) {
+        Result::Ok(fd) => {
+            tcp_close(fd);
+            assert(false, "duplicate listen should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    tcp_close(listener);
+    match (tcp_connect("127.0.0.1", port)) {
+        Result::Ok(fd) => {
+            tcp_close(fd);
+            assert(false, "connect to closed listener should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (tcp_listen("127.0.0.1", 70000)) {
+        Result::Ok(fd) => {
+            tcp_close(fd);
+            assert(false, "invalid port should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (tcp_accept(- 1)) {
+        Result::Ok(fd) => {
+            tcp_close(fd);
+            assert(false, "accept invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (tcp_read(- 1, 8)) {
+        Result::Ok(_) => {
+            assert(false, "read invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (tcp_write(- 1, "x")) {
+        Result::Ok(_) => {
+            assert(false, "write invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    assert_eq(tcp_port(- 1), - 1, "port invalid fd");
+}
+fn test_tcp_ipv6_and_dns() {
+    let listener = expect_fd(tcp_listen("", 0), "listen any");
+    assert(tcp_port(listener)> 0, "any port");
+    tcp_close(listener);
+    let listener4 = expect_fd(tcp_listen("127.0.0.1", 0), "listen localhost");
+    let client = expect_fd(tcp_connect("localhost", tcp_port(listener4)), "connect localhost");
+    let server = expect_fd(tcp_accept(listener4), "accept localhost");
+    expect_written(tcp_write(client, "dns"), "dns write", 3);
+    expect_text(tcp_read(server, 8), "dns read", "dns");
+    tcp_close(server);
+    tcp_close(client);
+    tcp_close(listener4);
+    match (tcp_listen("::1", 0)) {
+        Result::Ok(listener6) => {
+            let port6 = tcp_port(listener6);
+            let client6 = expect_fd(tcp_connect("::1", port6), "connect ipv6");
+            let server6 = expect_fd(tcp_accept(listener6), "accept ipv6");
+            expect_written(tcp_write(server6, "v6"), "ipv6 write", 2);
+            expect_text(tcp_read(client6, 8), "ipv6 read", "v6");
+            tcp_close(client6);
+            tcp_close(server6);
+            tcp_close(listener6);
+        }
+        Result::Err(_) => {
+        }
+    }
+}
