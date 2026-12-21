@@ -1,0 +1,353 @@
+use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_read, tcp_write, tcp_close, read_line_lf, udp_bind, udp_port, udp_send_to, udp_recv_from, udp_close, HttpHeader, http_header_add, http_read_request, http_write_response, ws_is_upgrade, ws_request_key, ws_accept_handshake, ws_read_message, ws_write_frame, wait_readable, base64_encode, base64_decode, starts_with, find_byte_from};
+struct ChatTransport {
+    udp: bool,
+    tx: i64,
+    rx: i64,
+    port: i64,
+}
+struct ChatClient {
+    fd: i64,
+}
+fn page() -> String {
+    return "<!doctype html>\n" + "<html>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>Vice Chat</title>\n" + "<style>\n" + "body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 12px;background:#111;color:#eee}\n" + "#messages{height:60vh;overflow-y:auto;border:1px solid #444;padding:10px;border-radius:8px;background:#181818}\n" + ".msg{padding:4px 8px;margin:4px 0;border-radius:6px;background:#262626;white-space:pre-wrap;word-break:break-word}\n" + "#status{color:#9a9;font-size:12px;margin:6px 0}\n" + "form{display:flex;gap:8px;margin-top:10px}\n" + "input{flex:1;padding:10px;border-radius:8px;border:1px solid #555;background:#181818;color:#eee;font-size:16px}\n" + "button{padding:10px 16px;border-radius:8px;border:0;background:#2d7;color:#111;font-weight:bold;cursor:pointer}\n" + ".sys{color:#888;font-style:italic;text-align:center}\n" + "</style>\n</head>\n<body>\n<h1>Vice Chat</h1>\n<div id='status'>Connecting...</div>\n<div id='messages'></div>\n" + "<form id='form'><input id='input' autocomplete='off' placeholder='Type a message...'><button>Send</button></form>\n" + "<script>\n" + "const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';\n" + "const ws = new WebSocket(proto + location.host + '/ws');\n" + "const box = document.getElementById('messages');\n" + "const status = document.getElementById('status');\n" + "const input = document.getElementById('input');\n" + "function add(text, cls) { const d = document.createElement('div'); d.className = cls || 'msg'; d.textContent = text; box.appendChild(d); box.scrollTop = box.scrollHeight; }\n" + "ws.onopen = () => { status.textContent = 'Connected'; };\n" + "ws.onmessage = (e) => { add(e.data, 'msg'); };\n" + "ws.onclose = () => { status.textContent = 'Disconnected'; add('[disconnected]', 'sys'); };\n" + "ws.onerror = () => { status.textContent = 'Connection error'; };\n" + "document.getElementById('form').onsubmit = (e) => { e.preventDefault(); const v = input.value; if (!v) return; if (ws.readyState === 1) { ws.send(v); input.value = ''; } };\n" + "</script>\n</body>\n</html>\n";
+}
+fn transport_init(use_udp: bool) -> Result<ChatTransport, String> {
+    if (use_udp) {
+        match (udp_bind("127.0.0.1", 0)) {
+            Result::Ok(rx) => {
+                let port = udp_port(rx);
+                match (udp_bind("127.0.0.1", 0)) {
+                    Result::Ok(tx) => {
+                        return Result::Ok(ChatTransport {
+                            udp: true, tx: tx, rx: rx, port: port
+                        });
+                    }
+                    Result::Err(e) => {
+                        udp_close(rx);
+                        return Result::Err(e);
+                    }
+                }
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    match (tcp_listen("127.0.0.1", 0)) {
+        Result::Ok(listener) => {
+            let port = tcp_port(listener);
+            match (tcp_connect("127.0.0.1", port)) {
+                Result::Ok(tx) => {
+                    match (tcp_accept(listener)) {
+                        Result::Ok(rx) => {
+                            tcp_close(listener);
+                            return Result::Ok(ChatTransport {
+                                udp: false, tx: tx, rx: rx, port: port
+                            });
+                        }
+                        Result::Err(e) => {
+                            tcp_close(tx);
+                            tcp_close(listener);
+                            return Result::Err(e);
+                        }
+                    }
+                }
+                Result::Err(e) => {
+                    tcp_close(listener);
+                    return Result::Err(e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn transport_send(t: ChatTransport, message: String) -> Result<i64, String> {
+    let payload = base64_encode(message) + "\n";
+    if (t.udp) {
+        return udp_send_to(t.tx, "127.0.0.1", t.port, payload);
+    }
+    return tcp_write(t.tx, payload);
+}
+fn transport_recv(t: ChatTransport) -> Result<String, String> {
+    if (t.udp) {
+        match (udp_recv_from(t.rx, 65536)) {
+            Result::Ok(raw) => {
+                return base64_decode(raw);
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    match (read_line_lf(t.rx)) {
+        Result::Ok(line) => {
+            return base64_decode(line);
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn clients_remove(clients: Vec<ChatClient>, fd: i64) -> Vec<ChatClient> {
+    var out: Vec<ChatClient> = Vec::new();
+    var i = 0;
+    while (i<len(clients)) {
+        if (clients[i].fd != fd) {
+            push(out, clients[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+fn broadcast(clients: Vec<ChatClient>, message: String) -> Vec<ChatClient> {
+    var alive: Vec<ChatClient> = Vec::new();
+    var i = 0;
+    while (i<len(clients)) {
+        let fd = clients[i].fd;
+        match (ws_write_frame(fd, 1, message, false)) {
+            Result::Ok(_) => {
+                push(alive, clients[i]);
+            }
+            Result::Err(_) => {
+                tcp_close(fd);
+            }
+        }
+        i = i + 1;
+    }
+    return alive;
+}
+fn send_text(conn: i64, status: i64, content_type: String, body: String) {
+    var hdr: Vec<HttpHeader> = Vec::new();
+    hdr = http_header_add(hdr, "Content-Type", content_type);
+    hdr = http_header_add(hdr, "Connection", "close");
+    match (http_write_response(conn, status, hdr, body)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(_) => {
+        }
+    }
+}
+fn handle_connection(conn: i64, clients_in: Vec<ChatClient>, page_html: String) -> Vec<ChatClient> {
+    var clients = clients_in;
+    match (http_read_request(conn)) {
+        Result::Err(_) => {
+            tcp_close(conn);
+            return clients;
+        }
+        Result::Ok(req) => {
+            let target = req.target;
+            var path = target;
+            let q = find_byte_from(path, 63, 0);
+            if (q >= 0) {
+                path = bytes_slice(path, 0, q);
+            }
+            if (ws_is_upgrade(req) && path == "/ws") {
+                match (ws_request_key(req)) {
+                    Option::Some(_) => {
+                        match (ws_accept_handshake(conn, req)) {
+                            Result::Ok(_) => {
+                                push(clients, ChatClient {
+                                    fd: conn
+                                });
+                                return clients;
+                            }
+                            Result::Err(_) => {
+                                tcp_close(conn);
+                                return clients;
+                            }
+                        }
+                    }
+                    Option::None => {
+                        send_text(conn, 400, "text/plain; charset=utf-8", "missing websocket key");
+                    }
+                }
+                tcp_close(conn);
+                return clients;
+            }
+            if (req.method == "GET" && path == "/") {
+                send_text(conn, 200, "text/html; charset=utf-8", page_html);
+            } else if (req.method == "GET" && path == "/health") {
+                send_text(conn, 200, "text/plain; charset=utf-8", "ok");
+            } else if (req.method == "GET" && path == "/favicon.ico") {
+                send_text(conn, 204, "text/plain; charset=utf-8", "");
+            } else {
+                send_text(conn, 404, "text/plain; charset=utf-8", "not found");
+            }
+            tcp_close(conn);
+            return clients;
+        }
+    }
+}
+fn parse_arg_port(s: String) -> i64 {
+    match (to_i64(s)) {
+        Option::Some(n) => {
+            if (n> 0 && n<65536) {
+                return n;
+            }
+            return- 1;
+        }
+        Option::None => {
+            return- 1;
+        }
+    }
+}
+fn run_server(relay: ChatTransport, port: i64, mode_name: String, page_html: String) {
+    var listener = 0;
+    match (tcp_listen("0.0.0.0", port)) {
+        Result::Ok(fd) => {
+            listener = fd;
+        }
+        Result::Err(e) => {
+            eprint("web_chat: listen failed on port " + to_string(port) + ": " + e);
+            exit_now(1);
+        }
+    }
+    print("web_chat listening on http://localhost:" + to_string(port) + " (relay=" + mode_name + ")");
+    var clients: Vec<ChatClient> = Vec::new();
+    var pending: Vec<ChatClient> = Vec::new();
+    var running = true;
+    while (running) {
+        var busy = false;
+        if (wait_readable(listener, 0) == 1) {
+            match (tcp_accept(listener)) {
+                Result::Ok(conn) => {
+                    push(pending, ChatClient {
+                        fd: conn
+                    });
+                    busy = true;
+                }
+                Result::Err(_) => {
+                }
+            }
+        }
+        var pi = 0;
+        while (pi<len(pending)) {
+            let pfd = pending[pi].fd;
+            let pready = wait_readable(pfd, 0);
+            if (pready == 1) {
+                pending = clients_remove(pending, pfd);
+                clients = handle_connection(pfd, clients, page_html);
+                busy = true;
+                pi = pi - 1;
+            } else if (pready<0) {
+                tcp_close(pfd);
+                pending = clients_remove(pending, pfd);
+                pi = pi - 1;
+            }
+            pi = pi + 1;
+        }
+        var i = 0;
+        while (i<len(clients)) {
+            let fd = clients[i].fd;
+            if (wait_readable(fd, 0) == 1) {
+                match (ws_read_message(fd, true)) {
+                    Result::Ok(msg) => {
+                        busy = true;
+                        if (msg.opcode == 1 || msg.opcode == 2) {
+                            match (transport_send(relay, msg.payload)) {
+                                Result::Ok(_) => {
+                                }
+                                Result::Err(e) => {
+                                    eprint("web_chat: relay send failed: " + e);
+                                }
+                            }
+                        } else if (msg.opcode == 8) {
+                            match (ws_write_frame(fd, 8, msg.payload, false)) {
+                                Result::Ok(_) => {
+                                }
+                                Result::Err(_) => {
+                                }
+                            }
+                            tcp_close(fd);
+                            clients = clients_remove(clients, fd);
+                            i = i - 1;
+                        }
+                    }
+                    Result::Err(_) => {
+                        tcp_close(fd);
+                        clients = clients_remove(clients, fd);
+                        i = i - 1;
+                    }
+                }
+            }
+            i = i + 1;
+        }
+        if (wait_readable(relay.rx, 0) == 1) {
+            match (transport_recv(relay)) {
+                Result::Ok(message) => {
+                    clients = broadcast(clients, message);
+                    busy = true;
+                }
+                Result::Err(e) => {
+                    eprint("web_chat: relay recv failed: " + e);
+                }
+            }
+        }
+        if (!busy) {
+            if (wait_readable(relay.rx, 5) == 1) {
+                match (transport_recv(relay)) {
+                    Result::Ok(message) => {
+                        clients = broadcast(clients, message);
+                    }
+                    Result::Err(e) => {
+                        eprint("web_chat: relay recv failed: " + e);
+                    }
+                }
+            }
+        }
+    }
+}
+fn main() {
+    var udp_mode = false;
+    var port = 5050;
+    let av = args();
+    var i = 1;
+    var parsing = true;
+    while (parsing && i<len(av)) {
+        let arg = av[i];
+        if (arg == "--udp") {
+            udp_mode = true;
+            i = i + 1;
+        } else if (arg == "--tcp") {
+            udp_mode = false;
+            i = i + 1;
+        } else if (arg == "--port" && i + 1<len(av)) {
+            let p = parse_arg_port(av[i + 1]);
+            if (p<0) {
+                eprint("web_chat: invalid port");
+                exit_now(2);
+            }
+            port = p;
+            i = i + 2;
+        } else if (arg == "--transport" && i + 1<len(av)) {
+            let mode = av[i + 1];
+            if (mode == "udp") {
+                udp_mode = true;
+            } else if (mode == "tcp") {
+                udp_mode = false;
+            } else {
+                eprint("web_chat: invalid transport (use tcp or udp)");
+                exit_now(2);
+            }
+            i = i + 2;
+        } else {
+            eprint("usage: web_chat [--tcp | --udp] [--transport tcp|udp] [--port PORT]");
+            exit_now(2);
+        }
+    }
+    var mode_name = "tcp";
+    if (udp_mode) {
+        mode_name = "udp";
+    }
+    match (transport_init(udp_mode)) {
+        Result::Ok(relay) => {
+            run_server(relay, port, mode_name, page());
+        }
+        Result::Err(e) => {
+            eprint("web_chat: relay init failed: " + e);
+            exit_now(1);
+        }
+    }
+}

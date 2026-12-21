@@ -3336,6 +3336,42 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             ck: c, args: args, ty: Ty::Error
         };
     }
+    if (name == "bytes_slice") {
+        let ar = builtin_arity(c, name, args, 3, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        c = expr(c, args[0], Option::Some(Ty::String));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        c = expr(c, args[2], Option::Some(Ty::I64));
+        let e2 = c.v_expr;
+        args[2] = e2;
+        let k0 = expect_ty(c, "bytes_slice", "string", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "bytes_slice", "start", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        let k2 = expect_ty(c, "bytes_slice", "end", e2.ty, Ty::I64, s2);
+        c = k2.ck;
+        if (k0.val && k1.val && k2.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
     if (name == "join") {
         let ar = builtin_arity(c, name, args, 2, span);
         let __h75_ok = ar.ok;
@@ -4571,6 +4607,60 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
     }
     if (name == "net_resolve") {
         return check_net_string_result(c, name, args, span);
+    }
+    if (name == "net_poll_readable") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_poll_readable", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_poll_readable", "timeout_ms", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::I64
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_random_bytes") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        let k0 = expect_ty(c, "net_random_bytes", "count", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        if (k0.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
     }
     if (name == "exit_now") {
         let ar = builtin_arity(c, name, args, 1, span);

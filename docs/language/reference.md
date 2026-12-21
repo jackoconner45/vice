@@ -300,5 +300,8 @@ character counts.
 | `net_udp_send_to(stream, host, port, data)`, `net_udp_recv_from(stream, max_bytes)` | Send a datagram to a resolved peer or receive one while recording the sender address. |
 | `net_udp_peer(stream)`, `net_udp_peer_port(stream)` | Return the numeric sender host (empty when unknown) and port (`-1` when unknown) from the most recent `net_udp_recv_from` on that descriptor. |
 | `net_resolve(host)` | Resolve a hostname or numeric address to newline-separated numeric IPv4/IPv6 addresses as `Result<String, String>`; an empty host is an error. |
+| `bytes_slice(s, start, end)` | Copy a byte range without UTF-8 boundary checks; invalid bounds trigger `E0702`. |
+| `net_poll_readable(stream, timeout_ms)` | Poll one descriptor for read readiness: returns `1` ready, `0` timeout, `-1` error; negative timeouts wait forever. |
+| `net_random_bytes(count)` | Return `count` random bytes from `getrandom` as `Result<String, String>`; negative counts fail. |
 | `exit(code)`, `exit_now(code)` | Terminate with the given integer status. Both count as terminating control flow. |
 | `assert(condition, message)`, `assert_eq(a, b, message)` | Abort with `E0703` and a string message on a false condition or unequal values. |

@@ -1,6 +1,10 @@
 use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
 use net::{udp_bind, udp_connect, udp_send, udp_recv, udp_send_to, udp_recv_from, udp_peer, udp_peer_port, udp_port, udp_close};
 use net::{resolve, resolve_first, split_lines};
+use net::{base64_encode, base64_decode, sha1_hex, url_encode, url_decode, url_decode_form, parse_query, format_query, parse_url, url_target, random_bytes, wait_readable};
+use net::{HttpHeader, http_header_add, http_header_get, http_header_set, http_build_request, parse_http_request, http_encode_chunked, http_decode_chunked, parse_http_response, http_status_reason, http_read_request, http_write_response, http_read_response};
+use net::{sse_format, sse_format_event, sse_parse, sse_read_event};
+use net::{ws_accept_key, ws_encode_frame, ws_parse_frame, ws_handshake_request, ws_is_upgrade, ws_accept_handshake, ws_write_frame, ws_read_frame, ws_read_message};
 use convert::{toString};
 fn expect_fd(r: Result<i64, String>, what: String) -> i64 {
     match (r) {
@@ -301,4 +305,485 @@ fn test_dns_resolve() {
         Result::Err(_) => {
         }
     }
+}
+fn test_net_utils() {
+    assert_eq(base64_encode("hello"), "aGVsbG8=", "base64 encode");
+    match (base64_decode("aGVsbG8=")) {
+        Result::Ok(s) => {
+            assert_eq(s, "hello", "base64 decode");
+        }
+        Result::Err(e) => {
+            assert(false, "base64 decode: " + e);
+        }
+    }
+    match (base64_decode("bad!value")) {
+        Result::Ok(_) => {
+            assert(false, "invalid base64 accepted");
+        }
+        Result::Err(_) => {
+        }
+    }
+    assert_eq(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d", "sha1 abc");
+    assert_eq(sha1_hex(""), "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha1 empty");
+    assert_eq(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "ws accept key");
+    assert_eq(url_encode("a b/c?d&e"), "a%20b%2Fc%3Fd%26e", "url encode");
+    assert_eq(url_decode("a%20b%2Fc"), "a b/c", "url decode");
+    assert_eq(url_decode_form("a+b%20c"), "a b c", "form decode");
+    let params = parse_query("?a=1&b=hello+world&flag");
+    assert_eq(len(params), 3, "query count");
+    assert_eq(format_query(params), "a=1&b=hello%20world&flag=", "query roundtrip");
+    match (parse_url("http://example.com:8080/a/b?x=1#frag")) {
+        Result::Ok(u) => {
+            assert_eq(u.scheme, "http", "url scheme");
+            assert_eq(u.host, "example.com", "url host");
+            assert_eq(u.port, 8080, "url port");
+            assert_eq(u.path, "/a/b", "url path");
+            assert_eq(u.query, "x=1", "url query");
+            assert_eq(u.fragment, "frag", "url fragment");
+            assert_eq(url_target(u), "/a/b?x=1", "url target");
+        }
+        Result::Err(e) => {
+            assert(false, "url parse: " + e);
+        }
+    }
+    match (parse_url("https://[::1]/x")) {
+        Result::Ok(u) => {
+            assert_eq(u.host, "::1", "url ipv6 host");
+            assert_eq(u.port, 443, "url ipv6 default port");
+        }
+        Result::Err(e) => {
+            assert(false, "url ipv6 parse: " + e);
+        }
+    }
+    match (parse_url("not-a-url")) {
+        Result::Ok(_) => {
+            assert(false, "invalid url accepted");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (random_bytes(16)) {
+        Result::Ok(r) => {
+            assert_eq(len(r), 16, "random bytes length");
+        }
+        Result::Err(e) => {
+            assert(false, "random bytes: " + e);
+        }
+    }
+    match (random_bytes(- 1)) {
+        Result::Ok(_) => {
+            assert(false, "negative random accepted");
+        }
+        Result::Err(_) => {
+        }
+    }
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "wait listen");
+    assert_eq(wait_readable(listener, 0), 0, "idle listener not readable");
+    let client = expect_fd(tcp_connect("127.0.0.1", tcp_port(listener)), "wait connect");
+    assert_eq(wait_readable(listener, 100), 1, "listener readable after connect");
+    let server = expect_fd(tcp_accept(listener), "wait accept");
+    tcp_close(server);
+    tcp_close(client);
+    tcp_close(listener);
+}
+fn test_http() {
+    var h0: Vec<HttpHeader> = Vec::new();
+    var h1 = http_header_add(h0, "Host", "example.com");
+    h1 = http_header_add(h1, "X-Test", "one");
+    match (http_header_get(h1, "x-test")) {
+        Option::Some(v) => {
+            assert_eq(v, "one", "header case-insensitive get");
+        }
+        Option::None => {
+            assert(false, "header get missing");
+        }
+    }
+    h1 = http_header_set(h1, "x-test", "two");
+    match (http_header_get(h1, "X-TEST")) {
+        Option::Some(v) => {
+            assert_eq(v, "two", "header set");
+        }
+        Option::None => {
+            assert(false, "header set missing");
+        }
+    }
+    let req_text = http_build_request("POST", "/p?x=1", h1, "abc");
+    match (parse_http_request(req_text)) {
+        Result::Ok(r) => {
+            assert_eq(r.method, "POST", "http request method");
+            assert_eq(r.target, "/p?x=1", "http request target");
+            assert_eq(r.version, "HTTP/1.1", "http request version");
+            assert_eq(r.body, "abc", "http request body");
+        }
+        Result::Err(e) => {
+            assert(false, "http parse request: " + e);
+        }
+    }
+    let enc = http_encode_chunked("chunk-one chunk-two");
+    match (http_decode_chunked(enc)) {
+        Result::Ok(s) => {
+            assert_eq(s, "chunk-one chunk-two", "chunked roundtrip");
+        }
+        Result::Err(e) => {
+            assert(false, "chunked decode: " + e);
+        }
+    }
+    let raw_resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + enc;
+    match (parse_http_response(raw_resp)) {
+        Result::Ok(r) => {
+            assert_eq(r.status, 200, "http response status");
+            assert_eq(r.reason, "OK", "http response reason");
+            assert_eq(r.body, "chunk-one chunk-two", "http response chunked body");
+        }
+        Result::Err(e) => {
+            assert(false, "http parse response: " + e);
+        }
+    }
+    assert_eq(http_status_reason(404), "Not Found", "status reason");
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "http listen");
+    let client = expect_fd(tcp_connect("127.0.0.1", tcp_port(listener)), "http connect");
+    let server = expect_fd(tcp_accept(listener), "http accept");
+    let req = http_build_request("POST", "/echo", h1, "abc");
+    match (tcp_write(client, req)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "http client write: " + e);
+        }
+    }
+    match (http_read_request(server)) {
+        Result::Ok(r) => {
+            assert_eq(r.method, "POST", "server method");
+            assert_eq(r.target, "/echo", "server target");
+            assert_eq(r.body, "abc", "server body");
+            let rh = http_header_add(h0, "Content-Type", "text/plain");
+            match (http_write_response(server, 200, rh, "got:" + r.body)) {
+                Result::Ok(_) => {
+                }
+                Result::Err(e) => {
+                    assert(false, "server write response: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "server read request: " + e);
+        }
+    }
+    match (http_read_response(client)) {
+        Result::Ok(r) => {
+            assert_eq(r.status, 200, "client response status");
+            assert_eq(r.body, "got:abc", "client response body");
+        }
+        Result::Err(e) => {
+            assert(false, "client read response: " + e);
+        }
+    }
+    tcp_close(server);
+    tcp_close(client);
+    tcp_close(listener);
+    let listener2 = expect_fd(tcp_listen("127.0.0.1", 0), "http chunk listen");
+    let client2 = expect_fd(tcp_connect("127.0.0.1", tcp_port(listener2)), "http chunk connect");
+    let server2 = expect_fd(tcp_accept(listener2), "http chunk accept");
+    let chunk_resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + enc;
+    match (tcp_write(server2, chunk_resp)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "chunk server write: " + e);
+        }
+    }
+    match (http_read_response(client2)) {
+        Result::Ok(r) => {
+            assert_eq(r.body, "chunk-one chunk-two", "stream chunked response");
+        }
+        Result::Err(e) => {
+            assert(false, "stream chunked read: " + e);
+        }
+    }
+    tcp_close(server2);
+    tcp_close(client2);
+    tcp_close(listener2);
+}
+fn test_sse() {
+    assert_eq(sse_format_event("chat", "line1\nline2"), "event: chat\ndata: line1\ndata: line2\n\n", "sse format event");
+    let events = sse_parse(": keepalive\n\nevent: ping\ndata: one\ndata: two\nid: 7\n\n");
+    assert_eq(len(events), 1, "sse event count");
+    assert_eq(events[0].event, "ping", "sse event name");
+    assert_eq(events[0].data, "one\ntwo", "sse event data");
+    assert_eq(events[0].id, "7", "sse event id");
+    let plain = sse_parse(sse_format("hello"));
+    assert_eq(len(plain), 1, "sse plain count");
+    assert_eq(plain[0].event, "message", "sse default event");
+    assert_eq(plain[0].data, "hello", "sse plain data");
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "sse listen");
+    let client = expect_fd(tcp_connect("127.0.0.1", tcp_port(listener)), "sse connect");
+    let server = expect_fd(tcp_accept(listener), "sse accept");
+    match (tcp_write(client, sse_format_event("tick", "t") + sse_format("second"))) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "sse write: " + e);
+        }
+    }
+    match (sse_read_event(server)) {
+        Result::Ok(ev) => {
+            assert_eq(ev.event, "tick", "sse stream event");
+            assert_eq(ev.data, "t", "sse stream data");
+        }
+        Result::Err(e) => {
+            assert(false, "sse read first: " + e);
+        }
+    }
+    match (sse_read_event(server)) {
+        Result::Ok(ev) => {
+            assert_eq(ev.data, "second", "sse stream second");
+        }
+        Result::Err(e) => {
+            assert(false, "sse read second: " + e);
+        }
+    }
+    tcp_close(server);
+    tcp_close(client);
+    tcp_close(listener);
+}
+fn test_websocket() {
+    assert_eq(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "websocket accept key");
+    match (ws_encode_frame(1, "hello", false, "")) {
+        Result::Ok(f) => {
+            assert_eq(len(f), 7, "ws unmasked frame length");
+            match (ws_parse_frame(f)) {
+                Result::Ok(fr) => {
+                    assert(fr.fin, "ws frame fin");
+                    assert_eq(fr.opcode, 1, "ws frame opcode");
+                    assert(!fr.masked, "ws frame unmasked");
+                    assert_eq(fr.payload, "hello", "ws frame payload");
+                }
+                Result::Err(e) => {
+                    assert(false, "ws parse frame: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws encode frame: " + e);
+        }
+    }
+    match (ws_encode_frame(1, "masked-hello", true, "abcd")) {
+        Result::Ok(f) => {
+            match (ws_parse_frame(f)) {
+                Result::Ok(fr) => {
+                    assert(fr.masked, "ws masked flag");
+                    assert_eq(fr.payload, "masked-hello", "ws masked payload");
+                }
+                Result::Err(e) => {
+                    assert(false, "ws parse masked: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws encode masked: " + e);
+        }
+    }
+    var big = "";
+    var bi = 0;
+    while (bi<200) {
+        big = big + "x";
+        bi = bi + 1;
+    }
+    match (ws_encode_frame(2, big, false, "")) {
+        Result::Ok(f) => {
+            match (ws_parse_frame(f)) {
+                Result::Ok(fr) => {
+                    assert_eq(len(fr.payload), 200, "ws extended length payload");
+                }
+                Result::Err(e) => {
+                    assert(false, "ws parse extended: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws encode extended: " + e);
+        }
+    }
+    let listener = expect_fd(tcp_listen("127.0.0.1", 0), "ws listen");
+    let port = tcp_port(listener);
+    let client = expect_fd(tcp_connect("127.0.0.1", port), "ws connect");
+    let server = expect_fd(tcp_accept(listener), "ws accept");
+    var hs_req = "";
+    var hs_key = "";
+    match (ws_handshake_request("127.0.0.1:" + toString(port), "/ws")) {
+        Result::Ok(hs) => {
+            hs_req = hs.request;
+            hs_key = hs.key;
+        }
+        Result::Err(e) => {
+            assert(false, "ws handshake request: " + e);
+        }
+    }
+    match (tcp_write(client, hs_req)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws client handshake write: " + e);
+        }
+    }
+    match (http_read_request(server)) {
+        Result::Ok(req) => {
+            assert(ws_is_upgrade(req), "ws upgrade check");
+            match (ws_accept_handshake(server, req)) {
+                Result::Ok(_) => {
+                }
+                Result::Err(e) => {
+                    assert(false, "ws accept handshake: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws server read handshake: " + e);
+        }
+    }
+    match (http_read_response(client)) {
+        Result::Ok(resp) => {
+            assert_eq(resp.status, 101, "ws response status");
+            match (http_header_get(resp.headers, "Sec-WebSocket-Accept")) {
+                Option::Some(a) => {
+                    assert_eq(a, ws_accept_key(hs_key), "ws accept response");
+                }
+                Option::None => {
+                    assert(false, "ws accept header missing");
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws client read handshake response: " + e);
+        }
+    }
+    match (ws_write_frame(client, 1, "hello ws", true)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws client write frame: " + e);
+        }
+    }
+    match (ws_read_message(server, true)) {
+        Result::Ok(msg) => {
+            assert_eq(msg.payload, "hello ws", "ws server message");
+        }
+        Result::Err(e) => {
+            assert(false, "ws server read message: " + e);
+        }
+    }
+    match (ws_write_frame(server, 1, "reply", false)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws server write frame: " + e);
+        }
+    }
+    match (ws_read_message(client, false)) {
+        Result::Ok(msg) => {
+            assert_eq(msg.payload, "reply", "ws client message");
+        }
+        Result::Err(e) => {
+            assert(false, "ws client read message: " + e);
+        }
+    }
+    match (ws_write_frame(client, 9, "p", true)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws ping write: " + e);
+        }
+    }
+    match (ws_read_frame(server, true)) {
+        Result::Ok(fr) => {
+            assert_eq(fr.opcode, 9, "ws ping opcode");
+            assert_eq(fr.payload, "p", "ws ping payload");
+            match (ws_write_frame(server, 10, fr.payload, false)) {
+                Result::Ok(_) => {
+                }
+                Result::Err(e) => {
+                    assert(false, "ws pong write: " + e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            assert(false, "ws ping read: " + e);
+        }
+    }
+    match (ws_read_frame(client, false)) {
+        Result::Ok(fr) => {
+            assert_eq(fr.opcode, 10, "ws pong opcode");
+            assert_eq(fr.payload, "p", "ws pong payload");
+        }
+        Result::Err(e) => {
+            assert(false, "ws pong read: " + e);
+        }
+    }
+    var frag1 = "";
+    match (ws_encode_frame(1, "frag", true, "abcd")) {
+        Result::Ok(f) => {
+            frag1 = from_byte(byte_at(f, 0) - 128) + bytes_slice(f, 1, len(f));
+        }
+        Result::Err(e) => {
+            assert(false, "ws frag encode 1: " + e);
+        }
+    }
+    var frag2 = "";
+    match (ws_encode_frame(0, "mented", true, "abcd")) {
+        Result::Ok(f) => {
+            frag2 = f;
+        }
+        Result::Err(e) => {
+            assert(false, "ws frag encode 2: " + e);
+        }
+    }
+    match (tcp_write(client, frag1 + frag2)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws frag write: " + e);
+        }
+    }
+    match (ws_read_message(server, true)) {
+        Result::Ok(msg) => {
+            assert_eq(msg.payload, "fragmented", "ws fragmented message");
+        }
+        Result::Err(e) => {
+            assert(false, "ws frag read: " + e);
+        }
+    }
+    match (ws_write_frame(client, 9, "pp", true)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws autoping write 1: " + e);
+        }
+    }
+    match (ws_write_frame(client, 1, "after", true)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            assert(false, "ws autoping write 2: " + e);
+        }
+    }
+    match (ws_read_message(server, true)) {
+        Result::Ok(msg) => {
+            assert_eq(msg.payload, "after", "ws auto pong message");
+        }
+        Result::Err(e) => {
+            assert(false, "ws auto pong read: " + e);
+        }
+    }
+    match (ws_read_frame(client, false)) {
+        Result::Ok(fr) => {
+            assert_eq(fr.opcode, 10, "ws auto pong opcode");
+            assert_eq(fr.payload, "pp", "ws auto pong payload");
+        }
+        Result::Err(e) => {
+            assert(false, "ws auto pong frame: " + e);
+        }
+    }
+    tcp_close(server);
+    tcp_close(client);
+    tcp_close(listener);
 }

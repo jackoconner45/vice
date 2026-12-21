@@ -40,7 +40,13 @@ fn is_builtin_fn(name: String) -> bool {
         return l == 3 && name == "len";
     }
     if (b == 98) {
-        return l == 7 && name == "byte_at";
+        if (l == 7 && name == "byte_at") {
+            return true;
+        }
+        if (l == 11 && name == "bytes_slice") {
+            return true;
+        }
+        return false;
     }
     if (b == 115) {
         if (l == 5 && name == "slice") {
@@ -212,6 +218,12 @@ fn is_builtin_fn(name: String) -> bool {
             return true;
         }
         if (l == 11 && name == "net_resolve") {
+            return true;
+        }
+        if (l == 17 && name == "net_poll_readable") {
+            return true;
+        }
+        if (l == 16 && name == "net_random_bytes") {
             return true;
         }
         return false;

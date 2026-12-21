@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The bundled `net` library gains the remaining foundational protocol layers:
+  socket readiness polling (`wait_readable`), random bytes, Base64 and SHA-1
+  helpers, URL/query helpers, binary-safe `bytes_slice`, plain HTTP/1.1
+  request/response parsing and building with chunked transfer coding and
+  client/server helpers, Server-Sent Events formatting/parsing, and RFC 6455
+  WebSocket handshake, framing, masking and message assembly. The
+  [web_chat example](examples/web_chat/) serves a WebSocket chat UI on port
+  5050 with a `--tcp`/`--udp` relay transport switch, covered by
+  `tests/integration/web_chat.py`.
 - The bundled standard library adds `net` for TCP and UDP networking plus
   DNS resolution over IPv4/IPv6: `tcp_listen`, `tcp_connect`, `tcp_accept`,
   `tcp_read`, `tcp_write`, `tcp_close`, `tcp_port`, `udp_bind`,

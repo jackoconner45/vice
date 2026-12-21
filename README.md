@@ -46,6 +46,9 @@ Use the checkout's libraries for the [standard library demo](examples/stdlib_dem
 VICE_LIBS="$PWD/libs" build/vice run examples/stdlib_demo/src/main.vc
 ```
 
+For a small WebSocket chat app on port 5050 with a TCP/UDP relay switch, see
+the [web_chat example](examples/web_chat/).
+
 ## Find your way
 
 - [Documentation](docs/index.md) · [Language reference](docs/language/reference.md) · [Standard library](docs/stdlib/index.md)

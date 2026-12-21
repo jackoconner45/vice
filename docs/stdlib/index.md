@@ -246,12 +246,13 @@ move backwards.
 
 ## net
 
-[Source](../../libs/net.vc) · Raw `i64` TCP and UDP socket descriptors from the
-native runtime, plus hostname resolution. Host strings use the platform
-resolver, so IPv4 addresses, IPv6 addresses and DNS names work for both
-listening and connecting. Ports are `0..65535`; port `0` in `tcp_listen` or
-`udp_bind` asks the kernel for an ephemeral port, which `tcp_port`/`udp_port`
-report.
+[Source](../../libs/net.vc) · Foundational networking primitives: raw `i64`
+TCP and UDP socket descriptors from the native runtime, hostname resolution,
+URL and query helpers, Base64/SHA-1 utilities, plain HTTP/1.1, Server-Sent
+Events and RFC 6455 WebSocket codecs. Host strings use the platform resolver,
+so IPv4 addresses, IPv6 addresses and DNS names work for both listening and
+connecting. Ports are `0..65535`; port `0` in `tcp_listen` or `udp_bind` asks
+the kernel for an ephemeral port, which `tcp_port`/`udp_port` report.
 
 | Call | Behavior |
 | --- | --- |
@@ -288,9 +289,10 @@ report.
 
 Descriptors are plain `i64` values without lifetime tracking; close each one
 once and do not reuse it afterwards. UDP sender metadata is tracked for the
-most recent `udp_recv_from` descriptor only. There are no timeouts, TLS,
-nonblocking APIs or WebSocket helpers yet. In a project manifest add
-`net = "0.1.0"` to `[deps]`.
+most recent `udp_recv_from` descriptor only. Timeouts use `wait_readable` (a
+level-triggered `poll` readiness check). HTTP support is plain HTTP/1.1 only;
+TLS/HTTPS, HTTP/2, nonblocking sockets and WebSocket extensions are not
+implemented. In a project manifest add `net = "0.1.0"` to `[deps]`.
 
 ```vice
 use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
@@ -339,6 +341,70 @@ fn main() {
     }
 }
 ```
+
+
+### Utilities and encoding
+
+| Call | Behavior |
+| --- | --- |
+| `wait_readable(stream, timeout_ms) -> i64` | Poll one descriptor for read readiness: `1` ready, `0` timeout, `-1` error. Negative timeouts wait forever. |
+| `random_bytes(count) -> Result<String, String>` | Return `count` cryptographically secure bytes from `getrandom`; negative counts fail. |
+| `base64_encode(data) -> String`, `base64_decode(data) -> Result<String, String>` | Standard Base64 with padding; decoding ignores ASCII whitespace and rejects invalid input. |
+| `sha1_bytes(input) -> String`, `sha1_hex(input) -> String` | Raw 20-byte SHA-1 digest or lowercase hexadecimal digest. |
+| `url_encode(s) -> String`, `url_decode(s) -> String`, `url_decode_form(s) -> String` | Percent-encode unreserved-safe bytes or decode `%XX`; the form variant also maps `+` to space. |
+| `parse_query(query) -> Vec<QueryParam>`, `format_query(params) -> String` | Decode/encode query pairs (`%XX` and `+`); `QueryParam` has `name` and `value`. |
+| `parse_url(raw) -> Result<Url, String>` | Parse an absolute URL into `Url` (`scheme`, `host`, `port`, `path`, `query`, `fragment`), including bracketed IPv6 hosts and default ports. |
+| `url_target(url) -> String`, `url_hostport(url) -> String` | HTTP request target (`path` plus query) and host header value. |
+
+`bytes_slice(s, start, end)` is the binary-safe counterpart of `slice`; it does
+not enforce UTF-8 boundaries and is used for HTTP bodies and WebSocket payloads.
+
+### HTTP/1.1
+
+`HttpHeader { name, value }`, `HttpRequest { method, target, version, headers, body }`
+and `HttpResponse { version, status, reason, headers, body }` are value structs.
+
+| Call | Behavior |
+| --- | --- |
+| `http_header_add(headers, name, value)`, `http_header_set(headers, name, value)` | Return headers with a value appended or replaced (case-insensitive names). |
+| `http_header_get(headers, name) -> Option<String>`, `http_header_has(headers, name)`, `http_header_contains(headers, name, needle_lower)` | Case-insensitive header lookup and substring check on the lowercased value. |
+| `http_build_request(method, target, headers, body) -> String`, `http_build_response(status, reason, headers, body) -> String`, `http_response_text(status, headers, body) -> String` | Serialize messages, adding `Content-Length` when no framing header is present (except 101/204/304 responses). |
+| `parse_http_request(raw)`, `parse_http_response(raw)` | Parse a complete raw message, including `Content-Length` and `Transfer-Encoding: chunked` bodies. |
+| `http_encode_chunked(body) -> String`, `http_decode_chunked(raw) -> Result<String, String>` | Encode/decode chunked transfer bodies. |
+| `http_status_reason(status) -> String` | Standard reason phrase for common status codes. |
+| `http_read_request(stream)`, `http_read_response(stream)` | Read one message from a TCP stream using the same framing rules (responses support close-delimited bodies). |
+| `http_write_response(stream, status, headers, body) -> Result<i64, String>`, `http_write(stream, text) -> Result<i64, String>` | Send a response or raw text on a stream. |
+| `http_client_request(host, port, method, target, headers, body)`, `http_request_url(method, url, headers, body)`, `http_get(url)`, `http_post(url, content_type, body)` | One-shot plain HTTP/1.1 client helpers; `Connection: close` and `Host` are added when absent. Only `http://` URLs are accepted. |
+
+### Server-Sent Events
+
+`SseEvent { event, data, id }`.
+
+| Call | Behavior |
+| --- | --- |
+| `sse_format(data)`, `sse_format_event(event, data)`, `sse_format_with_id(id, event, data)` | Format one SSE event, splitting multiline data into `data:` lines. |
+| `sse_parse(text) -> Vec<SseEvent>` | Parse complete events separated by blank lines; comments and unknown fields are ignored; default event is `message`. |
+| `sse_read_event(stream) -> Result<SseEvent, String>` | Read one SSE event from a stream using line-based framing. |
+
+### WebSocket (RFC 6455)
+
+`WsFrame { fin, opcode, masked, payload }`, `WsMessage { opcode, payload }`,
+`WsClientHandshake { request, key }`; opcode helpers `ws_opcode_text`,
+`ws_opcode_binary`, `ws_opcode_continuation`, `ws_opcode_close`,
+`ws_opcode_ping`, `ws_opcode_pong`.
+
+| Call | Behavior |
+| --- | --- |
+| `ws_accept_key(key) -> String` | Compute `Sec-WebSocket-Accept` from a client key. |
+| `ws_handshake_request(host, path) -> Result<WsClientHandshake, String>`, `ws_accept_response(key) -> String`, `ws_is_upgrade(req)`, `ws_request_key(req)`, `ws_accept_handshake(stream, req)` | Build/validate HTTP upgrade requests and responses. |
+| `ws_encode_frame(opcode, payload, masked, mask_key)`, `ws_parse_frame(data) -> Result<WsFrame, String>` | Pure frame codec with 7/16/64-bit lengths and masking. A masked frame requires a 4-byte key. |
+| `ws_read_frame(stream, expect_masked)`, `ws_write_frame(stream, opcode, payload, masked)` | Stream frame I/O; `expect_masked` is `true` on a server receiving client frames, `false` on a client receiving server frames. |
+| `ws_read_message(stream, expect_masked)` | Assemble fragmented messages, reply to ping with pong, ignore pong, and return close frames to the caller. |
+| `ws_connect(host, port, path) -> Result<i64, String>` | Client convenience: TCP connect, handshake, verify `Sec-WebSocket-Accept`, return the stream. |
+
+Server frames are unmasked and client frames are masked; extensions and
+compression are not negotiated. The [web_chat example](../../examples/web_chat/)
+uses these primitives with the HTTP helpers to run a small two-window chat app.
 
 
 ## tui

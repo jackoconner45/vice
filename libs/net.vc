@@ -95,4 +95,1940 @@ fn resolve_first(host: String) -> Result<String, String> {
             return Result::Err(e);
         }
     }
+} // --- foundational protocol utilities ---
+fn wait_readable(stream: i64, timeout_ms: i64) -> i64 {
+    return net_poll_readable(stream, timeout_ms);
+}
+fn random_bytes(count: i64) -> Result<String, String> {
+    return net_random_bytes(count);
+}
+fn pow2(n: i64) -> i64 {
+    var r = 1;
+    var i = 0;
+    while (i<n) {
+        r = r * 2;
+        i = i + 1;
+    }
+    return r;
+}
+fn u32_and(a: i64, b: i64) -> i64 {
+    var r = 0;
+    var bit = 1;
+    var i = 0;
+    while (i<32) {
+        if ((a / bit) % 2 == 1 &&(b / bit) % 2 == 1) {
+            r = r + bit;
+        }
+        bit = bit * 2;
+        i = i + 1;
+    }
+    return r;
+}
+fn u32_or(a: i64, b: i64) -> i64 {
+    var r = 0;
+    var bit = 1;
+    var i = 0;
+    while (i<32) {
+        if ((a / bit) % 2 == 1 ||(b / bit) % 2 == 1) {
+            r = r + bit;
+        }
+        bit = bit * 2;
+        i = i + 1;
+    }
+    return r;
+}
+fn u32_xor(a: i64, b: i64) -> i64 {
+    var r = 0;
+    var bit = 1;
+    var i = 0;
+    while (i<32) {
+        if ((a / bit) % 2 !=(b / bit) % 2) {
+            r = r + bit;
+        }
+        bit = bit * 2;
+        i = i + 1;
+    }
+    return r;
+}
+fn u32_not(a: i64) -> i64 {
+    return 4294967295 - a;
+}
+fn u32_add(a: i64, b: i64) -> i64 {
+    return(a + b) % 4294967296;
+}
+fn u32_rotl(x: i64, n: i64) -> i64 {
+    var s = n % 32;
+    if (s<0) {
+        s = s + 32;
+    }
+    if (s == 0) {
+        return x;
+    }
+    let left =(x * pow2(s)) % 4294967296;
+    let right = x / pow2(32 - s);
+    return left + right;
+}
+fn u8_xor(a: i64, b: i64) -> i64 {
+    var r = 0;
+    var bit = 1;
+    var i = 0;
+    while (i<8) {
+        if ((a / bit) % 2 !=(b / bit) % 2) {
+            r = r + bit;
+        }
+        bit = bit * 2;
+        i = i + 1;
+    }
+    return r;
+}
+fn ascii_lower(s: String) -> String {
+    let n = len(s);
+    var out: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<n) {
+        let b = byte_at(s, i);
+        if (b >= 65 && b <= 90) {
+            push(out, from_byte(b + 32));
+        } else {
+            push(out, from_byte(b));
+        }
+        i = i + 1;
+    }
+    return join(out, "");
+}
+fn starts_with(s: String, prefix: String) -> bool {
+    let n = len(prefix);
+    if (len(s)<n) {
+        return false;
+    }
+    var i = 0;
+    while (i<n) {
+        if (byte_at(s, i) != byte_at(prefix, i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+fn ends_with(s: String, suffix: String) -> bool {
+    let n = len(suffix);
+    if (len(s)<n) {
+        return false;
+    }
+    let off = len(s) - n;
+    var i = 0;
+    while (i<n) {
+        if (byte_at(s, off + i) != byte_at(suffix, i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+fn find_sub_from(s: String, needle: String, start: i64) -> i64 {
+    let n = len(s);
+    let m = len(needle);
+    if (m == 0) {
+        return start;
+    }
+    var i = start;
+    while (i + m <= n) {
+        var j = 0;
+        var ok = true;
+        while (j<m) {
+            if (byte_at(s, i + j) != byte_at(needle, j)) {
+                ok = false;
+                j = m;
+            } else {
+                j = j + 1;
+            }
+        }
+        if (ok) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn find_sub(s: String, needle: String) -> i64 {
+    return find_sub_from(s, needle, 0);
+}
+fn find_byte_from(s: String, b: i64, start: i64) -> i64 {
+    let n = len(s);
+    var i = start;
+    while (i<n) {
+        if (byte_at(s, i) == b) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn trim_ascii_ws(s: String) -> String {
+    var start = 0;
+    let n = len(s);
+    var end = n;
+    var scanning = true;
+    while (scanning && start<end) {
+        let b = byte_at(s, start);
+        if (b == 32 || b == 9 || b == 13 || b == 10) {
+            start = start + 1;
+        } else {
+            scanning = false;
+        }
+    }
+    scanning = true;
+    while (scanning && end> start) {
+        let b = byte_at(s, end - 1);
+        if (b == 32 || b == 9 || b == 13 || b == 10) {
+            end = end - 1;
+        } else {
+            scanning = false;
+        }
+    }
+    return bytes_slice(s, start, end);
+}
+fn base64_char(idx: i64) -> String {
+    if (idx<26) {
+        return from_byte(65 + idx);
+    }
+    if (idx<52) {
+        return from_byte(97 + idx - 26);
+    }
+    if (idx<62) {
+        return from_byte(48 + idx - 52);
+    }
+    if (idx == 62) {
+        return "+";
+    }
+    return "/";
+}
+fn base64_value(b: i64) -> i64 {
+    if (b >= 65 && b <= 90) {
+        return b - 65;
+    }
+    if (b >= 97 && b <= 122) {
+        return b - 97 + 26;
+    }
+    if (b >= 48 && b <= 57) {
+        return b - 48 + 52;
+    }
+    if (b == 43) {
+        return 62;
+    }
+    if (b == 47) {
+        return 63;
+    }
+    return- 1;
+}
+fn base64_encode(data: String) -> String {
+    let n = len(data);
+    var out: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<n) {
+        let b0 = byte_at(data, i);
+        var b1 = 0;
+        var b2 = 0;
+        var have1 = false;
+        var have2 = false;
+        if (i + 1<n) {
+            b1 = byte_at(data, i + 1);
+            have1 = true;
+        }
+        if (i + 2<n) {
+            b2 = byte_at(data, i + 2);
+            have2 = true;
+        }
+        let c0 = b0 / 4;
+        let c1 =(b0 % 4) * 16 + b1 / 16;
+        let c2 =(b1 % 16) * 4 + b2 / 64;
+        let c3 = b2 % 64;
+        push(out, base64_char(c0));
+        push(out, base64_char(c1));
+        if (!have1) {
+            push(out, "=");
+            push(out, "=");
+        } else if (!have2) {
+            push(out, base64_char(c2));
+            push(out, "=");
+        } else {
+            push(out, base64_char(c2));
+            push(out, base64_char(c3));
+        }
+        i = i + 3;
+    }
+    return join(out, "");
+}
+fn base64_decode(data: String) -> Result<String, String> {
+    var vals: Vec<i64> = Vec::new();
+    var i = 0;
+    let n = len(data);
+    while (i<n) {
+        let b = byte_at(data, i);
+        if (b == 32 || b == 9 || b == 10 || b == 13) {
+            i = i + 1;
+        } else if (b == 61) {
+            push(vals, - 2);
+            i = i + 1;
+        } else {
+            let v = base64_value(b);
+            if (v<0) {
+                return Result::Err("invalid base64 character");
+            }
+            push(vals, v);
+            i = i + 1;
+        }
+    }
+    let m = len(vals);
+    if (m == 0) {
+        return Result::Ok("");
+    }
+    if (m % 4 != 0) {
+        return Result::Err("invalid base64 length");
+    }
+    var out: Vec<String> = Vec::new();
+    var p = 0;
+    while (p<m) {
+        let v0 = vals[p];
+        let v1 = vals[p + 1];
+        let v2 = vals[p + 2];
+        let v3 = vals[p + 3];
+        if (v0<0 || v1<0) {
+            return Result::Err("invalid base64 padding");
+        }
+        if (v2 ==- 2 && v3 ==- 2) {
+            push(out, from_byte(v0 * 4 + v1 / 16));
+            if (p + 4 != m) {
+                return Result::Err("invalid base64 padding");
+            }
+        } else if (v3 ==- 2) {
+            if (v2<0) {
+                return Result::Err("invalid base64 padding");
+            }
+            push(out, from_byte(v0 * 4 + v1 / 16));
+            push(out, from_byte((v1 % 16) * 16 + v2 / 4));
+            if (p + 4 != m) {
+                return Result::Err("invalid base64 padding");
+            }
+        } else {
+            if (v2<0 || v3<0) {
+                return Result::Err("invalid base64 padding");
+            }
+            push(out, from_byte(v0 * 4 + v1 / 16));
+            push(out, from_byte((v1 % 16) * 16 + v2 / 4));
+            push(out, from_byte((v2 % 4) * 64 + v3));
+        }
+        p = p + 4;
+    }
+    return Result::Ok(join(out, ""));
+}
+fn append_u32_be(parts_in: Vec<String>, v: i64) -> Vec<String> {
+    var parts = parts_in;
+    push(parts, from_byte((v / 16777216) % 256));
+    push(parts, from_byte((v / 65536) % 256));
+    push(parts, from_byte((v / 256) % 256));
+    push(parts, from_byte(v % 256));
+    return parts;
+}
+fn sha1_bytes(input: String) -> String {
+    let n = len(input);
+    let bit_len = n * 8;
+    var padded: Vec<String> = Vec::new();
+    push(padded, input);
+    push(padded, from_byte(128));
+    let rem =(n + 1) % 64;
+    var pad_zeros = 0;
+    if (rem <= 56) {
+        pad_zeros = 56 - rem;
+    } else {
+        pad_zeros = 120 - rem;
+    }
+    var i = 0;
+    while (i<pad_zeros) {
+        push(padded, from_byte(0));
+        i = i + 1;
+    }
+    var shift = 56;
+    while (shift >= 0) {
+        push(padded, from_byte((bit_len / pow2(shift)) % 256));
+        shift = shift - 8;
+    }
+    let data = join(padded, "");
+    var h0 = 1732584193;
+    var h1 = 4023233417;
+    var h2 = 2562383102;
+    var h3 = 271733878;
+    var h4 = 3285377520;
+    var off = 0;
+    let total = len(data);
+    while (off<total) {
+        var w: Vec<i64> = Vec::new();
+        var j = 0;
+        while (j<16) {
+            var word = 0;
+            var k = 0;
+            while (k<4) {
+                word = word * 256 + byte_at(data, off + j * 4 + k);
+                k = k + 1;
+            }
+            push(w, word);
+            j = j + 1;
+        }
+        var j2 = 16;
+        while (j2<80) {
+            let v = u32_xor(u32_xor(w[j2 - 3], w[j2 - 8]), u32_xor(w[j2 - 14], w[j2 - 16]));
+            push(w, u32_rotl(v, 1));
+            j2 = j2 + 1;
+        }
+        var a = h0;
+        var b = h1;
+        var c = h2;
+        var d = h3;
+        var e = h4;
+        var r = 0;
+        while (r<80) {
+            var f = 0;
+            var kconst = 0;
+            if (r<20) {
+                f = u32_or(u32_and(b, c), u32_and(u32_not(b), d));
+                kconst = 1518500249;
+            } else if (r<40) {
+                f = u32_xor(u32_xor(b, c), d);
+                kconst = 1859775393;
+            } else if (r<60) {
+                f = u32_or(u32_or(u32_and(b, c), u32_and(b, d)), u32_and(c, d));
+                kconst = 2400959708;
+            } else {
+                f = u32_xor(u32_xor(b, c), d);
+                kconst = 3395469782;
+            }
+            let temp = u32_add(u32_add(u32_add(u32_add(u32_rotl(a, 5), f), e), kconst), w[r]);
+            e = d;
+            d = c;
+            c = u32_rotl(b, 30);
+            b = a;
+            a = temp;
+            r = r + 1;
+        }
+        h0 = u32_add(h0, a);
+        h1 = u32_add(h1, b);
+        h2 = u32_add(h2, c);
+        h3 = u32_add(h3, d);
+        h4 = u32_add(h4, e);
+        off = off + 64;
+    }
+    var out: Vec<String> = Vec::new();
+    out = append_u32_be(out, h0);
+    out = append_u32_be(out, h1);
+    out = append_u32_be(out, h2);
+    out = append_u32_be(out, h3);
+    out = append_u32_be(out, h4);
+    return join(out, "");
+}
+fn sha1_hex(input: String) -> String {
+    let digest = sha1_bytes(input);
+    var out: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(digest)) {
+        let b = byte_at(digest, i);
+        push(out, hex_digit_lower(b / 16));
+        push(out, hex_digit_lower(b % 16));
+        i = i + 1;
+    }
+    return join(out, "");
+}
+fn hex_digit_lower(n: i64) -> String {
+    if (n<10) {
+        return from_byte(48 + n);
+    }
+    return from_byte(87 + n);
+}
+fn hex_digit_upper(n: i64) -> String {
+    if (n<10) {
+        return from_byte(48 + n);
+    }
+    return from_byte(55 + n);
+}
+fn hex_value(b: i64) -> i64 {
+    if (b >= 48 && b <= 57) {
+        return b - 48;
+    }
+    if (b >= 65 && b <= 70) {
+        return b - 55;
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87;
+    }
+    return- 1;
+}
+fn is_unreserved(b: i64) -> bool {
+    if (b >= 65 && b <= 90) {
+        return true;
+    }
+    if (b >= 97 && b <= 122) {
+        return true;
+    }
+    if (b >= 48 && b <= 57) {
+        return true;
+    }
+    return b == 45 || b == 95 || b == 46 || b == 126;
+}
+fn url_encode(s: String) -> String {
+    let n = len(s);
+    var out: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<n) {
+        let b = byte_at(s, i);
+        if (is_unreserved(b)) {
+            push(out, from_byte(b));
+        } else {
+            push(out, from_byte(37));
+            push(out, hex_digit_upper(b / 16));
+            push(out, hex_digit_upper(b % 16));
+        }
+        i = i + 1;
+    }
+    return join(out, "");
+}
+fn url_decode_impl(s: String, plus_space: bool) -> String {
+    let n = len(s);
+    var out: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<n) {
+        let b = byte_at(s, i);
+        if (plus_space && b == 43) {
+            push(out, " ");
+            i = i + 1;
+        } else if (b == 37 && i + 2<n) {
+            let h = hex_value(byte_at(s, i + 1));
+            let l = hex_value(byte_at(s, i + 2));
+            if (h >= 0 && l >= 0) {
+                push(out, from_byte(h * 16 + l));
+                i = i + 3;
+            } else {
+                push(out, from_byte(b));
+                i = i + 1;
+            }
+        } else {
+            push(out, from_byte(b));
+            i = i + 1;
+        }
+    }
+    return join(out, "");
+}
+fn url_decode(s: String) -> String {
+    return url_decode_impl(s, false);
+}
+fn url_decode_form(s: String) -> String {
+    return url_decode_impl(s, true);
+}
+struct QueryParam {
+    name: String, value: String,
+}
+fn parse_query(q: String) -> Vec<QueryParam> {
+    var query = q;
+    if (len(query)> 0 && byte_at(query, 0) == 63) {
+        query = bytes_slice(query, 1, len(query));
+    }
+    var out: Vec<QueryParam> = Vec::new();
+    let n = len(query);
+    if (n == 0) {
+        return out;
+    }
+    var start = 0;
+    var i = 0;
+    while (i <= n) {
+        if (i == n || byte_at(query, i) == 38) {
+            if (i> start) {
+                let field = bytes_slice(query, start, i);
+                let eq = find_byte_from(field, 61, 0);
+                if (eq<0) {
+                    push(out, QueryParam {
+                        name: url_decode_form(field), value: ""
+                    });
+                } else {
+                    push(out, QueryParam {
+                        name: url_decode_form(bytes_slice(field, 0, eq)), value: url_decode_form(bytes_slice(field, eq + 1, len(field)))
+                    });
+                }
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+fn format_query(params: Vec<QueryParam>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(params)) {
+        push(parts, url_encode(params[i].name) + "=" + url_encode(params[i].value));
+        i = i + 1;
+    }
+    return join(parts, "&");
+}
+struct Url {
+    scheme: String, host: String, port: i64, path: String, query: String, fragment: String,
+}
+fn default_port(scheme: String) -> i64 {
+    if (scheme == "http" || scheme == "ws") {
+        return 80;
+    }
+    if (scheme == "https" || scheme == "wss") {
+        return 443;
+    }
+    return 0;
+}
+fn parse_url(raw: String) -> Result<Url, String> {
+    let sep = find_sub(raw, "://");
+    if (sep <= 0) {
+        return Result::Err("URL is missing scheme");
+    }
+    let scheme = ascii_lower(bytes_slice(raw, 0, sep));
+    let n = len(raw);
+    var pos = sep + 3;
+    var auth_end = pos;
+    var scanning = true;
+    while (scanning && auth_end<n) {
+        let c = byte_at(raw, auth_end);
+        if (c == 47 || c == 63 || c == 35) {
+            scanning = false;
+        } else {
+            auth_end = auth_end + 1;
+        }
+    }
+    let authority = bytes_slice(raw, pos, auth_end);
+    let at = find_byte_from(authority, 64, 0);
+    var hostport = authority;
+    if (at >= 0) {
+        hostport = bytes_slice(authority, at + 1, len(authority));
+    }
+    var host = "";
+    var port_str = "";
+    var has_port = false;
+    if (len(hostport)> 0 && byte_at(hostport, 0) == 91) {
+        let close = find_byte_from(hostport, 93, 1);
+        if (close<0) {
+            return Result::Err("unterminated IPv6 host");
+        }
+        host = bytes_slice(hostport, 1, close);
+        if (close + 1<len(hostport)) {
+            if (byte_at(hostport, close + 1) != 58) {
+                return Result::Err("invalid URL host");
+            }
+            port_str = bytes_slice(hostport, close + 2, len(hostport));
+            has_port = true;
+        }
+    } else {
+        let colon = find_byte_from(hostport, 58, 0);
+        if (colon >= 0) {
+            host = bytes_slice(hostport, 0, colon);
+            port_str = bytes_slice(hostport, colon + 1, len(hostport));
+            has_port = true;
+        } else {
+            host = hostport;
+        }
+    }
+    if (len(host) == 0) {
+        return Result::Err("URL is missing host");
+    }
+    var port = default_port(scheme);
+    if (has_port) {
+        match (to_i64(port_str)) {
+            Option::Some(p) => {
+                if (p<1 || p> 65535) {
+                    return Result::Err("invalid URL port");
+                }
+                port = p;
+            }
+            Option::None => {
+                return Result::Err("invalid URL port");
+            }
+        }
+    }
+    var path = "/";
+    var query = "";
+    var fragment = "";
+    var p = auth_end;
+    if (p<n && byte_at(raw, p) == 47) {
+        var pend = p;
+        while (pend<n && byte_at(raw, pend) != 63 && byte_at(raw, pend) != 35) {
+            pend = pend + 1;
+        }
+        path = bytes_slice(raw, p, pend);
+        p = pend;
+    }
+    if (p<n && byte_at(raw, p) == 63) {
+        var qend = p + 1;
+        while (qend<n && byte_at(raw, qend) != 35) {
+            qend = qend + 1;
+        }
+        query = bytes_slice(raw, p + 1, qend);
+        p = qend;
+    }
+    if (p<n && byte_at(raw, p) == 35) {
+        fragment = bytes_slice(raw, p + 1, n);
+    }
+    return Result::Ok(Url {
+        scheme: scheme, host: host, port: port, path: path, query: query, fragment: fragment
+    });
+}
+fn url_target(u: Url) -> String {
+    if (len(u.query) == 0) {
+        return u.path;
+    }
+    return u.path + "?" + u.query;
+}
+fn url_hostport(u: Url) -> String {
+    if (find_sub(u.host, ":") >= 0) {
+        return "[" + u.host + "]:" + to_string(u.port);
+    }
+    return u.host + ":" + to_string(u.port);
+} // --- stream and HTTP helpers ---
+fn read_exact(stream: i64, n: i64) -> Result<String, String> {
+    if (n<0) {
+        return Result::Err("negative read length");
+    }
+    if (n == 0) {
+        return Result::Ok("");
+    }
+    var parts: Vec<String> = Vec::new();
+    var rem = n;
+    while (rem> 0) {
+        match (tcp_read(stream, rem)) {
+            Result::Ok(chunk) => {
+                if (len(chunk) == 0) {
+                    return Result::Err("unexpected end of stream");
+                }
+                push(parts, chunk);
+                rem = rem - len(chunk);
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    return Result::Ok(join(parts, ""));
+}
+fn read_line_lf(stream: i64) -> Result<String, String> {
+    var parts: Vec<String> = Vec::new();
+    var done = false;
+    while (!done) {
+        match (tcp_read(stream, 1)) {
+            Result::Ok(c) => {
+                if (len(c) == 0) {
+                    return Result::Err("unexpected end of stream");
+                }
+                if (byte_at(c, 0) == 10) {
+                    done = true;
+                } else {
+                    push(parts, c);
+                }
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    var line = join(parts, "");
+    if (len(line)> 0 && byte_at(line, len(line) - 1) == 13) {
+        line = bytes_slice(line, 0, len(line) - 1);
+    }
+    return Result::Ok(line);
+}
+fn read_http_head(stream: i64) -> Result<String, String> {
+    var parts: Vec<String> = Vec::new();
+    var total = 0;
+    var done = false;
+    while (!done) {
+        match (read_line_lf(stream)) {
+            Result::Ok(line) => {
+                total = total + len(line) + 2;
+                if (total> 1048576) {
+                    return Result::Err("HTTP headers too large");
+                }
+                if (len(line) == 0) {
+                    done = true;
+                } else {
+                    push(parts, line);
+                }
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    return Result::Ok(join(parts, "\r\n") + "\r\n\r\n");
+}
+fn parse_hex_i64(s: String) -> Option<i64> {
+    if (len(s) == 0) {
+        return Option::None;
+    }
+    var v = 0;
+    var i = 0;
+    while (i<len(s)) {
+        let h = hex_value(byte_at(s, i));
+        if (h<0) {
+            return Option::None;
+        }
+        v = v * 16 + h;
+        i = i + 1;
+    }
+    return Option::Some(v);
+}
+fn to_hex_lower(n: i64) -> String {
+    if (n == 0) {
+        return "0";
+    }
+    var digits: Vec<String> = Vec::new();
+    var v = n;
+    while (v> 0) {
+        push(digits, hex_digit_lower(v % 16));
+        v = v / 16;
+    }
+    var out: Vec<String> = Vec::new();
+    var i = len(digits);
+    while (i> 0) {
+        i = i - 1;
+        push(out, digits[i]);
+    }
+    return join(out, "");
+}
+fn http_encode_chunked(body: String) -> String {
+    let n = len(body);
+    if (n == 0) {
+        return "0\r\n\r\n";
+    }
+    var out: Vec<String> = Vec::new();
+    var pos = 0;
+    while (pos<n) {
+        var end = pos + 4096;
+        if (end> n) {
+            end = n;
+        }
+        push(out, to_hex_lower(end - pos) + "\r\n" + bytes_slice(body, pos, end) + "\r\n");
+        pos = end;
+    }
+    push(out, "0\r\n\r\n");
+    return join(out, "");
+}
+fn http_decode_chunked(raw: String) -> Result<String, String> {
+    var parts: Vec<String> = Vec::new();
+    let n = len(raw);
+    var pos = 0;
+    var done = false;
+    while (!done) {
+        let lf = find_byte_from(raw, 10, pos);
+        if (lf<0) {
+            return Result::Err("incomplete chunked body");
+        }
+        var end = lf;
+        if (end> pos && byte_at(raw, end - 1) == 13) {
+            end = end - 1;
+        }
+        var size_line = bytes_slice(raw, pos, end);
+        let semi = find_byte_from(size_line, 59, 0);
+        if (semi >= 0) {
+            size_line = bytes_slice(size_line, 0, semi);
+        }
+        size_line = trim_ascii_ws(size_line);
+        match (parse_hex_i64(size_line)) {
+            Option::Some(size) => {
+                pos = lf + 1;
+                if (size == 0) {
+                    done = true;
+                } else {
+                    if (pos + size> n) {
+                        return Result::Err("truncated chunk");
+                    }
+                    push(parts, bytes_slice(raw, pos, pos + size));
+                    pos = pos + size;
+                    if (pos<n && byte_at(raw, pos) == 13) {
+                        pos = pos + 1;
+                    }
+                    if (pos<n && byte_at(raw, pos) == 10) {
+                        pos = pos + 1;
+                    }
+                }
+            }
+            Option::None => {
+                return Result::Err("invalid chunk size");
+            }
+        }
+    }
+    return Result::Ok(join(parts, ""));
+}
+fn http_read_chunked_body(stream: i64) -> Result<String, String> {
+    var parts: Vec<String> = Vec::new();
+    var done = false;
+    while (!done) {
+        match (read_line_lf(stream)) {
+            Result::Ok(line) => {
+                var size_line = line;
+                let semi = find_byte_from(size_line, 59, 0);
+                if (semi >= 0) {
+                    size_line = bytes_slice(size_line, 0, semi);
+                }
+                size_line = trim_ascii_ws(size_line);
+                match (parse_hex_i64(size_line)) {
+                    Option::Some(size) => {
+                        if (size == 0) {
+                            var trailers = true;
+                            while (trailers) {
+                                match (read_line_lf(stream)) {
+                                    Result::Ok(tl) => {
+                                        if (len(tl) == 0) {
+                                            trailers = false;
+                                        }
+                                    }
+                                    Result::Err(e) => {
+                                        return Result::Err(e);
+                                    }
+                                }
+                            }
+                            done = true;
+                        } else {
+                            match (read_exact(stream, size)) {
+                                Result::Ok(chunk) => {
+                                    push(parts, chunk);
+                                }
+                                Result::Err(e) => {
+                                    return Result::Err(e);
+                                }
+                            }
+                            match (read_line_lf(stream)) {
+                                Result::Ok(_) => {
+                                }
+                                Result::Err(e) => {
+                                    return Result::Err(e);
+                                }
+                            }
+                        }
+                    }
+                    Option::None => {
+                        return Result::Err("invalid chunk size");
+                    }
+                }
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    return Result::Ok(join(parts, ""));
+}
+struct HttpHeader {
+    name: String, value: String,
+}
+struct HttpRequest {
+    method: String, target: String, version: String, headers: Vec<HttpHeader>, body: String,
+}
+struct HttpResponse {
+    version: String, status: i64, reason: String, headers: Vec<HttpHeader>, body: String,
+}
+fn http_header_add(headers_in: Vec<HttpHeader>, name: String, value: String) -> Vec<HttpHeader> {
+    var headers = headers_in;
+    push(headers, HttpHeader {
+        name: name, value: value
+    });
+    return headers;
+}
+fn http_header_get(headers: Vec<HttpHeader>, name: String) -> Option<String> {
+    let target = ascii_lower(name);
+    var i = 0;
+    while (i<len(headers)) {
+        if (ascii_lower(headers[i].name) == target) {
+            return Option::Some(headers[i].value);
+        }
+        i = i + 1;
+    }
+    return Option::None;
+}
+fn http_header_has(headers: Vec<HttpHeader>, name: String) -> bool {
+    match (http_header_get(headers, name)) {
+        Option::Some(_) => {
+            return true;
+        }
+        Option::None => {
+            return false;
+        }
+    }
+}
+fn http_header_contains(headers: Vec<HttpHeader>, name: String, needle_lower: String) -> bool {
+    match (http_header_get(headers, name)) {
+        Option::Some(v) => {
+            return find_sub(ascii_lower(v), needle_lower) >= 0;
+        }
+        Option::None => {
+            return false;
+        }
+    }
+}
+fn http_header_set(headers_in: Vec<HttpHeader>, name: String, value: String) -> Vec<HttpHeader> {
+    var out: Vec<HttpHeader> = Vec::new();
+    var replaced = false;
+    var i = 0;
+    let target = ascii_lower(name);
+    while (i<len(headers_in)) {
+        let h = headers_in[i];
+        if (ascii_lower(h.name) == target) {
+            if (!replaced) {
+                push(out, HttpHeader {
+                    name: h.name, value: value
+                });
+                replaced = true;
+            }
+        } else {
+            push(out, h);
+        }
+        i = i + 1;
+    }
+    if (!replaced) {
+        push(out, HttpHeader {
+            name: name, value: value
+        });
+    }
+    return out;
+}
+fn split_header_lines(s: String) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    var start = 0;
+    var i = 0;
+    let n = len(s);
+    while (i<n) {
+        if (byte_at(s, i) == 10) {
+            var end = i;
+            if (end> start && byte_at(s, end - 1) == 13) {
+                end = end - 1;
+            }
+            push(out, bytes_slice(s, start, end));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if (start<n) {
+        push(out, bytes_slice(s, start, n));
+    }
+    return out;
+}
+fn parse_headers_block(lines: Vec<String>, start: i64) -> Result<Vec<HttpHeader>, String> {
+    var headers: Vec<HttpHeader> = Vec::new();
+    var i = start;
+    while (i<len(lines)) {
+        let line = lines[i];
+        if (len(line) == 0) {
+            i = len(lines);
+        } else {
+            let colon = find_byte_from(line, 58, 0);
+            if (colon <= 0) {
+                return Result::Err("invalid HTTP header line");
+            }
+            let name = trim_ascii_ws(bytes_slice(line, 0, colon));
+            let value = trim_ascii_ws(bytes_slice(line, colon + 1, len(line)));
+            push(headers, HttpHeader {
+                name: name, value: value
+            });
+            i = i + 1;
+        }
+    }
+    return Result::Ok(headers);
+}
+fn parse_request_head(head: String) -> Result<HttpRequest, String> {
+    let lines = split_header_lines(head);
+    if (len(lines) == 0 || len(lines[0]) == 0) {
+        return Result::Err("missing HTTP request line");
+    }
+    let first = lines[0];
+    let sp1 = find_byte_from(first, 32, 0);
+    if (sp1 <= 0) {
+        return Result::Err("invalid HTTP request line");
+    }
+    let sp2 = find_byte_from(first, 32, sp1 + 1);
+    if (sp2 <= sp1) {
+        return Result::Err("invalid HTTP request line");
+    }
+    let method = bytes_slice(first, 0, sp1);
+    let target = bytes_slice(first, sp1 + 1, sp2);
+    let version = trim_ascii_ws(bytes_slice(first, sp2 + 1, len(first)));
+    match (parse_headers_block(lines, 1)) {
+        Result::Ok(headers) => {
+            return Result::Ok(HttpRequest {
+                method: method, target: target, version: version, headers: headers, body: ""
+            });
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn parse_response_head(head: String) -> Result<HttpResponse, String> {
+    let lines = split_header_lines(head);
+    if (len(lines) == 0 || len(lines[0]) == 0) {
+        return Result::Err("missing HTTP status line");
+    }
+    let first = lines[0];
+    let sp1 = find_byte_from(first, 32, 0);
+    if (sp1 <= 0) {
+        return Result::Err("invalid HTTP status line");
+    }
+    let version = bytes_slice(first, 0, sp1);
+    let rest = trim_ascii_ws(bytes_slice(first, sp1 + 1, len(first)));
+    let sp2 = find_byte_from(rest, 32, 0);
+    var status_str = rest;
+    var reason = "";
+    if (sp2 >= 0) {
+        status_str = bytes_slice(rest, 0, sp2);
+        reason = trim_ascii_ws(bytes_slice(rest, sp2 + 1, len(rest)));
+    }
+    var status = 0;
+    match (to_i64(status_str)) {
+        Option::Some(n) => {
+            status = n;
+        }
+        Option::None => {
+            return Result::Err("invalid HTTP status code");
+        }
+    }
+    match (parse_headers_block(lines, 1)) {
+        Result::Ok(headers) => {
+            return Result::Ok(HttpResponse {
+                version: version, status: status, reason: reason, headers: headers, body: ""
+            });
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn http_head_sep(raw: String) -> i64 {
+    let a = find_sub(raw, "\r\n\r\n");
+    if (a >= 0) {
+        return a + 4;
+    }
+    let b = find_sub(raw, "\n\n");
+    if (b >= 0) {
+        return b + 2;
+    }
+    return- 1;
+}
+fn http_body_from_raw(headers: Vec<HttpHeader>, raw: String) -> Result<String, String> {
+    if (http_header_contains(headers, "Transfer-Encoding", "chunked")) {
+        return http_decode_chunked(raw);
+    }
+    match (http_header_get(headers, "Content-Length")) {
+        Option::Some(v) => {
+            match (to_i64(trim_ascii_ws(v))) {
+                Option::Some(n) => {
+                    if (n<0) {
+                        return Result::Err("invalid Content-Length");
+                    }
+                    if (len(raw)<n) {
+                        return Result::Err("truncated HTTP body");
+                    }
+                    return Result::Ok(bytes_slice(raw, 0, n));
+                }
+                Option::None => {
+                    return Result::Err("invalid Content-Length");
+                }
+            }
+        }
+        Option::None => {
+            return Result::Ok(raw);
+        }
+    }
+}
+fn parse_http_request(raw: String) -> Result<HttpRequest, String> {
+    let sep = http_head_sep(raw);
+    if (sep<0) {
+        return Result::Err("incomplete HTTP message");
+    }
+    let head = bytes_slice(raw, 0, sep);
+    let raw_body = bytes_slice(raw, sep, len(raw));
+    match (parse_request_head(head)) {
+        Result::Ok(req) => {
+            var r = req;
+            match (http_body_from_raw(r.headers, raw_body)) {
+                Result::Ok(body) => {
+                    r.body = body;
+                    return Result::Ok(r);
+                }
+                Result::Err(e) => {
+                    return Result::Err(e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn parse_http_response(raw: String) -> Result<HttpResponse, String> {
+    let sep = http_head_sep(raw);
+    if (sep<0) {
+        return Result::Err("incomplete HTTP message");
+    }
+    let head = bytes_slice(raw, 0, sep);
+    let raw_body = bytes_slice(raw, sep, len(raw));
+    match (parse_response_head(head)) {
+        Result::Ok(resp) => {
+            var r = resp;
+            match (http_body_from_raw(r.headers, raw_body)) {
+                Result::Ok(body) => {
+                    r.body = body;
+                    return Result::Ok(r);
+                }
+                Result::Err(e) => {
+                    return Result::Err(e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn http_status_reason(status: i64) -> String {
+    if (status == 101) {
+        return "Switching Protocols";
+    }
+    if (status == 200) {
+        return "OK";
+    }
+    if (status == 201) {
+        return "Created";
+    }
+    if (status == 202) {
+        return "Accepted";
+    }
+    if (status == 204) {
+        return "No Content";
+    }
+    if (status == 206) {
+        return "Partial Content";
+    }
+    if (status == 301) {
+        return "Moved Permanently";
+    }
+    if (status == 302) {
+        return "Found";
+    }
+    if (status == 304) {
+        return "Not Modified";
+    }
+    if (status == 400) {
+        return "Bad Request";
+    }
+    if (status == 401) {
+        return "Unauthorized";
+    }
+    if (status == 403) {
+        return "Forbidden";
+    }
+    if (status == 404) {
+        return "Not Found";
+    }
+    if (status == 405) {
+        return "Method Not Allowed";
+    }
+    if (status == 409) {
+        return "Conflict";
+    }
+    if (status == 411) {
+        return "Length Required";
+    }
+    if (status == 413) {
+        return "Payload Too Large";
+    }
+    if (status == 414) {
+        return "URI Too Long";
+    }
+    if (status == 415) {
+        return "Unsupported Media Type";
+    }
+    if (status == 426) {
+        return "Upgrade Required";
+    }
+    if (status == 429) {
+        return "Too Many Requests";
+    }
+    if (status == 500) {
+        return "Internal Server Error";
+    }
+    if (status == 501) {
+        return "Not Implemented";
+    }
+    if (status == 502) {
+        return "Bad Gateway";
+    }
+    if (status == 503) {
+        return "Service Unavailable";
+    }
+    if (status == 504) {
+        return "Gateway Timeout";
+    }
+    return "Unknown";
+}
+fn http_header_lines(headers: Vec<HttpHeader>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(headers)) {
+        push(parts, headers[i].name + ": " + headers[i].value + "\r\n");
+        i = i + 1;
+    }
+    return join(parts, "");
+}
+fn http_build_request(method: String, target: String, headers_in: Vec<HttpHeader>, body: String) -> String {
+    var headers = headers_in;
+    if (!http_header_has(headers, "Content-Length") && !http_header_has(headers, "Transfer-Encoding")) {
+        headers = http_header_set(headers, "Content-Length", to_string(len(body)));
+    }
+    return method + " " + target + " HTTP/1.1\r\n" + http_header_lines(headers) + "\r\n" + body;
+}
+fn http_build_response(status: i64, reason_in: String, headers_in: Vec<HttpHeader>, body: String) -> String {
+    var headers = headers_in;
+    var reason = reason_in;
+    if (len(reason) == 0) {
+        reason = http_status_reason(status);
+    }
+    let special = status == 101 || status == 204 || status == 304;
+    if (!special && !http_header_has(headers, "Content-Length") && !http_header_has(headers, "Transfer-Encoding")) {
+        headers = http_header_set(headers, "Content-Length", to_string(len(body)));
+    }
+    return "HTTP/1.1 " + to_string(status) + " " + reason + "\r\n" + http_header_lines(headers) + "\r\n" + body;
+}
+fn http_response_text(status: i64, headers: Vec<HttpHeader>, body: String) -> String {
+    return http_build_response(status, "", headers, body);
+}
+fn http_write(stream: i64, text: String) -> Result<i64, String> {
+    return tcp_write(stream, text);
+}
+fn http_write_response(stream: i64, status: i64, headers: Vec<HttpHeader>, body: String) -> Result<i64, String> {
+    return tcp_write(stream, http_response_text(status, headers, body));
+}
+fn http_read_request(stream: i64) -> Result<HttpRequest, String> {
+    match (read_http_head(stream)) {
+        Result::Ok(head) => {
+            match (parse_request_head(head)) {
+                Result::Ok(req) => {
+                    var r = req;
+                    if (http_header_contains(r.headers, "Transfer-Encoding", "chunked")) {
+                        match (http_read_chunked_body(stream)) {
+                            Result::Ok(body) => {
+                                r.body = body;
+                                return Result::Ok(r);
+                            }
+                            Result::Err(e) => {
+                                return Result::Err(e);
+                            }
+                        }
+                    }
+                    match (http_header_get(r.headers, "Content-Length")) {
+                        Option::Some(v) => {
+                            match (to_i64(trim_ascii_ws(v))) {
+                                Option::Some(len_body) => {
+                                    if (len_body<0) {
+                                        return Result::Err("invalid Content-Length");
+                                    }
+                                    if (len_body> 0) {
+                                        match (read_exact(stream, len_body)) {
+                                            Result::Ok(body) => {
+                                                r.body = body;
+                                                return Result::Ok(r);
+                                            }
+                                            Result::Err(e) => {
+                                                return Result::Err(e);
+                                            }
+                                        }
+                                    }
+                                    return Result::Ok(r);
+                                }
+                                Option::None => {
+                                    return Result::Err("invalid Content-Length");
+                                }
+                            }
+                        }
+                        Option::None => {
+                            return Result::Ok(r);
+                        }
+                    }
+                }
+                Result::Err(e) => {
+                    return Result::Err(e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn http_read_response(stream: i64) -> Result<HttpResponse, String> {
+    match (read_http_head(stream)) {
+        Result::Ok(head) => {
+            match (parse_response_head(head)) {
+                Result::Ok(resp) => {
+                    var r = resp;
+                    if (r.status == 101 || r.status == 204 || r.status == 304) {
+                        return Result::Ok(r);
+                    }
+                    if (http_header_contains(r.headers, "Transfer-Encoding", "chunked")) {
+                        match (http_read_chunked_body(stream)) {
+                            Result::Ok(body) => {
+                                r.body = body;
+                                return Result::Ok(r);
+                            }
+                            Result::Err(e) => {
+                                return Result::Err(e);
+                            }
+                        }
+                    }
+                    match (http_header_get(r.headers, "Content-Length")) {
+                        Option::Some(v) => {
+                            match (to_i64(trim_ascii_ws(v))) {
+                                Option::Some(len_body) => {
+                                    if (len_body<0) {
+                                        return Result::Err("invalid Content-Length");
+                                    }
+                                    if (len_body> 0) {
+                                        match (read_exact(stream, len_body)) {
+                                            Result::Ok(body) => {
+                                                r.body = body;
+                                                return Result::Ok(r);
+                                            }
+                                            Result::Err(e) => {
+                                                return Result::Err(e);
+                                            }
+                                        }
+                                    }
+                                    return Result::Ok(r);
+                                }
+                                Option::None => {
+                                    return Result::Err("invalid Content-Length");
+                                }
+                            }
+                        }
+                        Option::None => {
+                            var parts: Vec<String> = Vec::new();
+                            var done = false;
+                            while (!done) {
+                                match (tcp_read(stream, 4096)) {
+                                    Result::Ok(chunk) => {
+                                        if (len(chunk) == 0) {
+                                            done = true;
+                                        } else {
+                                            push(parts, chunk);
+                                        }
+                                    }
+                                    Result::Err(e) => {
+                                        return Result::Err(e);
+                                    }
+                                }
+                            }
+                            r.body = join(parts, "");
+                            return Result::Ok(r);
+                        }
+                    }
+                }
+                Result::Err(e) => {
+                    return Result::Err(e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn http_client_request(host: String, port: i64, method: String, target: String, headers_in: Vec<HttpHeader>, body: String) -> Result<HttpResponse, String> {
+    var headers = headers_in;
+    if (!http_header_has(headers, "Host")) {
+        headers = http_header_set(headers, "Host", host + ":" + to_string(port));
+    }
+    if (!http_header_has(headers, "Connection")) {
+        headers = http_header_set(headers, "Connection", "close");
+    }
+    let text = http_build_request(method, target, headers, body);
+    match (tcp_connect(host, port)) {
+        Result::Ok(stream) => {
+            match (tcp_write(stream, text)) {
+                Result::Ok(_) => {
+                    let result = http_read_response(stream);
+                    tcp_close(stream);
+                    return result;
+                }
+                Result::Err(e) => {
+                    tcp_close(stream);
+                    return Result::Err(e);
+                }
+            }
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn http_request_url(method: String, url: String, headers: Vec<HttpHeader>, body: String) -> Result<HttpResponse, String> {
+    match (parse_url(url)) {
+        Result::Ok(u) => {
+            if (u.scheme != "http") {
+                return Result::Err("unsupported URL scheme: " + u.scheme);
+            }
+            return http_client_request(u.host, u.port, method, url_target(u), headers, body);
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn http_get(url: String) -> Result<HttpResponse, String> {
+    var headers: Vec<HttpHeader> = Vec::new();
+    return http_request_url("GET", url, headers, "");
+}
+fn http_post(url: String, content_type: String, body: String) -> Result<HttpResponse, String> {
+    var headers: Vec<HttpHeader> = Vec::new();
+    headers = http_header_add(headers, "Content-Type", content_type);
+    return http_request_url("POST", url, headers, body);
+} // --- Server-Sent Events helpers ---
+struct SseEvent {
+    event: String, data: String, id: String,
+}
+fn sse_format(data: String) -> String {
+    return sse_format_with_id("", "", data);
+}
+fn sse_format_event(event: String, data: String) -> String {
+    return sse_format_with_id("", event, data);
+}
+fn sse_format_with_id(id: String, event: String, data: String) -> String {
+    var parts: Vec<String> = Vec::new();
+    if (len(id)> 0) {
+        push(parts, "id: " + id + "\n");
+    }
+    if (len(event)> 0) {
+        push(parts, "event: " + event + "\n");
+    }
+    let lines = split_lines(data);
+    if (len(lines) == 0) {
+        push(parts, "data: \n");
+    } else {
+        var i = 0;
+        while (i<len(lines)) {
+            push(parts, "data: " + lines[i] + "\n");
+            i = i + 1;
+        }
+    }
+    push(parts, "\n");
+    return join(parts, "");
+}
+fn sse_parse(text: String) -> Vec<SseEvent> {
+    var out: Vec<SseEvent> = Vec::new();
+    let lines = split_header_lines(text);
+    var event_name = "";
+    var event_id = "";
+    var data_parts: Vec<String> = Vec::new();
+    var has_data = false;
+    var i = 0;
+    while (i<len(lines)) {
+        let line = lines[i];
+        if (len(line) == 0) {
+            if (has_data) {
+                var name = "message";
+                if (len(event_name)> 0) {
+                    name = event_name;
+                }
+                push(out, SseEvent {
+                    event: name, data: join(data_parts, "\n"), id: event_id
+                });
+            }
+            event_name = "";
+            event_id = "";
+            data_parts = Vec::new();
+            has_data = false;
+        } else if (byte_at(line, 0) != 58) {
+            let colon = find_byte_from(line, 58, 0);
+            var field = line;
+            var value = "";
+            if (colon >= 0) {
+                field = bytes_slice(line, 0, colon);
+                value = bytes_slice(line, colon + 1, len(line));
+                if (len(value)> 0 && byte_at(value, 0) == 32) {
+                    value = bytes_slice(value, 1, len(value));
+                }
+            }
+            if (field == "event") {
+                event_name = value;
+            } else if (field == "data") {
+                push(data_parts, value);
+                has_data = true;
+            } else if (field == "id") {
+                event_id = value;
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+fn sse_read_event(stream: i64) -> Result<SseEvent, String> {
+    var event_name = "";
+    var event_id = "";
+    var data_parts: Vec<String> = Vec::new();
+    var has_data = false;
+    var looping = true;
+    while (looping) {
+        match (read_line_lf(stream)) {
+            Result::Ok(line) => {
+                if (len(line) == 0) {
+                    if (has_data) {
+                        var name = "message";
+                        if (len(event_name)> 0) {
+                            name = event_name;
+                        }
+                        return Result::Ok(SseEvent {
+                            event: name, data: join(data_parts, "\n"), id: event_id
+                        });
+                    }
+                } else if (byte_at(line, 0) != 58) {
+                    let colon = find_byte_from(line, 58, 0);
+                    var field = line;
+                    var value = "";
+                    if (colon >= 0) {
+                        field = bytes_slice(line, 0, colon);
+                        value = bytes_slice(line, colon + 1, len(line));
+                        if (len(value)> 0 && byte_at(value, 0) == 32) {
+                            value = bytes_slice(value, 1, len(value));
+                        }
+                    }
+                    if (field == "event") {
+                        event_name = value;
+                    } else if (field == "data") {
+                        push(data_parts, value);
+                        has_data = true;
+                    } else if (field == "id") {
+                        event_id = value;
+                    }
+                }
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    }
+    return Result::Err("SSE stream ended");
+} // --- WebSocket (RFC 6455) helpers ---
+fn ws_opcode_continuation() -> i64 {
+    return 0;
+}
+fn ws_opcode_text() -> i64 {
+    return 1;
+}
+fn ws_opcode_binary() -> i64 {
+    return 2;
+}
+fn ws_opcode_close() -> i64 {
+    return 8;
+}
+fn ws_opcode_ping() -> i64 {
+    return 9;
+}
+fn ws_opcode_pong() -> i64 {
+    return 10;
+}
+struct WsFrame {
+    fin: bool, opcode: i64, masked: bool, payload: String,
+}
+struct WsMessage {
+    opcode: i64, payload: String,
+}
+struct WsClientHandshake {
+    request: String, key: String,
+}
+fn ws_accept_key(key: String) -> String {
+    return base64_encode(sha1_bytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"));
+}
+fn ws_handshake_request(host: String, path: String) -> Result<WsClientHandshake, String> {
+    let raw = random_bytes(16)?;
+    let key = base64_encode(raw);
+    let req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    return Result::Ok(WsClientHandshake {
+        request: req, key: key
+    });
+}
+fn ws_accept_response(key: String) -> String {
+    return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + ws_accept_key(key) + "\r\n\r\n";
+}
+fn ws_is_upgrade(req: HttpRequest) -> bool {
+    if (!http_header_contains(req.headers, "Upgrade", "websocket")) {
+        return false;
+    }
+    if (!http_header_contains(req.headers, "Connection", "upgrade")) {
+        return false;
+    }
+    return http_header_has(req.headers, "Sec-WebSocket-Key");
+}
+fn ws_request_key(req: HttpRequest) -> Option<String> {
+    return http_header_get(req.headers, "Sec-WebSocket-Key");
+}
+fn ws_accept_handshake(stream: i64, req: HttpRequest) -> Result<i64, String> {
+    match (ws_request_key(req)) {
+        Option::Some(key) => {
+            return tcp_write(stream, ws_accept_response(key));
+        }
+        Option::None => {
+            return Result::Err("missing Sec-WebSocket-Key");
+        }
+    }
+}
+fn ws_encode_frame(opcode: i64, payload: String, masked: bool, mask_key: String) -> Result<String, String> {
+    if (masked && len(mask_key) != 4) {
+        return Result::Err("mask key must be 4 bytes");
+    }
+    var parts: Vec<String> = Vec::new();
+    let n = len(payload);
+    push(parts, from_byte(128 +(opcode % 16)));
+    var mask_bit = 0;
+    if (masked) {
+        mask_bit = 128;
+    }
+    if (n<126) {
+        push(parts, from_byte(mask_bit + n));
+    } else if (n<65536) {
+        push(parts, from_byte(mask_bit + 126));
+        push(parts, from_byte(n / 256));
+        push(parts, from_byte(n % 256));
+    } else {
+        push(parts, from_byte(mask_bit + 127));
+        var shift = 56;
+        while (shift >= 0) {
+            push(parts, from_byte((n / pow2(shift)) % 256));
+            shift = shift - 8;
+        }
+    }
+    if (masked) {
+        var k = 0;
+        while (k<4) {
+            push(parts, from_byte(byte_at(mask_key, k)));
+            k = k + 1;
+        }
+        var i = 0;
+        while (i<n) {
+            push(parts, from_byte(u8_xor(byte_at(payload, i), byte_at(mask_key, i % 4))));
+            i = i + 1;
+        }
+    } else {
+        push(parts, payload);
+    }
+    return Result::Ok(join(parts, ""));
+}
+fn ws_parse_frame(data: String) -> Result<WsFrame, String> {
+    let n = len(data);
+    if (n<2) {
+        return Result::Err("incomplete websocket frame");
+    }
+    let b0 = byte_at(data, 0);
+    let b1 = byte_at(data, 1);
+    var fin = false;
+    if (b0 >= 128) {
+        fin = true;
+    }
+    let opcode = b0 % 128;
+    var masked = false;
+    if (b1 >= 128) {
+        masked = true;
+    }
+    let len7 = b1 % 128;
+    var pos = 2;
+    var plen = 0;
+    if (len7<126) {
+        plen = len7;
+    } else if (len7 == 126) {
+        if (pos + 2> n) {
+            return Result::Err("incomplete websocket length");
+        }
+        plen = byte_at(data, pos) * 256 + byte_at(data, pos + 1);
+        pos = pos + 2;
+    } else {
+        if (pos + 8> n) {
+            return Result::Err("incomplete websocket length");
+        }
+        plen = 0;
+        var j = 0;
+        while (j<8) {
+            plen = plen * 256 + byte_at(data, pos + j);
+            j = j + 1;
+        }
+        pos = pos + 8;
+        if (plen<0) {
+            return Result::Err("invalid websocket length");
+        }
+    }
+    var mask_key = "";
+    if (masked) {
+        if (pos + 4> n) {
+            return Result::Err("incomplete websocket mask");
+        }
+        mask_key = bytes_slice(data, pos, pos + 4);
+        pos = pos + 4;
+    }
+    if (pos + plen> n) {
+        return Result::Err("incomplete websocket payload");
+    }
+    var payload = bytes_slice(data, pos, pos + plen);
+    if (masked) {
+        var parts: Vec<String> = Vec::new();
+        var i = 0;
+        while (i<len(payload)) {
+            push(parts, from_byte(u8_xor(byte_at(payload, i), byte_at(mask_key, i % 4))));
+            i = i + 1;
+        }
+        payload = join(parts, "");
+    }
+    return Result::Ok(WsFrame {
+        fin: fin, opcode: opcode, masked: masked, payload: payload
+    });
+}
+fn ws_read_frame(stream: i64, expect_masked: bool) -> Result<WsFrame, String> {
+    let head = read_exact(stream, 2)?;
+    let b0 = byte_at(head, 0);
+    let b1 = byte_at(head, 1);
+    var fin = false;
+    if (b0 >= 128) {
+        fin = true;
+    }
+    let opcode = b0 % 128;
+    var masked = false;
+    if (b1 >= 128) {
+        masked = true;
+    }
+    if (masked != expect_masked) {
+        return Result::Err("unexpected websocket masking");
+    }
+    let len7 = b1 % 128;
+    var plen = 0;
+    if (len7<126) {
+        plen = len7;
+    } else if (len7 == 126) {
+        let ext = read_exact(stream, 2)?;
+        plen = byte_at(ext, 0) * 256 + byte_at(ext, 1);
+    } else {
+        let ext = read_exact(stream, 8)?;
+        plen = 0;
+        var j = 0;
+        while (j<8) {
+            plen = plen * 256 + byte_at(ext, j);
+            j = j + 1;
+        }
+        if (plen<0) {
+            return Result::Err("invalid websocket length");
+        }
+    }
+    var mask_key = "";
+    if (masked) {
+        mask_key = read_exact(stream, 4)?;
+    }
+    var payload = "";
+    if (plen> 0) {
+        payload = read_exact(stream, plen)?;
+    }
+    if (masked && len(payload)> 0) {
+        var parts: Vec<String> = Vec::new();
+        var i = 0;
+        while (i<len(payload)) {
+            push(parts, from_byte(u8_xor(byte_at(payload, i), byte_at(mask_key, i % 4))));
+            i = i + 1;
+        }
+        payload = join(parts, "");
+    }
+    return Result::Ok(WsFrame {
+        fin: fin, opcode: opcode, masked: masked, payload: payload
+    });
+}
+fn ws_write_frame(stream: i64, opcode: i64, payload: String, masked: bool) -> Result<i64, String> {
+    var key = "";
+    if (masked) {
+        key = random_bytes(4)?;
+    }
+    let frame = ws_encode_frame(opcode, payload, masked, key)?;
+    return tcp_write(stream, frame);
+}
+fn ws_read_message(stream: i64, expect_masked: bool) -> Result<WsMessage, String> {
+    var kind =- 1;
+    var parts: Vec<String> = Vec::new();
+    var done = false;
+    while (!done) {
+        let fr = ws_read_frame(stream, expect_masked)?;
+        if (fr.opcode == 9) {
+            let _ = ws_write_frame(stream, 10, fr.payload, !expect_masked)?;
+        } else if (fr.opcode == 10) {
+        } else if (fr.opcode == 8) {
+            return Result::Ok(WsMessage {
+                opcode: 8, payload: fr.payload
+            });
+        } else if (fr.opcode == 1 || fr.opcode == 2) {
+            if (kind !=- 1) {
+                return Result::Err("unexpected websocket data frame");
+            }
+            kind = fr.opcode;
+            push(parts, fr.payload);
+            if (fr.fin) {
+                return Result::Ok(WsMessage {
+                    opcode: kind, payload: join(parts, "")
+                });
+            }
+        } else if (fr.opcode == 0) {
+            if (kind ==- 1) {
+                return Result::Err("unexpected websocket continuation");
+            }
+            push(parts, fr.payload);
+            if (fr.fin) {
+                return Result::Ok(WsMessage {
+                    opcode: kind, payload: join(parts, "")
+                });
+            }
+        } else {
+            return Result::Err("unsupported websocket opcode");
+        }
+    }
+    return Result::Err("incomplete websocket message");
+}
+fn ws_connect(host: String, port: i64, path: String) -> Result<i64, String> {
+    let hs = ws_handshake_request(host + ":" + to_string(port), path)?;
+    match (tcp_connect(host, port)) {
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+        Result::Ok(stream) => {
+            match (tcp_write(stream, hs.request)) {
+                Result::Err(e) => {
+                    tcp_close(stream);
+                    return Result::Err(e);
+                }
+                Result::Ok(_) => {
+                    match (http_read_response(stream)) {
+                        Result::Err(e) => {
+                            tcp_close(stream);
+                            return Result::Err(e);
+                        }
+                        Result::Ok(resp) => {
+                            if (resp.status != 101) {
+                                tcp_close(stream);
+                                return Result::Err("websocket upgrade rejected");
+                            }
+                            match (http_header_get(resp.headers, "Sec-WebSocket-Accept")) {
+                                Option::Some(accept) => {
+                                    if (accept != ws_accept_key(hs.key)) {
+                                        tcp_close(stream);
+                                        return Result::Err("invalid websocket accept key");
+                                    }
+                                    return Result::Ok(stream);
+                                }
+                                Option::None => {
+                                    tcp_close(stream);
+                                    return Result::Err("missing Sec-WebSocket-Accept");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

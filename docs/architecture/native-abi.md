@@ -120,10 +120,15 @@ Descriptors are plain `i64` values returned inside `Result` objects;
 `libs/net.vc` wraps them as `tcp_*`/`udp_*` helpers. TCP reads clamp to 1 MiB
 and writes use `MSG_NOSIGNAL` (`0x4000`) in a full-write loop; UDP datagrams
 clamp to 64 KiB, and `vice_udp_recv_from` stores the most recent sender's
-address and port in `.bss` for `udp_peer`/`udp_peer_port`. `vice_dns_resolve`
-collects numeric addresses with `inet_ntop` into a newline-separated string in
-a growth buffer. The frozen stage0 compiler source does not use these builtins,
-so the fixpoint is unchanged.
+address and port in `.bss` for `udp_peer`/`udp_peer_port`. `vice_dns_resolve` collects numeric addresses with `inet_ntop` into a
+newline-separated string in a growth buffer. `net_misc_runtime` adds
+`vice_bytes_slice` (bounds-checked raw byte copy), `vice_poll_readable` (a
+single-descriptor `poll` using `POLLIN` and optional timeout), and
+`vice_random_bytes` (`getrandom` into a buffer returned as
+`Result<String, String>`). Base64, SHA-1, URL/query helpers, HTTP/1.1, SSE and
+WebSocket codecs live in `libs/net.vc` on top of these primitives. The frozen
+stage0 compiler source does not use these builtins, so the fixpoint is
+unchanged.
 
 ## Emitted assembly checks
 
