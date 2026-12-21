@@ -2426,9 +2426,10 @@ fn block(ck_in: Checker, b_in: Block) -> Checker {
     var has_scope = false;
     var diverged = false;
     var stmts: Vec<Stmt> = Vec::new();
+    var bstmts = b_in.stmts;
     var i = 0;
-    while (i<len(b_in.stmts)) {
-        let s = b_in.stmts[i];
+    while (i<len(bstmts)) {
+        let s = bstmts[i];
         if (!has_scope) {
             match (s) {
                 Stmt::Let(_) => {
@@ -2580,9 +2581,10 @@ fn stmt(ck_in: Checker, s: Stmt) -> Checker {
             let __h22_expr = c.v_expr;
             let sty = __h22_ty;
             var arms: Vec<MatchArm> = Vec::new();
+            var sarms = st.arms;
             var ai = 0;
-            while (ai<len(st.arms)) {
-                let arm = st.arms[ai];
+            while (ai<len(sarms)) {
+                let arm = sarms[ai];
                 var bindings: Vec<NameTy> = Vec::new();
                 var seen: Map<String, i64> = Map::new();
                 let pr = check_pattern(c, arm.pattern, sty, bindings, seen);
@@ -2884,10 +2886,11 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                         let fo = ck_struct_fields(c, name);
                         var got = false;
                         if (fo.found) {
+                            let fof = fo.fields;
                             var i = 0;
-                            while (i<len(fo.fields)) {
-                                if (fo.fields[i].name == f.field) {
-                                    ty = fo.fields[i].ty;
+                            while (i<len(fof)) {
+                                if (fof[i].name == f.field) {
+                                    ty = fof[i].ty;
                                     got = true;
                                 }
                                 i = i + 1;

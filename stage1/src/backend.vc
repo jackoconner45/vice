@@ -119,6 +119,8 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
             ent = "\\t";
         } else if (bp_i == 13) {
             ent = "\\r";
+        } else if (bp_i >= 32 && bp_i <= 126) {
+            ent = from_byte(bp_i);
         } else {
             let d1 =(bp_i / 64) % 8;
             let d2 =(bp_i / 8) % 8;
@@ -741,15 +743,17 @@ fn e_finish(e_in: Emitter) -> String {
     var e = e_in;
     var parts = e.text;
     e.text = e.empty_strs;
+    let stubs = e.stubs;
     var i = 0;
-    while (i<len(e.stubs)) {
-        push(parts, e.stubs[i]);
+    while (i<len(stubs)) {
+        push(parts, stubs[i]);
         i = i + 1;
     }
     push(parts, "\n.section .rodata\n");
+    let rodata = e.rodata;
     i = 0;
-    while (i<len(e.rodata)) {
-        push(parts, e.rodata[i]);
+    while (i<len(rodata)) {
+        push(parts, rodata[i]);
         i = i + 1;
     }
     push(parts, "\n.data\n.align 8\nvice_argc:;.quad 0x0\nvice_argv:;.quad 0x0\nvice_free_lists:;.skip 264\nvice_pool_cur:;.quad 0x0\nvice_pool_end:;.quad 0x0\n");
@@ -881,16 +885,16 @@ fn emit_program(e_in: Emitter) -> Emitter {
         let neg = 8 *(fgi + 1);
         if (neg <= 128) {
             let tail = bp[256 - neg];
-            push(fgs, ".ascii \"\\110\\213\\105" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\105" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\175" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\175" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\115" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\115" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\165" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\165" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\125" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\125" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213E" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211E" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213}" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211}" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213M" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211M" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213u" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211u" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213U" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211U" + tail + "\"\n");
         } else {
             let u = 4294967296 - neg;
             let b0 = u % 256;
@@ -898,16 +902,16 @@ fn emit_program(e_in: Emitter) -> Emitter {
             let b2 =(u / 65536) % 256;
             let b3 =(u / 16777216) % 256;
             let tail = bp[b0] + bp[b1] + bp[b2] + bp[b3];
-            push(fgs, ".ascii \"\\110\\213\\205" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\205" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\275" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\275" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\215" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\215" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\265" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\265" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\213\\225" + tail + "\"\n");
-            push(fgs, ".ascii \"\\110\\211\\225" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213\\205" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211\\205" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213\\275" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211\\275" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213\\215" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211\\215" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213\\265" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211\\265" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\213\\225" + tail + "\"\n");
+            push(fgs, ".ascii \"H\\211\\225" + tail + "\"\n");
         }
         fgi = fgi + 1;
     }
@@ -917,20 +921,20 @@ fn emit_program(e_in: Emitter) -> Emitter {
     while (foff <= 504) {
         if (foff <= 127) {
             let tail = bp[foff];
-            push(fld, ".ascii \"\\110\\213\\110" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\213\\170" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\213\\160" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\213\\120" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\211\\101" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\211\\120" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213H" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213x" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213p" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213P" + tail + "\"\n");
+            push(fld, ".ascii \"H\\211A" + tail + "\"\n");
+            push(fld, ".ascii \"H\\211P" + tail + "\"\n");
         } else {
             let tail = bp[foff % 256] + bp[(foff / 256) % 256] + "\\000\\000";
-            push(fld, ".ascii \"\\110\\213\\210" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\213\\270" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\213\\260" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\213\\220" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\211\\201" + tail + "\"\n");
-            push(fld, ".ascii \"\\110\\211\\220" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213\\210" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213\\270" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213\\260" + tail + "\"\n");
+            push(fld, ".ascii \"H\\213\\220" + tail + "\"\n");
+            push(fld, ".ascii \"H\\211\\201" + tail + "\"\n");
+            push(fld, ".ascii \"H\\211\\220" + tail + "\"\n");
         }
         foff = foff + 8;
     }
@@ -939,12 +943,12 @@ fn emit_program(e_in: Emitter) -> Emitter {
     var iv = 0;
     while (iv<256) {
         let vd = bp[iv];
-        push(imm, ".ascii \"\\110\\307\\306" + vd + "\\000\\000\\000\"\n");
-        push(imm, ".ascii \"\\110\\307\\307" + vd + "\\000\\000\\000\"\n");
-        push(imm, ".ascii \"\\110\\307\\300" + vd + "\\000\\000\\000\"\n");
-        push(imm, ".ascii \"\\110\\307\\302" + vd + "\\000\\000\\000\"\n");
-        push(imm, ".ascii \"\\110\\307\\301" + vd + "\\000\\000\\000\"\n");
-        push(imm, ".ascii \"\\111\\307\\300" + vd + "\\000\\000\\000\"\n");
+        push(imm, ".ascii \"H\\307\\306" + vd + "\\000\\000\\000\"\n");
+        push(imm, ".ascii \"H\\307\\307" + vd + "\\000\\000\\000\"\n");
+        push(imm, ".ascii \"H\\307\\300" + vd + "\\000\\000\\000\"\n");
+        push(imm, ".ascii \"H\\307\\302" + vd + "\\000\\000\\000\"\n");
+        push(imm, ".ascii \"H\\307\\301" + vd + "\\000\\000\\000\"\n");
+        push(imm, ".ascii \"I\\307\\300" + vd + "\\000\\000\\000\"\n");
         iv = iv + 1;
     }
     e.imm_frags = imm;
@@ -1432,7 +1436,8 @@ fn emit_inst(e_in: Emitter, inst: Inst) -> Emitter {
                 e = cr.e;
                 ci = ci + 1;
             }
-            let size = 24 + 8 * len(c.captures);
+            let caps = c.captures;
+            let size = 24 + 8 * len(caps);
             let ops = "vops_lambda_" + dec_str(e, c.lambda_id);
             let mlr2 = e_mangle_fn(e, c.lambda_name);
             let fn_label = mlr2.val;
@@ -1440,14 +1445,15 @@ fn emit_inst(e_in: Emitter, inst: Inst) -> Emitter {
             e = e_push_text(e, "" + imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 10 + 1]);
             e = e_push_text(e, "leaq " + fn_label + "(%rip), %rax;" + fgs[c.dst * 10 + 4] + ";.long 0x10418948\n");
             var i = 0;
-            while (i<len(c.captures)) {
-                e = e_push_text(e, fgs[c.captures[i] * 10 + 0] + ";" + fgs[c.dst * 10 + 4] + fld_frag(e, 24 + 8 * i, 4));
+            while (i<len(caps)) {
+                e = e_push_text(e, fgs[caps[i] * 10 + 0] + ";" + fgs[c.dst * 10 + 4] + fld_frag(e, 24 + 8 * i, 4));
                 i = i + 1;
             }
         }
         Inst::CallClosure(c) => {
             let co = e.off_strs[c.closure];
-            let words = 1 + len(c.args);
+            let cargs = c.args;
+            let words = 1 + len(cargs);
             let bytes_used = words * 8;
             let pad =(bytes_used % 16) != 0;
             e = e_push_text(e, "movq " + co + "(%rbp), %r11;.long 0x10538b4d\n");
@@ -1456,8 +1462,8 @@ fn emit_inst(e_in: Emitter, inst: Inst) -> Emitter {
             }
             e = e_push_text(e, ".short 0x5341\n");
             var i = 0;
-            while (i<len(c.args)) {
-                e = e_push_text(e, fgs[c.args[i] * 10 + 0] + ";.byte 80\n");
+            while (i<len(cargs)) {
+                e = e_push_text(e, fgs[cargs[i] * 10 + 0] + ";.byte 80\n");
                 i = i + 1;
             }
             e = e_push_text(e, "call *%r10\n");

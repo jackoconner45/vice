@@ -761,9 +761,10 @@ fn compute_liveness(f: IrFunc) -> Liveness {
                 }
             }
             var live = out;
-            var ri = len(b.instructions) - 1;
+            let binsts = b.instructions;
+            var ri = len(binsts) - 1;
             while (ri >= 0) {
-                live = live_update(f, b.instructions[ri], live);
+                live = live_update(f, binsts[ri], live);
                 ri = ri - 1;
             }
             if (live != live_in[bi] || out != live_out[bi]) {
@@ -815,7 +816,8 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
         Option::None => {
         }
     }
-    let m = len(b.instructions);
+    let binsts = b.instructions;
+    let m = len(binsts);
     var starts: Vec<i64> = Vec::with_capacity(m);
     var lens: Vec<i64> = Vec::with_capacity(m);
     var flat: Vec<i64> = Vec::new();
@@ -836,7 +838,7 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
         }
         push(starts, prev_start);
         push(lens, len(live));
-        live = live_update(f, b.instructions[i], live);
+        live = live_update(f, binsts[i], live);
         i = i - 1;
     }
     return BlockAfter {
@@ -1548,7 +1550,7 @@ struct BindingIR {
     name: String, slot: i64,
 }
 struct Lowerer {
-    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, current: i64, scopes: Vec<Vec<BindingIR>>, flat: Vec<Inst>, block_starts: Vec<i64>, block_lens: Vec<i64>, block_terms: Vec<Option<Terminator>>, cur_started: i64, cur_len: i64, r_val: i64,
+    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, current: i64, scopes: Vec<Vec<BindingIR>>, flat: Vec<Inst>, block_starts: Vec<i64>, block_lens: Vec<i64>, block_terms: Vec<Option<Terminator>>, cur_started: i64, cur_len: i64, r_val: i64, e_lams: Vec<IrFunc>, e_params: Vec<i64>, e_slots: Vec<Ty>, e_scopes: Vec<Vec<BindingIR>>, e_flat: Vec<Inst>, e_terms: Vec<Option<Terminator>>, e_i64: Vec<i64>,
 }
 struct LSlot {
     l: Lowerer, slot: i64,
@@ -1577,7 +1579,7 @@ struct TestEntry {
 fn l_alloc_slot(l_in: Lowerer, ty: Ty) -> Lowerer {
     var l = l_in;
     var slots = l.slots;
-    l.slots = Vec::new();
+    l.slots = l.e_slots;
     let slot = len(slots);
     push(slots, ty);
     l.slots = slots;
@@ -1590,15 +1592,15 @@ fn l_slot_ty(l: Lowerer, slot: i64) -> Ty {
 fn l_new_block(l_in: Lowerer) -> Lowerer {
     var l = l_in;
     var starts = l.block_starts;
-    l.block_starts = Vec::new();
+    l.block_starts = l.e_i64;
     push(starts, 0);
     l.block_starts = starts;
     var lens = l.block_lens;
-    l.block_lens = Vec::new();
+    l.block_lens = l.e_i64;
     push(lens, 0);
     l.block_lens = lens;
     var terms = l.block_terms;
-    l.block_terms = Vec::new();
+    l.block_terms = l.e_terms;
     push(terms, Option::None);
     l.block_terms = terms;
     let id = len(starts) - 1;
@@ -1609,7 +1611,7 @@ fn l_build_blocks(l_in: Lowerer) -> Vec<BasicBlock> {
     var l = l_in;
     if (l.cur_started >= 0) {
         var lens = l.block_lens;
-        l.block_lens = Vec::new();
+        l.block_lens = l.e_i64;
         lens[l.cur_started] = l.cur_len;
         l.block_lens = lens;
     }
@@ -1649,19 +1651,19 @@ fn l_emit(l_in: Lowerer, inst: Inst) -> Lowerer {
     if (l.cur_started != l.current) {
         if (l.cur_started >= 0) {
             var lens = l.block_lens;
-            l.block_lens = Vec::new();
+            l.block_lens = l.e_i64;
             lens[l.cur_started] = l.cur_len;
             l.block_lens = lens;
         }
         var starts = l.block_starts;
-        l.block_starts = Vec::new();
+        l.block_starts = l.e_i64;
         starts[l.current] = len(l.flat);
         l.block_starts = starts;
         l.cur_started = l.current;
         l.cur_len = 0;
     }
     var flat = l.flat;
-    l.flat = Vec::new();
+    l.flat = l.e_flat;
     push(flat, inst);
     l.flat = flat;
     l.cur_len = l.cur_len + 1;
@@ -1670,7 +1672,7 @@ fn l_emit(l_in: Lowerer, inst: Inst) -> Lowerer {
 fn l_terminate(l_in: Lowerer, term: Terminator) -> Lowerer {
     var l = l_in;
     var ts = l.block_terms;
-    l.block_terms = Vec::new();
+    l.block_terms = l.e_terms;
     ts[l.current] = Option::Some(term);
     l.block_terms = ts;
     return l;
@@ -1678,7 +1680,7 @@ fn l_terminate(l_in: Lowerer, term: Terminator) -> Lowerer {
 fn l_push_scope_empty(l_in: Lowerer) -> Lowerer {
     var l = l_in;
     var ss = l.scopes;
-    l.scopes = Vec::new();
+    l.scopes = l.e_scopes;
     var sc: Vec<BindingIR> = Vec::new();
     push(ss, sc);
     l.scopes = ss;
@@ -1687,7 +1689,7 @@ fn l_push_scope_empty(l_in: Lowerer) -> Lowerer {
 fn l_pop_scope(l_in: Lowerer) -> Lowerer {
     var l = l_in;
     var ss = l.scopes;
-    l.scopes = Vec::new();
+    l.scopes = l.e_scopes;
     let ignored = pop(ss);
     l.scopes = ss;
     return l;
@@ -1695,7 +1697,7 @@ fn l_pop_scope(l_in: Lowerer) -> Lowerer {
 fn l_bind(l_in: Lowerer, name: String, slot: i64) -> Lowerer {
     var l = l_in;
     var ss = l.scopes;
-    l.scopes = Vec::new();
+    l.scopes = l.e_scopes;
     let topopt = pop(ss);
     match (topopt) {
         Option::Some(top0) => {
@@ -1729,7 +1731,7 @@ fn l_try_lookup(l: Lowerer, name: String) -> i64 {
 fn l_bind_scope(l_in: Lowerer, scope: Vec<BindingIR>) -> Lowerer {
     var l = l_in;
     var ss = l.scopes;
-    l.scopes = Vec::new();
+    l.scopes = l.e_scopes;
     push(ss, scope);
     l.scopes = ss;
     return l;
@@ -1763,13 +1765,14 @@ fn l_enum_variant_index(l: Lowerer, ename: String, args: Vec<Ty>, variant: Strin
 }
 fn lower_block(l_in: Lowerer, b: Block) -> Lowerer {
     var l = l_push_scope_empty(l_in);
+    var bstmts = b.stmts;
     var i = 0;
     var looping = true;
-    while (i<len(b.stmts) && looping) {
+    while (i<len(bstmts) && looping) {
         if (l_terminated(l)) {
             looping = false;
         } else {
-            l = lower_stmt(l, b.stmts[i]);
+            l = lower_stmt(l, bstmts[i]);
             i = i + 1;
         }
     }
@@ -2222,7 +2225,7 @@ fn branch_eq(l_in: Lowerer, value: i64, constant: i64, ty: Ty, span: Span, fail_
 fn l_push_param(l_in: Lowerer, slot: i64) -> Lowerer {
     var l = l_in;
     var v = l.params;
-    l.params = Vec::new();
+    l.params = l.e_params;
     push(v, slot);
     l.params = v;
     return l;
@@ -2230,7 +2233,7 @@ fn l_push_param(l_in: Lowerer, slot: i64) -> Lowerer {
 fn l_push_lambda(l_in: Lowerer, irf: IrFunc) -> Lowerer {
     var l = l_in;
     var v = l.lambdas;
-    l.lambdas = Vec::new();
+    l.lambdas = l.e_lams;
     push(v, irf);
     l.lambdas = v;
     return l;
@@ -2240,11 +2243,15 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
     let lid = l.lambda_counter;
     l.lambda_counter = lid + 1;
     let lname = "__lambda_" + to_string(lid);
-    var empty_slots: Vec<Ty> = Vec::new();
-    var empty_blocks: Vec<BasicBlock> = Vec::new();
-    var empty_scopes: Vec<Vec<BindingIR>> = Vec::new();
+    var e_lams: Vec<IrFunc> = Vec::new();
+    var e_params: Vec<i64> = Vec::new();
+    var e_slots: Vec<Ty> = Vec::new();
+    var e_scopes: Vec<Vec<BindingIR>> = Vec::new();
+    var e_flat: Vec<Inst> = Vec::new();
+    var e_terms: Vec<Option<Terminator>> = Vec::new();
+    var e_i64: Vec<i64> = Vec::new();
     var nl = Lowerer {
-        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, cur_len: 0, r_val: 0,
+        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, cur_len: 0, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
     };
     nl = l_new_block(nl);
     let __h17_id = nl.r_val;
@@ -2863,16 +2870,24 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
 }
 fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) -> LFuncAll {
     var ret_ty = f.ret;
+    var e_lams: Vec<IrFunc> = Vec::new();
+    var e_params: Vec<i64> = Vec::new();
+    var e_slots: Vec<Ty> = Vec::new();
+    var e_scopes: Vec<Vec<BindingIR>> = Vec::new();
+    var e_flat: Vec<Inst> = Vec::new();
+    var e_terms: Vec<Option<Terminator>> = Vec::new();
+    var e_i64: Vec<i64> = Vec::new();
     var l = Lowerer {
-        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, cur_len: 0, r_val: 0,
+        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, cur_len: 0, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
     };
     l = l_new_block(l);
     let __h47_id = l.r_val;
     l.current = __h47_id;
     var param_scope: Vec<BindingIR> = Vec::new();
+    var fparams = f.params;
     var i = 0;
-    while (i<len(f.params)) {
-        let p1 = f.params[i];
+    while (i<len(fparams)) {
+        let p1 = fparams[i];
         l = l_alloc_slot(l, p1.ty);
         let __k9049_slot = l.r_val;
         l = l_push_param(l, __k9049_slot);
