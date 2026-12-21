@@ -3051,7 +3051,7 @@ struct PendingBound {
     tps: Vec<TypeParam>, args: Vec<Ty>, span: Span,
 }
 struct Checker {
-    require_main: bool, diags: Vec<Diag>, diag_count: i64, sig_keys: Vec<String>, sig_vals: Vec<Sig>, sig_hashes: Vec<i64>, sig_buckets: Vec<i64>, structs: Map<String, StructInfo>, enums: Map<String, EnumInfo>, generic_funcs: Map<String, Func>, generic_structs: Map<String, StructDef>, generic_enums: Map<String, EnumDef>, trait_defs: Map<String, TraitDef>, impls_keys: Map<String, i64>, impls_methods: Map<String, String>, pending_bounds: Vec<PendingBound>, mono_cache: Map<String, String>, mono_rev: Map<String, MonoRevInfo>, mono_total: i64, mono_per_def: Map<String, i64>, un_keys: Vec<String>, un_hashes: Vec<i64>, un_buckets: Vec<i64>, raw_keys: Vec<String>, raw_vals: Vec<Func>, raw_hashes: Vec<i64>, raw_buckets: Vec<i64>, concrete_order: Vec<String>, q_keys: Vec<String>, q_hashes: Vec<i64>, q_buckets: Vec<i64>, pending_funcs: Vec<Func>, pending_head: i64, out_structs: Vec<StructDef>, out_enums: Vec<EnumDef>, out_funcs: Vec<Func>, ret: Ty, scopes: Vec<Map<String, VarInfo>>, scope_count: i64, v_expr: Expr, v_stmt: Stmt, v_block: Block,
+    require_main: bool, diags: Vec<Diag>, diag_count: i64, sig_keys: Vec<String>, sig_vals: Vec<Sig>, sig_hashes: Vec<i64>, sig_buckets: Vec<i64>, structs: Map<String, StructInfo>, enums: Map<String, EnumInfo>, generic_funcs: Map<String, Func>, generic_structs: Map<String, StructDef>, generic_enums: Map<String, EnumDef>, trait_defs: Map<String, TraitDef>, impls_keys: Map<String, i64>, impls_methods: Map<String, String>, pending_bounds: Vec<PendingBound>, mono_cache: Map<String, String>, mono_rev: Map<String, MonoRevInfo>, mono_total: i64, mono_per_def: Map<String, i64>, un_keys: Vec<String>, un_hashes: Vec<i64>, un_buckets: Vec<i64>, raw_keys: Vec<String>, raw_vals: Vec<Func>, raw_hashes: Vec<i64>, raw_buckets: Vec<i64>, concrete_order: Vec<String>, q_keys: Vec<String>, q_hashes: Vec<i64>, q_buckets: Vec<i64>, pending_funcs: Vec<Func>, pending_head: i64, out_structs: Vec<StructDef>, out_enums: Vec<EnumDef>, out_funcs: Vec<Func>, ret: Ty, scopes: Vec<Map<String, VarInfo>>, scope_count: i64, v_expr: Expr, v_stmt: Stmt, v_block: Block, empty_diags: Vec<Diag>, empty_strs: Vec<String>, empty_i64s: Vec<i64>, empty_sigs: Vec<Sig>, empty_funcs: Vec<Func>, empty_bounds: Vec<PendingBound>, empty_structs: Vec<StructDef>, empty_enums: Vec<EnumDef>, empty_scopes: Vec<Map<String, VarInfo>>,
 }
 struct CheckOutput {
     ok: bool, items: Vec<Item>, diags: Vec<Diag>,
@@ -3413,15 +3413,24 @@ fn ck_new(require_main: bool) -> Checker {
     var out_enums: Vec<EnumDef> = Vec::new();
     var out_funcs: Vec<Func> = Vec::new();
     var scopes: Vec<Map<String, VarInfo>> = Vec::new();
+    var empty_diags: Vec<Diag> = Vec::new();
+    var empty_strs: Vec<String> = Vec::new();
+    var empty_i64s: Vec<i64> = Vec::new();
+    var empty_sigs: Vec<Sig> = Vec::new();
+    var empty_funcs: Vec<Func> = Vec::new();
+    var empty_bounds: Vec<PendingBound> = Vec::new();
+    var empty_structs: Vec<StructDef> = Vec::new();
+    var empty_enums: Vec<EnumDef> = Vec::new();
+    var empty_scopes: Vec<Map<String, VarInfo>> = Vec::new();
     return Checker {
-        require_main: require_main, diags: diags, diag_count: 0, sig_keys: sig_keys, sig_vals: sig_vals, sig_hashes: sig_hashes, sig_buckets: sig_buckets, structs: structs, enums: enums, generic_funcs: generic_funcs, generic_structs: generic_structs, generic_enums: generic_enums, trait_defs: trait_defs, impls_keys: impls_keys, impls_methods: impls_methods, pending_bounds: pending_bounds, mono_cache: mono_cache, mono_rev: mono_rev, mono_total: 0, mono_per_def: mono_per_def, un_keys: un_keys, un_hashes: un_hashes, un_buckets: un_buckets, raw_keys: raw_keys, raw_vals: raw_vals, raw_hashes: raw_hashes, raw_buckets: raw_buckets, concrete_order: concrete_order, q_keys: q_keys, q_hashes: q_hashes, q_buckets: q_buckets, pending_funcs: pending_funcs, pending_head: 0, out_structs: out_structs, out_enums: out_enums, out_funcs: out_funcs, ret: Ty::Unit, scopes: scopes, scope_count: 0, v_expr: dummy_expr(), v_stmt: Stmt::Expr(dummy_expr()), v_block: empty_block(),
+        require_main: require_main, diags: diags, diag_count: 0, sig_keys: sig_keys, sig_vals: sig_vals, sig_hashes: sig_hashes, sig_buckets: sig_buckets, structs: structs, enums: enums, generic_funcs: generic_funcs, generic_structs: generic_structs, generic_enums: generic_enums, trait_defs: trait_defs, impls_keys: impls_keys, impls_methods: impls_methods, pending_bounds: pending_bounds, mono_cache: mono_cache, mono_rev: mono_rev, mono_total: 0, mono_per_def: mono_per_def, un_keys: un_keys, un_hashes: un_hashes, un_buckets: un_buckets, raw_keys: raw_keys, raw_vals: raw_vals, raw_hashes: raw_hashes, raw_buckets: raw_buckets, concrete_order: concrete_order, q_keys: q_keys, q_hashes: q_hashes, q_buckets: q_buckets, pending_funcs: pending_funcs, pending_head: 0, out_structs: out_structs, out_enums: out_enums, out_funcs: out_funcs, ret: Ty::Unit, scopes: scopes, scope_count: 0, v_expr: dummy_expr(), v_stmt: Stmt::Expr(dummy_expr()), v_block: empty_block(), empty_diags: empty_diags, empty_strs: empty_strs, empty_i64s: empty_i64s, empty_sigs: empty_sigs, empty_funcs: empty_funcs, empty_bounds: empty_bounds, empty_structs: empty_structs, empty_enums: empty_enums, empty_scopes: empty_scopes,
     };
 }
 fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {
     var c = ck_in;
     if (c.diag_count<20) {
         var ds = c.diags;
-        c.diags = Vec::new();
+        c.diags = c.empty_diags;
         push(ds, d);
         c.diags = ds;
         c.diag_count = c.diag_count + 1;
@@ -3433,7 +3442,7 @@ fn ck_set_sig(ck_in: Checker, k: String, v: Sig) -> Checker {
     let found = sig_find(c, k);
     if (found >= 0) {
         var vals = c.sig_vals;
-        c.sig_vals = Vec::new();
+        c.sig_vals = c.empty_sigs;
         vals[found] = v;
         c.sig_vals = vals;
         return c;
@@ -3444,19 +3453,19 @@ fn ck_set_sig(ck_in: Checker, k: String, v: Sig) -> Checker {
     let idx = len(c.sig_keys);
     let h = ck_key_hash(k);
     var keys = c.sig_keys;
-    c.sig_keys = Vec::new();
+    c.sig_keys = c.empty_strs;
     push(keys, k);
     c.sig_keys = keys;
     var vals = c.sig_vals;
-    c.sig_vals = Vec::new();
+    c.sig_vals = c.empty_sigs;
     push(vals, v);
     c.sig_vals = vals;
     var hs = c.sig_hashes;
-    c.sig_hashes = Vec::new();
+    c.sig_hashes = c.empty_i64s;
     push(hs, h);
     c.sig_hashes = hs;
     var bs = c.sig_buckets;
-    c.sig_buckets = Vec::new();
+    c.sig_buckets = c.empty_i64s;
     let cap = len(bs);
     var pos = ck_hash_pos(h, cap);
     var placed = false;
@@ -3585,15 +3594,15 @@ fn ck_set_used_name(ck_in: Checker, k: String) -> Checker {
     let idx = len(c.un_keys);
     let h = ck_key_hash(k);
     var keys = c.un_keys;
-    c.un_keys = Vec::new();
+    c.un_keys = c.empty_strs;
     push(keys, k);
     c.un_keys = keys;
     var hs = c.un_hashes;
-    c.un_hashes = Vec::new();
+    c.un_hashes = c.empty_i64s;
     push(hs, h);
     c.un_hashes = hs;
     var bs = c.un_buckets;
-    c.un_buckets = Vec::new();
+    c.un_buckets = c.empty_i64s;
     let cap = len(bs);
     var pos = ck_hash_pos(h, cap);
     var placed = false;
@@ -3616,7 +3625,7 @@ fn ck_set_concrete_raw(ck_in: Checker, k: String, v: Func) -> Checker {
     let found = raw_find(c, k);
     if (found >= 0) {
         var vals = c.raw_vals;
-        c.raw_vals = Vec::new();
+        c.raw_vals = c.empty_funcs;
         vals[found] = v;
         c.raw_vals = vals;
         return c;
@@ -3627,19 +3636,19 @@ fn ck_set_concrete_raw(ck_in: Checker, k: String, v: Func) -> Checker {
     let idx = len(c.raw_keys);
     let h = ck_key_hash(k);
     var keys = c.raw_keys;
-    c.raw_keys = Vec::new();
+    c.raw_keys = c.empty_strs;
     push(keys, k);
     c.raw_keys = keys;
     var vals = c.raw_vals;
-    c.raw_vals = Vec::new();
+    c.raw_vals = c.empty_funcs;
     push(vals, v);
     c.raw_vals = vals;
     var hs = c.raw_hashes;
-    c.raw_hashes = Vec::new();
+    c.raw_hashes = c.empty_i64s;
     push(hs, h);
     c.raw_hashes = hs;
     var bs = c.raw_buckets;
-    c.raw_buckets = Vec::new();
+    c.raw_buckets = c.empty_i64s;
     let cap = len(bs);
     var pos = ck_hash_pos(h, cap);
     var placed = false;
@@ -3668,15 +3677,15 @@ fn ck_set_queued(ck_in: Checker, k: String) -> Checker {
     let idx = len(c.q_keys);
     let h = ck_key_hash(k);
     var keys = c.q_keys;
-    c.q_keys = Vec::new();
+    c.q_keys = c.empty_strs;
     push(keys, k);
     c.q_keys = keys;
     var hs = c.q_hashes;
-    c.q_hashes = Vec::new();
+    c.q_hashes = c.empty_i64s;
     push(hs, h);
     c.q_hashes = hs;
     var bs = c.q_buckets;
-    c.q_buckets = Vec::new();
+    c.q_buckets = c.empty_i64s;
     let cap = len(bs);
     var pos = ck_hash_pos(h, cap);
     var placed = false;
@@ -3697,7 +3706,7 @@ fn ck_set_queued(ck_in: Checker, k: String) -> Checker {
 fn ck_push_scope_empty(ck_in: Checker) -> Checker {
     var c = ck_in;
     var ss = c.scopes;
-    c.scopes = Vec::new();
+    c.scopes = c.empty_scopes;
     var m: Map<String, VarInfo> = Map::new();
     push(ss, m);
     c.scopes = ss;
@@ -3707,7 +3716,7 @@ fn ck_push_scope_empty(ck_in: Checker) -> Checker {
 fn ck_push_scope_map(ck_in: Checker, m: Map<String, VarInfo>) -> Checker {
     var c = ck_in;
     var ss = c.scopes;
-    c.scopes = Vec::new();
+    c.scopes = c.empty_scopes;
     push(ss, m);
     c.scopes = ss;
     c.scope_count = c.scope_count + 1;
@@ -3716,7 +3725,7 @@ fn ck_push_scope_map(ck_in: Checker, m: Map<String, VarInfo>) -> Checker {
 fn ck_pop_scope(ck_in: Checker) -> Checker {
     var c = ck_in;
     var ss = c.scopes;
-    c.scopes = Vec::new();
+    c.scopes = c.empty_scopes;
     let ignored = pop(ss);
     c.scopes = ss;
     if (c.scope_count> 0) {
@@ -3727,7 +3736,7 @@ fn ck_pop_scope(ck_in: Checker) -> Checker {
 fn ck_scope_insert(ck_in: Checker, name: String, v: VarInfo) -> Checker {
     var c = ck_in;
     var ss = c.scopes;
-    c.scopes = Vec::new();
+    c.scopes = c.empty_scopes;
     let topopt = pop(ss);
     match (topopt) {
         Option::Some(top0) => {
@@ -3779,7 +3788,7 @@ fn ck_lookup(ck: Checker, name: String) -> VarLookup {
 fn ck_push_bound(ck_in: Checker, b: PendingBound) -> Checker {
     var c = ck_in;
     var v = c.pending_bounds;
-    c.pending_bounds = Vec::new();
+    c.pending_bounds = c.empty_bounds;
     push(v, b);
     c.pending_bounds = v;
     return c;
@@ -3787,7 +3796,7 @@ fn ck_push_bound(ck_in: Checker, b: PendingBound) -> Checker {
 fn ck_push_concrete_order(ck_in: Checker, name: String) -> Checker {
     var c = ck_in;
     var v = c.concrete_order;
-    c.concrete_order = Vec::new();
+    c.concrete_order = c.empty_strs;
     push(v, name);
     c.concrete_order = v;
     return c;
@@ -3795,7 +3804,7 @@ fn ck_push_concrete_order(ck_in: Checker, name: String) -> Checker {
 fn ck_push_pending_func(ck_in: Checker, f: Func) -> Checker {
     var c = ck_in;
     var v = c.pending_funcs;
-    c.pending_funcs = Vec::new();
+    c.pending_funcs = c.empty_funcs;
     push(v, f);
     c.pending_funcs = v;
     return c;
@@ -3803,7 +3812,7 @@ fn ck_push_pending_func(ck_in: Checker, f: Func) -> Checker {
 fn ck_push_out_struct(ck_in: Checker, s: StructDef) -> Checker {
     var c = ck_in;
     var v = c.out_structs;
-    c.out_structs = Vec::new();
+    c.out_structs = c.empty_structs;
     push(v, s);
     c.out_structs = v;
     return c;
@@ -3811,7 +3820,7 @@ fn ck_push_out_struct(ck_in: Checker, s: StructDef) -> Checker {
 fn ck_push_out_enum(ck_in: Checker, e: EnumDef) -> Checker {
     var c = ck_in;
     var v = c.out_enums;
-    c.out_enums = Vec::new();
+    c.out_enums = c.empty_enums;
     push(v, e);
     c.out_enums = v;
     return c;
@@ -3819,7 +3828,7 @@ fn ck_push_out_enum(ck_in: Checker, e: EnumDef) -> Checker {
 fn ck_push_out_func(ck_in: Checker, f: Func) -> Checker {
     var c = ck_in;
     var v = c.out_funcs;
-    c.out_funcs = Vec::new();
+    c.out_funcs = c.empty_funcs;
     push(v, f);
     c.out_funcs = v;
     return c;
@@ -8671,7 +8680,7 @@ fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
     let saved_scopes = c.scopes;
     let saved_scope_count = c.scope_count;
     c.ret = f.ret;
-    c.scopes = Vec::new();
+    c.scopes = c.empty_scopes;
     c.scope_count = 0;
     c = ck_push_scope_map(c, params);
     c = block(c, f.body);
@@ -9139,7 +9148,7 @@ fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOu
         c = ck_push_out_func(c, f2);
     }
     let pending = c.pending_bounds;
-    c.pending_bounds = Vec::new();
+    c.pending_bounds = c.empty_bounds;
     i = 0;
     while (i<len(pending)) {
         let pb = pending[i];
