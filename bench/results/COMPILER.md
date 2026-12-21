@@ -139,3 +139,21 @@ value copies in `rewrite_*`) and the runtime ownership layer (`vice_obj_new`,
 half of sampled self time. `source_combined` and line indexing are negligible
 for 13 files (about 1 ms). Module extraction should therefore avoid adding
 AST rewriting passes or extra binding-table rebuilds.
+
+## Post-restructure verification
+
+Measured after the compiler extraction and readable-assembly change on the
+same host and toolchain. `./dev bench compiler` medians (5 runs, including
+shell timing overhead): self check 119 ms (ceiling 500), self build 769 ms
+(ceiling 5000), hello check 7 ms (25), hello build 43 ms (150), corpus check
+25 ms (250), corpus build 66 ms (1000), golden test 47 ms (2000), run hello
+44 ms informational. The extra self-check time is module loading, and the
+extra self-build time is larger assembler input from readable runtime
+strings; both remain well inside the agreed ceilings. `./dev bench runtime`
+passed all four workloads: `list_sum` 0.040 s (0.67x C, 1.00x RSS),
+`string_build` 0.026 s (0.91x, 1.00x), `tree_fold` 0.084 s (1.21x, 1.24x),
+`mut_loop` 0.104 s (1.42x, 0.99x). The bootstrap gate passed the
+stage1 == stage2 == stage3 fixpoint, 102 conformance checks and 227
+differential checks with the IR verifier enabled. The refactored compiler
+also passed the 227-case differential suite against the saved pre-refactor
+stage1 binary (`build/reference/vice-original`).
