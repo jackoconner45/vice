@@ -127,7 +127,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                 var ws = true;
                 while (i<n && ws) {
                     let w = byte_at(src, i);
-                    if (ctab[w] == 1) {
+                    if (w == 32) {
+                        i = i + 1;
+                    } else if (ctab[w] == 1) {
                         if (w == 10) {
                             push(lines, i + 1);
                         }

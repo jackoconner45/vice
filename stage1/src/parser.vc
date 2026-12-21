@@ -1741,7 +1741,11 @@ fn bin_prec_of(tag: i64) -> i64 {
 }
 fn parse_bin_expr(p_in: Parser, min_prec: i64) -> Parser {
     var p = p_in;
-    p = parse_unary(p);
+    if (p.cur == 37 || p.cur == 50) {
+        p = parse_unary(p);
+    } else {
+        p = parse_postfix(p);
+    }
     if (p.failed) {
         return p_empty_expr(p);
     }
