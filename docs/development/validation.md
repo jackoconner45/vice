@@ -25,7 +25,11 @@ verification so the cleanliness guard can detect anything validation changes.
 If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
 
 - For documentation, run `./dev build` then `python3 scripts/check_docs.py`
-  to check local file links and typecheck standalone README examples.
+  after staging new Markdown files. The check covers local inline links
+  and Markdown heading targets in tracked pages. It runs each `vice` block
+  as a standalone program with checkout libraries. Use assertions to test
+  results and `text` for fragments. Shell snippets and external URLs need
+  separate checks.
 - For library changes, check formatting on affected files and run the
   stdlib and language suites.
 - For syntax or diagnostics, cover valid and invalid input, JSON output and

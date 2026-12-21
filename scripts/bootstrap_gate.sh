@@ -15,7 +15,7 @@ esac
 
 # --- Stage0 freeze check ----------------------------------------------------
 if ! git rev-parse --verify --quiet refs/tags/stage0-freeze >/dev/null; then
-  echo "bootstrap: missing stage0-freeze tag; see docs/self-hosting.md" >&2
+  echo "bootstrap: missing stage0-freeze tag; see docs/development/self-hosting.md" >&2
   exit 1
 fi
 if ! git diff --quiet refs/tags/stage0-freeze -- src Cargo.toml Cargo.lock; then
