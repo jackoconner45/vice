@@ -53,7 +53,7 @@ Use it day-to-day in place of stage0:
 ```sh
 build/vice check hello.vc
 build/vice run hello.vc
-build/vice build hello.vc -o hello
+build/vice build hello.vc -o build/hello
 build/vice test tests/golden/test_suite.vc
 build/vice fmt --check src/main.vc
 ```
