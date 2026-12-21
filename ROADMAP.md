@@ -10,9 +10,10 @@ cover four allocation and collection workloads.
 
 These are proposed engineering priorities without release dates.
 
-1. **Verify ownership lowering.** Restore a development verifier for stage1.
-   Exercise branch joins, loops, repeated arguments, captures and early returns
-   with valid programs and deliberately invalid IR.
+1. **Extend ownership verification.** The development verifier is restored
+   behind `VICE_VERIFY_IR=1` and exercised by the bootstrap gate. Add cases
+   whenever lowering introduces instructions or transfer rules, including
+   branch joins, loops, repeated arguments, captures and early returns.
 2. **Make deep destruction reliable.** Discard a million-node list without
    traversing it first. Require success on a normal Linux stack. The current
    [list benchmark](bench/list_sum.vc) consumes nodes as it walks.

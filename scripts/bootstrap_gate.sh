@@ -57,7 +57,7 @@ trap 'rm -rf "$work"' EXIT
 
 # --- Bootstrap chain ---------------------------------------------------------
 "$stage0" build stage1/src/main.vc -o "$work/stage1"
-"$work/stage1" build stage1/src/main.vc -o "$work/stage2"
+VICE_VERIFY_IR=1 "$work/stage1" build stage1/src/main.vc -o "$work/stage2"
 "$work/stage2" build stage1/src/main.vc -o "$work/stage3"
 
 # Fixpoint: stage1 and stage2 produce identical output for the compiler source.
@@ -86,7 +86,7 @@ if [[ "$fmt_fail" -ne 0 ]]; then exit 1; fi
 
 if [[ "$skip_conformance" -eq 0 ]]; then
   bash tests/temp_isolation.sh "$work/stage1"
-  scripts/conformance.sh "$work/stage1"
-  scripts/differential_test.sh "$stage0" "$work/stage1"
+  VICE_VERIFY_IR=1 scripts/conformance.sh "$work/stage1"
+  VICE_VERIFY_IR=1 scripts/differential_test.sh "$stage0" "$work/stage1"
 fi
 echo "bootstrap: gate passed"

@@ -125,6 +125,8 @@ if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0703" "$work/err"; then ok; 
 if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0106" "$work/err"; then ok; else bad "test runner signature contract"; fi
 "$VICE" test tests/golden/cli/reach_test.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/golden/cli/reach_test.stdout; then ok; else bad "test roots skip main"; fi
+VICE_LIBS="$repo_libs" "$VICE" test stage1/src/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "compiler IR verifier tests (rc=$rc err=$(<"$work/err"))"; fi
 
 # --- Corpus ----------------------------------------------------------------
 "$VICE" check corpus/main.vc >"$work/out" 2>"$work/err"; rc=$?

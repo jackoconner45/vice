@@ -71,9 +71,17 @@ function values, even aggregates with only scalar fields.
    final borrowed use. `edge_drops` handles references that die on only
    some outgoing paths.
 
-Stage1 has no separate IR ownership verifier. A missing duplication or
-misplaced drop can cause a leak or use after free. Check repeated operands,
-loops, early exits and nested writes in native execution. Start with the
+Normal stage1 compilation omits the IR verifier. Set `VICE_VERIFY_IR=1`
+to check block, slot and instruction types plus path-sensitive ownership
+after lowering. The verifier runs all blocks to a fixed point and rejects
+invalid slot or type references, repeated consuming operands, state mismatch
+at joins and loop back edges, leaked owned slots and bad returns. Self-tests
+in `stage1/src/main.vc` cover malformed IR, duplicate arguments, branch joins,
+loops, closures, mutation and early returns. The [bootstrap gate](../../scripts/bootstrap_gate.sh)
+enables the verifier for the stage1 self-build, conformance and differential
+runs. A missing duplication or misplaced drop can still escape golden tests
+in normal compilation. Check repeated operands, loops, early exits and
+nested writes in native execution. Start with the
 [aggregate and early return fixture](../../tests/golden/pass/v03_owned_aggregate_cow.vc)
 and [coverage map](../../tests/COVERAGE.md).
 

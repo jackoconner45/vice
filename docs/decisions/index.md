@@ -13,7 +13,7 @@ implementation and the [roadmap](../../ROADMAP.md) for open work.
 | [Native output and bootstrap](native.md) | Accepted |
 | [Compile and runtime budgets](performance.md) | Accepted |
 | Tree interpreter and proposed C99 output | Superseded by [direct native output](native.md) |
-| Always running the ownership verifier | Superseded in stage1 by [ownership lowering without a verifier](ownership.md) |
+| Always running the ownership verifier | Superseded in stage1; available behind `VICE_VERIFY_IR=1` for development ([ownership](ownership.md)) |
 
 Keep significant decisions here. When replacing one, mark its status and
 link to the new record so earlier constraints and tradeoffs remain visible.
