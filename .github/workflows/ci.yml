@@ -20,23 +20,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch and verify the frozen bootstrap
         run: bash scripts/fetch_stage0.sh
-      - name: Check repository contents
-        run: python3 scripts/check_repo.py
-      - name: Test CI guards
-        run: bash tests/ci.sh
       - name: Toolchain versions
         run: rustc --version && cargo --version && cc --version | head -1
-      - name: Bootstrap stage1 from frozen stage0
-        run: |
-          mkdir -p build
-          cargo build --release --offline --locked
-          target/release/vice build stage1/src/main.vc -o build/vice
-      - name: Stage1 source formatting
-        run: (cd stage1 && ../build/vice fmt --check)
-      - name: Bootstrap fixpoint gate
-        run: bash scripts/bootstrap_gate.sh
-      - name: Compile-time budget (stage1)
-        run: bash scripts/compile_budget.sh --check
+      - name: Verify
+        run: ./dev verify
       - name: Check for files left by validation
         if: always()
         run: python3 scripts/check_repo.py

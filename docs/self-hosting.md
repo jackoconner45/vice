@@ -43,9 +43,7 @@ manifest-aware no-arg invocation.
 Bootstrap the self-hosted compiler once using the frozen stage0:
 
 ```sh
-mkdir -p build
-cargo build --release --offline
-target/release/vice build stage1/src/main.vc -o build/vice
+./dev build
 ```
 
 Use it day-to-day in place of stage0:
@@ -122,10 +120,10 @@ adding a permanent root file. Keep deliberate binary test data in
 `tests/fixtures/`. ELF executables and ignored paths still fail there.
 Run `bash tests/ci.sh` to test both guards in disposable repositories.
 
-CI builds frozen stage0 only as the bootstrap prerequisite, then runs stage1
-formatting, `bash scripts/bootstrap_gate.sh`, and
-`bash scripts/compile_budget.sh --check`. The frozen stage0 `cargo test` suite is
-historical and is not an active CI gate.
+CI runs `./dev verify`, including the bootstrap gate, workflow tests,
+documentation checks and compile budgets. See
+[validation](development/validation.md) for the local commands. The frozen
+stage0 `cargo test` suite is historical and is not an active CI gate.
 
 ## Changing the freeze baseline
 

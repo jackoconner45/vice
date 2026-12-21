@@ -112,17 +112,10 @@ diagnostic and test updates where affected.
 
 ## 7. Testing and validation
 
-Run builds and tests from the task root through scripts/task to use
-this checkout's build outputs and libraries.
-
-    scripts/task build
-    scripts/task run build/vice test tests/stdlib/test_suite.vc
-    scripts/task run bash scripts/conformance.sh build/vice
-    scripts/task test
-    scripts/task run bash scripts/compile_budget.sh --check
-
-Run focused tests during development. Run the bootstrap gate (scripts/task test) and
-compile-time budgets before completing compiler changes.
+Run validation from the task root with `./dev`. See
+[validation](docs/development/validation.md) for commands and required checks.
+Run focused tests during development, and `./dev verify` before completing
+compiler changes.
 
 - Test successful behavior, failure cases and relevant boundaries.
 - Add regression coverage for fixed bugs.
