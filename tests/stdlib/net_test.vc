@@ -1,4 +1,6 @@
 use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
+use net::{udp_bind, udp_connect, udp_send, udp_recv, udp_send_to, udp_recv_from, udp_peer, udp_peer_port, udp_port, udp_close};
+use net::{resolve, resolve_first, split_lines};
 use convert::{toString};
 fn expect_fd(r: Result<i64, String>, what: String) -> i64 {
     match (r) {
@@ -157,6 +159,144 @@ fn test_tcp_ipv6_and_dns() {
             tcp_close(client6);
             tcp_close(server6);
             tcp_close(listener6);
+        }
+        Result::Err(_) => {
+        }
+    }
+}
+fn list_has(v: Vec<String>, want: String) -> bool {
+    var i = 0;
+    while (i<len(v)) {
+        if (v[i] == want) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn test_udp_datagrams() {
+    let server = expect_fd(udp_bind("127.0.0.1", 0), "udp bind server");
+    let server_port = udp_port(server);
+    assert(server_port> 0, "udp ephemeral port");
+    let client = expect_fd(udp_bind("127.0.0.1", 0), "udp bind client");
+    let client_port = udp_port(client);
+    expect_written(udp_send_to(client, "127.0.0.1", server_port, "ping"), "udp send to", 4);
+    expect_text(udp_recv_from(server, 64), "udp recv from", "ping");
+    let peer = udp_peer(server);
+    let peer_port = udp_peer_port(server);
+    assert_eq(peer, "127.0.0.1", "udp peer host");
+    assert_eq(peer_port, client_port, "udp peer port");
+    expect_written(udp_send_to(server, peer, peer_port, "pong"), "udp reply", 4);
+    expect_text(udp_recv(client, 64), "udp recv reply", "pong");
+    udp_close(client);
+    udp_close(server);
+}
+fn test_udp_connected() {
+    let server = expect_fd(udp_bind("127.0.0.1", 0), "udp bind server");
+    let conn = expect_fd(udp_connect("127.0.0.1", udp_port(server)), "udp connect");
+    expect_written(udp_send(conn, "connected"), "udp send connected", 9);
+    expect_text(udp_recv_from(server, 64), "udp recv connected", "connected");
+    let peer = udp_peer(server);
+    let peer_port = udp_peer_port(server);
+    assert_eq(peer, "127.0.0.1", "udp connected peer host");
+    assert_eq(peer_port, udp_port(conn), "udp connected peer port");
+    expect_written(udp_send_to(server, peer, peer_port, "ok"), "udp connected reply", 2);
+    expect_text(udp_recv(conn, 64), "udp recv connected reply", "ok");
+    udp_close(conn);
+    udp_close(server);
+}
+fn test_udp_errors() {
+    match (udp_recv(- 1, 8)) {
+        Result::Ok(_) => {
+            assert(false, "udp recv invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (udp_send(- 1, "x")) {
+        Result::Ok(_) => {
+            assert(false, "udp send invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (udp_send_to(- 1, "127.0.0.1", 9, "x")) {
+        Result::Ok(_) => {
+            assert(false, "udp send_to invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (udp_recv_from(- 1, 8)) {
+        Result::Ok(_) => {
+            assert(false, "udp recv_from invalid fd should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (udp_bind("127.0.0.1", 70000)) {
+        Result::Ok(fd) => {
+            udp_close(fd);
+            assert(false, "udp invalid port should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    match (udp_send_to(- 1, "127.0.0.1", 70000, "x")) {
+        Result::Ok(_) => {
+            assert(false, "udp send_to invalid port should fail");
+        }
+        Result::Err(_) => {
+        }
+    }
+    let peer = udp_peer(- 1);
+    assert_eq(len(peer), 0, "udp peer unknown");
+    assert_eq(udp_peer_port(- 1), - 1, "udp peer port unknown");
+}
+fn test_dns_resolve() {
+    match (resolve("127.0.0.1")) {
+        Result::Ok(addrs) => {
+            assert(list_has(addrs, "127.0.0.1"), "resolve ipv4");
+        }
+        Result::Err(e) => {
+            assert(false, "resolve ipv4: " + e);
+        }
+    }
+    match (resolve("::1")) {
+        Result::Ok(addrs) => {
+            assert(list_has(addrs, "::1"), "resolve ipv6");
+        }
+        Result::Err(e) => {
+            assert(false, "resolve ipv6: " + e);
+        }
+    }
+    match (resolve_first("127.0.0.1")) {
+        Result::Ok(a) => {
+            assert_eq(a, "127.0.0.1", "resolve first ipv4");
+        }
+        Result::Err(e) => {
+            assert(false, "resolve first ipv4: " + e);
+        }
+    }
+    match (resolve_first("::1")) {
+        Result::Ok(a) => {
+            assert_eq(a, "::1", "resolve first ipv6");
+        }
+        Result::Err(e) => {
+            assert(false, "resolve first ipv6: " + e);
+        }
+    }
+    match (resolve("localhost")) {
+        Result::Ok(addrs) => {
+            assert(len(addrs) > 0, "resolve localhost");
+        }
+        Result::Err(e) => {
+            assert(false, "resolve localhost: " + e);
+        }
+    }
+    match (resolve("")) {
+        Result::Ok(_) => {
+            assert(false, "resolve empty should fail");
         }
         Result::Err(_) => {
         }

@@ -246,11 +246,12 @@ move backwards.
 
 ## net
 
-[Source](../../libs/net.vc) · Raw `i64` TCP socket descriptors from the native
-runtime. Host strings use the platform resolver, so IPv4 addresses, IPv6
-addresses and DNS names work for both listening and connecting. Ports are
-`0..65535`; port `0` in `tcp_listen` asks the kernel for an ephemeral port,
-which `tcp_port` reports.
+[Source](../../libs/net.vc) · Raw `i64` TCP and UDP socket descriptors from the
+native runtime, plus hostname resolution. Host strings use the platform
+resolver, so IPv4 addresses, IPv6 addresses and DNS names work for both
+listening and connecting. Ports are `0..65535`; port `0` in `tcp_listen` or
+`udp_bind` asks the kernel for an ephemeral port, which `tcp_port`/`udp_port`
+report.
 
 | Call | Behavior |
 | --- | --- |
@@ -262,9 +263,34 @@ which `tcp_port` reports.
 | `tcp_close(stream)` | Close the descriptor, returning unit. |
 | `tcp_port(stream) -> i64` | Local bound port, or `-1` if the descriptor is invalid. |
 
+### UDP
+
+| Call | Behavior |
+| --- | --- |
+| `udp_bind(host, port) -> Result<i64, String>` | Create a bound UDP socket. An empty `host` binds every interface; `SO_REUSEADDR` is set. |
+| `udp_connect(host, port) -> Result<i64, String>` | Create a connected UDP socket; `udp_send` and `udp_recv` exchange datagrams with that peer. |
+| `udp_send(stream, data) -> Result<i64, String>` | Send one datagram on a connected UDP socket without raising `SIGPIPE`; returns the byte count. |
+| `udp_recv(stream, max_bytes) -> Result<String, String>` | Receive one datagram, truncated to `max_bytes` (clamped to 64 KiB). Nonpositive sizes return an empty string without reading. |
+| `udp_send_to(stream, host, port, data) -> Result<i64, String>` | Send one datagram to the resolved host and port. |
+| `udp_recv_from(stream, max_bytes) -> Result<String, String>` | Receive one datagram and record its sender. |
+| `udp_peer(stream) -> String` | Numeric sender address recorded by the most recent `udp_recv_from`, or `""` if it was for another descriptor. |
+| `udp_peer_port(stream) -> i64` | Sender port for the most recent `udp_recv_from`, or `-1`. |
+| `udp_port(stream) -> i64` | Local bound port, or `-1` if the descriptor is invalid. |
+| `udp_close(stream)` | Close the descriptor, returning unit. |
+
+### DNS
+
+| Call | Behavior |
+| --- | --- |
+| `resolve(host) -> Result<Vec<String>, String>` | Resolve a hostname or numeric address to numeric IPv4/IPv6 address strings using the system resolver. |
+| `resolve_first(host) -> Result<String, String>` | First address from `resolve`, or `Err` when there are none. |
+| `split_lines(text) -> Vec<String>` | Split newline-separated text; helper used by `resolve`. |
+
 Descriptors are plain `i64` values without lifetime tracking; close each one
-once and do not reuse it afterwards. There are no timeouts, TLS, UDP or
-WebSocket helpers yet. In a project manifest add `net = "0.1.0"` to `[deps]`.
+once and do not reuse it afterwards. UDP sender metadata is tracked for the
+most recent `udp_recv_from` descriptor only. There are no timeouts, TLS,
+nonblocking APIs or WebSocket helpers yet. In a project manifest add
+`net = "0.1.0"` to `[deps]`.
 
 ```vice
 use net::{tcp_listen, tcp_port, tcp_connect, tcp_accept, tcp_write, tcp_read, tcp_close};
@@ -284,6 +310,31 @@ fn ping() -> Result<String, String> {
 fn main() {
     match (ping()) {
         Result::Ok(reply) => { print("echo: " + reply); }
+        Result::Err(e) => { print("failed: " + e); }
+    }
+}
+```
+
+```vice
+use net::{udp_bind, udp_port, udp_send_to, udp_recv, udp_recv_from, udp_peer, udp_peer_port, udp_close, resolve_first};
+
+fn echo_udp() -> Result<String, String> {
+    let server = udp_bind("127.0.0.1", 0)?;
+    let client = udp_bind("127.0.0.1", 0)?;
+    udp_send_to(client, "127.0.0.1", udp_port(server), "ping")?;
+    let request = udp_recv_from(server, 64)?;
+    let host = resolve_first("127.0.0.1")?;
+    assert_eq(host, "127.0.0.1", "dns");
+    udp_send_to(server, udp_peer(server), udp_peer_port(server), request)?;
+    let reply = udp_recv(client, 64)?;
+    udp_close(client);
+    udp_close(server);
+    return Result::Ok(reply);
+}
+
+fn main() {
+    match (echo_udp()) {
+        Result::Ok(reply) => { print("udp echo: " + reply); }
         Result::Err(e) => { print("failed: " + e); }
     }
 }

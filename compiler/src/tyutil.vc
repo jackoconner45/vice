@@ -8,7 +8,7 @@ fn is_reserved(name: String) -> bool {
 }
 fn is_builtin_fn(name: String) -> bool {
     let l = len(name);
-    if (l<3 || l> 15) {
+    if (l<3 || l> 17) {
         return false;
     }
     let b = byte_at(name, 0);
@@ -185,6 +185,33 @@ fn is_builtin_fn(name: String) -> bool {
             return true;
         }
         if (l == 12 && name == "net_tcp_port") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_bind") {
+            return true;
+        }
+        if (l == 15 && name == "net_udp_connect") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_send") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_recv") {
+            return true;
+        }
+        if (l == 15 && name == "net_udp_send_to") {
+            return true;
+        }
+        if (l == 17 && name == "net_udp_recv_from") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_peer") {
+            return true;
+        }
+        if (l == 17 && name == "net_udp_peer_port") {
+            return true;
+        }
+        if (l == 11 && name == "net_resolve") {
             return true;
         }
         return false;

@@ -1,5 +1,6 @@
-// TCP networking helpers over native socket descriptors.
+// TCP, UDP and DNS networking helpers over native socket descriptors.
 // shortcut: streams are raw i64 file descriptors; the caller owns each one and must close it once before reuse.
+// shortcut: UDP sender metadata is kept for the most recent udp_recv_from socket only; upgrade when concurrent servers need per-socket peers.
 fn tcp_listen(host: String, port: i64) -> Result<i64, String> {
     return net_tcp_listen(host, port);
 }
@@ -20,4 +21,78 @@ fn tcp_close(stream: i64) {
 }
 fn tcp_port(stream: i64) -> i64 {
     return net_tcp_port(stream);
+}
+fn udp_bind(host: String, port: i64) -> Result<i64, String> {
+    return net_udp_bind(host, port);
+}
+fn udp_connect(host: String, port: i64) -> Result<i64, String> {
+    return net_udp_connect(host, port);
+}
+fn udp_send(stream: i64, data: String) -> Result<i64, String> {
+    return net_udp_send(stream, data);
+}
+fn udp_recv(stream: i64, max_bytes: i64) -> Result<String, String> {
+    return net_udp_recv(stream, max_bytes);
+}
+fn udp_send_to(stream: i64, host: String, port: i64, data: String) -> Result<i64, String> {
+    return net_udp_send_to(stream, host, port, data);
+}
+fn udp_recv_from(stream: i64, max_bytes: i64) -> Result<String, String> {
+    return net_udp_recv_from(stream, max_bytes);
+}
+fn udp_peer(stream: i64) -> String {
+    return net_udp_peer(stream);
+}
+fn udp_peer_port(stream: i64) -> i64 {
+    return net_udp_peer_port(stream);
+}
+fn udp_port(stream: i64) -> i64 {
+    return net_tcp_port(stream);
+}
+fn udp_close(stream: i64) {
+    net_tcp_close(stream);
+}
+fn split_lines(text: String) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    let n = len(text);
+    var start = 0;
+    var i = 0;
+    while (i<n) {
+        if (byte_at(text, i) == 10) {
+            push(out, slice(text, start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if (start<n) {
+        push(out, slice(text, start, n));
+    }
+    return out;
+}
+fn resolve(host: String) -> Result<Vec<String>, String> {
+    match (net_resolve(host)) {
+        Result::Ok(text) => {
+            return Result::Ok(split_lines(text));
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
+}
+fn resolve_first(host: String) -> Result<String, String> {
+    match (net_resolve(host)) {
+        Result::Ok(text) => {
+            if (len(text) == 0) {
+                return Result::Err("no addresses");
+            }
+            var i = 0;
+            while (i<len(text) && byte_at(text, i) != 10) {
+                i = i + 1;
+            }
+            return Result::Ok(slice(text, 0, i));
+        }
+        Result::Err(e) => {
+            return Result::Err(e);
+        }
+    }
 }

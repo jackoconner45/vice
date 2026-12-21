@@ -295,5 +295,10 @@ character counts.
 | `net_tcp_read(stream, max_bytes)` | Read up to `max_bytes` (clamped to 1 MiB) and return `Result<String, String>`; an empty string reports EOF. |
 | `net_tcp_write(stream, data)` | Send every byte of `data` without raising `SIGPIPE` and return `Result<i64, String>` with the count written. |
 | `net_tcp_close(stream)`, `net_tcp_port(stream)` | Close a descriptor, returning unit, or return its local bound port as `i64` (`-1` on error). |
+| `net_udp_bind(host, port)`, `net_udp_connect(host, port)` | Open a bound or connected UDP socket using IPv4/IPv6/DNS resolution and return `Result<i64, String>`. |
+| `net_udp_send(stream, data)`, `net_udp_recv(stream, max_bytes)` | Exchange one datagram on a connected UDP socket, returning `Result<i64, String>` or `Result<String, String>`. |
+| `net_udp_send_to(stream, host, port, data)`, `net_udp_recv_from(stream, max_bytes)` | Send a datagram to a resolved peer or receive one while recording the sender address. |
+| `net_udp_peer(stream)`, `net_udp_peer_port(stream)` | Return the numeric sender host (empty when unknown) and port (`-1` when unknown) from the most recent `net_udp_recv_from` on that descriptor. |
+| `net_resolve(host)` | Resolve a hostname or numeric address to newline-separated numeric IPv4/IPv6 addresses as `Result<String, String>`; an empty host is an error. |
 | `exit(code)`, `exit_now(code)` | Terminate with the given integer status. Both count as terminating control flow. |
 | `assert(condition, message)`, `assert_eq(a, b, message)` | Abort with `E0703` and a string message on a false condition or unequal values. |

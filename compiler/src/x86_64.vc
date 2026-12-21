@@ -1040,6 +1040,49 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
         e.uses_extra = true;
         return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_tcp_port\n" + fgs[dst * 8 + 1]);
     }
+    if (nl == 12 && nb == 110 && callee == "net_udp_bind") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + ops + "(%rip), %rdx;mov    $1,%ecx;call vice_udp_open\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 15 && nb == 110 && callee == "net_udp_connect") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + ops + "(%rip), %rdx;xor    %ecx,%ecx;call vice_udp_open\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_send") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + ops + "(%rip), %rdx;call vice_udp_send\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_recv") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + ops + "(%rip), %rdx;call vice_udp_recv\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 15 && nb == 110 && callee == "net_udp_send_to") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + fgs[args[2] * 8 + 6] + ";" + fgs[args[3] * 8 + 3] + ";leaq " + ops + "(%rip), %r8;call vice_udp_send_to\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 17 && nb == 110 && callee == "net_udp_recv_from") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + ops + "(%rip), %rdx;call vice_udp_recv_from\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_peer") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_udp_peer\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 17 && nb == 110 && callee == "net_udp_peer_port") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_udp_peer_port\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 11 && nb == 110 && callee == "net_resolve") {
+        e.uses_extra = true;
+        let ops = "vops_t" + dec_str(e, dst_tid);
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_dns_resolve\n" + fgs[dst * 8 + 1]);
+    }
     if (nl == 8 && nb == 101 && callee == "exit_now") {
         e.uses_extra = true;
         e = e_push_text(e, "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);

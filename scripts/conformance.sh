@@ -292,7 +292,7 @@ VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/tui_test.vc >"$work/out" 2>"$wo
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "tui test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
 VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/net_test.vc >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "4 tests passed" "$work/out"; then ok; else bad "net test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "8 tests passed" "$work/out"; then ok; else bad "net test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
 if python3 tests/integration/tui_pty.py "$VICE" >"$work/out" 2>"$work/err"; then ok; else bad "tui PTY integration (rc=$? out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
