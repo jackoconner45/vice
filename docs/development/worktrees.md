@@ -39,12 +39,10 @@ bootstrap, formatting, conformance and differential gate from source. Use
 Run timing comparisons without competing workloads.
 
 These commands use local target/, build/ and libs/ and serialize runs within
-one worktree. Bubblewrap gives each command a private /tmp when available.
-Save outputs under build/ to keep them. This isolates temporary files only.
-When Bubblewrap cannot run or the checkout is under /tmp, a shared lock
-serializes wrapped runs across this repository. Direct compiler and script
-invocations bypass the lock. Avoid running them concurrently. Do not nest
-task build, test or run commands.
+one worktree. Do not nest task build, test or run commands. Worktrees can
+build and test in parallel. Stage1 creates a private directory per invocation
+even when called directly. Give simultaneous builds distinct final output
+paths. Programs that write files must also choose separate destinations.
 
 ## Review and integrate
 

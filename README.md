@@ -24,7 +24,7 @@ Self-hosting is complete: stage0 builds stage1, stage1 builds stage2, stage2 bui
 
 ## Quick start
 
-Requires a Rust toolchain (only to build the frozen stage0 bootstrap once), GNU `as`, a `cc` linker driver (no C source is generated; `cc` only links the assembled object against libc), and the standard Linux tools `find`, `mkdir`, `mktemp`, `env`, and `rmdir` (`/tmp` and `/dev/stdout`/`/dev/stderr` are used). The assembler and linker are invoked as fixed `as` and `cc` commands; `CC` is not read. Linux x86-64 only for now.
+Requires a Rust toolchain (only to build the frozen stage0 bootstrap once), GNU `as`, a `cc` linker driver (no C source is generated; `cc` only links the assembled object against libc), and the standard Linux tools `find`, `mkdir`, GNU `mktemp`, and `env` (temporary files use `TMPDIR` or `/tmp`, and the CLI uses `/dev/stdout` and `/dev/stderr`). The assembler and linker are invoked as fixed `as` and `cc` commands; `CC` is not read. Linux x86-64 only for now.
 
 ```sh
 # Bootstrap the Vice-written compiler using frozen stage0

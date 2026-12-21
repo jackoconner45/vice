@@ -112,8 +112,8 @@ diagnostic and test updates where affected.
 
 ## 7. Testing and validation
 
-Run builds and tests from the task root through scripts/task to isolate
-temporary files and use this checkout's compiler and libraries.
+Run builds and tests from the task root through scripts/task to use
+this checkout's build outputs and libraries.
 
     scripts/task build
     scripts/task run build/vice test tests/stdlib/test_suite.vc

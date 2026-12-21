@@ -2879,16 +2879,6 @@ fn extract_self_obj_name() -> String {
     if (len(av) == 0) {
         return "";
     }
-    let cache_path = av[0] + ".vobj";
-    match (read_file(cache_path)) {
-        Result::Ok(cached) => {
-            if (len(cached)> 7 && str_starts_with(cached, "vice-") && str_ends_with(cached, ".o")) {
-                return cached;
-            }
-        }
-        Result::Err(_) => {
-        }
-    }
     match (read_file(av[0])) {
         Result::Err(_) => {
             return "";
@@ -2931,7 +2921,6 @@ fn extract_self_obj_name() -> String {
                                     k = k + 1;
                                 }
                                 found = join(parts, "");
-                                let ignored = write_file(cache_path, found);
                                 looping = false;
                             }
                         }
@@ -2945,21 +2934,16 @@ fn extract_self_obj_name() -> String {
         }
     }
 }
-fn temp_base(output: String) -> String {
-    return "/tmp/vice-stage1-" + hex16(fnv1a_string(output));
-}
-fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, exit_ok: bool) -> BuildOk {
+fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, base: String) -> BuildOk {
     var obj_base = extract_self_obj_name();
     if (len(obj_base) == 0) {
         obj_base = "vice-obj.o";
     }
     let asm = emit_asm(prog, src, obj_base, index);
-    let base = temp_base(output);
     let asm_path = base + ".s";
     let obj_path = base + ".o";
     match (write_file(asm_path, asm)) {
         Result::Err(e) => {
-            let ig = remove_file(asm_path);
             return BuildOk {
                 ok: false, err: "write assembly: " + e
             };
@@ -2974,15 +2958,12 @@ fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex,
     push(aargs, asm_path);
     match (run_process("as", aargs)) {
         Result::Err(e) => {
-            let ig = remove_file(asm_path);
             return BuildOk {
                 ok: false, err: "run assembler `as`: " + e
             };
         }
         Result::Ok(r) => {
-            let ig = remove_file(asm_path);
             if (r.code != 0) {
-                let igo = remove_file(obj_path);
                 return BuildOk {
                     ok: false, err: "assembler failed:\n" + r.stderr
                 };
@@ -2995,20 +2976,15 @@ fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex,
     push(cargs, obj_path);
     match (run_process("cc", cargs)) {
         Result::Err(e) => {
-            let igo = remove_file(obj_path);
             return BuildOk {
                 ok: false, err: "run linker `cc`: " + e
             };
         }
         Result::Ok(r) => {
-            let igo = remove_file(obj_path);
             if (r.code != 0) {
                 return BuildOk {
                     ok: false, err: "linker failed:\n" + r.stderr
                 };
-            }
-            if (exit_ok) {
-                exit(0);
             }
         }
     }
@@ -15010,8 +14986,73 @@ fn listing_files(src_dir: String) -> Vec<String> {
     }
     return files;
 }
-fn temp_exe_path(source: String) -> String {
-    return "/tmp/vice-stage1-t-" + hex16(fnv1a_string(source));
+fn make_build_dir() -> String {
+    var flags: Vec<String> = Vec::new();
+    push(flags, "-d");
+    push(flags, "--tmpdir");
+    push(flags, "vice.XXXXXXXXXX");
+    match (run_process("mktemp", flags)) {
+        Result::Ok(r) => {
+            if (r.code == 0 && len(r.stdout)> 1 && str_ends_with(r.stdout, "\n")) {
+                let dir = slice(r.stdout, 0, len(r.stdout) - 1);
+                if (str_starts_with(dir, "/")) {
+                    return dir;
+                }
+                return "./" + dir;
+            }
+        }
+        Result::Err(_) => {
+        }
+    }
+    return "";
+}
+enum NativeTarget {
+    File(String), Run(Vec<String>),
+}
+fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: bool) -> i64 {
+    let dir = make_build_dir();
+    if (len(dir) == 0) {
+        eprint("error: cannot create temporary build directory");
+        return 2;
+    }
+    let base = dir + "/program";
+    var exe = base;
+    match (target) {
+        NativeTarget::File(out) => {
+            exe = out;
+        }
+        NativeTarget::Run(_) => {
+        }
+    }
+    let br = backend_build(irp, source_combined(sm), exe, source_line_index(sm), base);
+    let asm_cleanup = remove_file(base + ".s");
+    let obj_cleanup = remove_file(base + ".o");
+    var code = 0;
+    if (!br.ok) {
+        eprint("error: " + br.err);
+        code = 2;
+    }
+    match (target) {
+        NativeTarget::Run(argv) => {
+            if (br.ok) {
+                code = run_child(exe, argv, json, true);
+            }
+            let exe_cleanup = remove_file(exe);
+        }
+        NativeTarget::File(_) => {
+        }
+    } // Linux remove(3) also removes empty directories.
+    match (remove_file(dir)) {
+        Result::Err(_) => {
+            eprint("error: cannot remove temporary build directory " + dir);
+            if (code == 0) {
+                return 2;
+            }
+        }
+        Result::Ok(_) => {
+        }
+    }
+    return code;
 }
 fn emit_captured(s: String, to_stderr: bool) {
     if (len(s) == 0) {
@@ -15070,7 +15111,7 @@ fn load_entry(path: String, src: String, want_lines: bool) -> LoadResult {
     }
     return load_project(path, src, deps, restrict_libs, want_lines);
 }
-fn build_executable(path: String, src: String, out: String, json: bool, exit_ok: bool) -> i64 {
+fn build_executable(path: String, src: String, target: NativeTarget, json: bool) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json);
@@ -15083,20 +15124,9 @@ fn build_executable(path: String, src: String, out: String, json: bool, exit_ok:
     if (!cr.ok) {
         return 1;
     }
-    let irp = lower(cr.items);
-    let csrc = source_combined(sm);
-    let cidx = source_line_index(sm);
-    let br = backend_build(irp, csrc, out, cidx, exit_ok);
-    if (!br.ok) {
-        eprint("error: " + br.err);
-        return 2;
-    }
-    if (exit_ok) {
-        exit(0);
-    }
-    return 0;
+    return compile_native(lower(cr.items), sm, target, json);
 }
-fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
+fn run_tests(path: String, src: String, json: bool) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json);
@@ -15136,15 +15166,8 @@ fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
         print_resolved(sm, tdiags, json);
         return 1;
     }
-    let irp = lower_tests(cr.items, tests);
-    let csrc = source_combined(sm);
-    let cidx = source_line_index(sm);
-    let br = backend_build(irp, csrc, out, cidx, false);
-    if (!br.ok) {
-        eprint("error: " + br.err);
-        return 2;
-    }
-    return 0;
+    var noargs: Vec<String> = Vec::new();
+    return compile_native(lower_tests(cr.items, tests), sm, NativeTarget::Run(noargs), json);
 }
 fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> i64 {
     var env_matches = false;
@@ -15488,11 +15511,7 @@ fn main() {
                         }
                     }
                 }
-                let code = build_executable(path, src, out, json, true);
-                if (code != 0) {
-                    exit(code);
-                }
-                return;
+                exit(build_executable(path, src, NativeTarget::File(out), json));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
@@ -15529,22 +15548,7 @@ fn main() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                let exe = temp_exe_path(path);
-                if (len(exe) == 0) {
-                    eprint("error: cannot create temporary executable path");
-                    exit(2);
-                }
-                let code = build_executable(path, src, exe, json, false);
-                if (code != 0) {
-                    let ig = remove_file(exe);
-                    exit(code);
-                }
-                let rc = run_child(exe, prog_args, json, true);
-                let ig2 = remove_file(exe);
-                if (rc != 0) {
-                    exit(rc);
-                }
-                return;
+                exit(build_executable(path, src, NativeTarget::Run(prog_args), json));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
@@ -15589,23 +15593,7 @@ fn main() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                let exe = temp_exe_path(path);
-                if (len(exe) == 0) {
-                    eprint("error: cannot create temporary executable path");
-                    exit(2);
-                }
-                let code = prepare_test_exe(path, src, exe, json);
-                if (code != 0) {
-                    let ig = remove_file(exe);
-                    exit(code);
-                }
-                var noargs: Vec<String> = Vec::new();
-                let rc = run_child(exe, noargs, json, true);
-                let ig2 = remove_file(exe);
-                if (rc != 0) {
-                    exit(rc);
-                }
-                return;
+                exit(run_tests(path, src, json));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);

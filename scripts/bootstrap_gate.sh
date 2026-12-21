@@ -85,6 +85,7 @@ done
 if [[ "$fmt_fail" -ne 0 ]]; then exit 1; fi
 
 if [[ "$skip_conformance" -eq 0 ]]; then
+  bash tests/temp_isolation.sh "$work/stage1"
   scripts/conformance.sh "$work/stage1"
   scripts/differential_test.sh "$stage0" "$work/stage1"
 fi

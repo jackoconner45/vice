@@ -12,12 +12,16 @@ and re-run the full gate. Never change stage0 silently.
 
 ## Host toolchain and runtime dependencies
 
-Linux x86-64 is required. The self-hosted compiler invokes the host tools by
-fixed command names: GNU `as`, linker driver `cc`, `find` (project formatting), `mkdir` (`vice create`),
-`mktemp` (temporary build/run paths), `env` (subprocess environment control),
-and `rmdir` (temporary build-directory cleanup). `cc` is used only as the
-linker driver; no C source is generated. `CC` is not read. The compiler assumes
-`/tmp`, `/dev/stdout`, and `/dev/stderr` exist.
+Linux x86-64 is required. Stage1 uses GNU `as` and the `cc` linker driver
+by name and ignores `CC`. Other commands include `find` for formatting,
+`mkdir` for project creation, GNU `mktemp` for temporary directories and
+`env` for subprocesses. The compiler uses `/dev/stdout` and `/dev/stderr`.
+
+Each native build uses a private directory under `TMPDIR` (default `/tmp`).
+It holds the assembly, object and, for `run` and `test`, the executable.
+Use a writable directory that permits execution. Stage1 cleans up on normal
+completion, tool errors and child failures. Killing the compiler can leave
+a `vice.*` directory behind. Explicit build outputs remain caller-owned.
 
 ## Layout
 
