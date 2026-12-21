@@ -5876,7 +5876,7 @@ fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
         },
     };
 }
-fn check_full(items_in: Vec<Item>, require_main: bool) -> CheckOutput {
+fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOutput {
     var c = ck_new(require_main);
     var concrete_structs: Vec<StructDef> = Vec::new();
     var concrete_enums: Vec<EnumDef> = Vec::new();
@@ -6352,6 +6352,9 @@ fn check_full(items_in: Vec<Item>, require_main: bool) -> CheckOutput {
         return CheckOutput {
             ok: false, items: out_items, diags: c.diags
         };
+    }
+    if (exit_ok && len(c.diags) == 0) {
+        exit(0);
     }
     i = 0;
     while (i<len(c.out_structs)) {

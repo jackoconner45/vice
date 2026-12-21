@@ -2600,7 +2600,7 @@ fn extract_self_obj_name() -> String {
 fn temp_base(output: String) -> String {
     return "/tmp/vice-stage1-" + hex16(fnv1a_string(output));
 }
-fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex) -> BuildOk {
+fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, exit_ok: bool) -> BuildOk {
     var obj_base = extract_self_obj_name();
     if (len(obj_base) == 0) {
         obj_base = "vice-obj.o";
@@ -2637,6 +2637,9 @@ fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex)
                 };
             }
             let igc = remove_file(output + ".vobj");
+            if (exit_ok) {
+                exit(0);
+            }
         }
     }
     return BuildOk {

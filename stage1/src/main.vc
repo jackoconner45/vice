@@ -141,7 +141,7 @@ fn load_entry(path: String, src: String, want_lines: bool) -> LoadResult {
     }
     return load_project(path, src, deps, restrict_libs, want_lines);
 }
-fn build_executable(path: String, src: String, out: String, json: bool) -> i64 {
+fn build_executable(path: String, src: String, out: String, json: bool, exit_ok: bool) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json);
@@ -149,7 +149,7 @@ fn build_executable(path: String, src: String, out: String, json: bool) -> i64 {
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
-    let cr = check_full(items, true);
+    let cr = check_full(items, true, false);
     print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
@@ -157,10 +157,13 @@ fn build_executable(path: String, src: String, out: String, json: bool) -> i64 {
     let irp = lower(cr.items);
     let csrc = source_combined(sm);
     let cidx = source_line_index(sm);
-    let br = backend_build(irp, csrc, out, cidx);
+    let br = backend_build(irp, csrc, out, cidx, exit_ok);
     if (!br.ok) {
         eprint("error: " + br.err);
         return 2;
+    }
+    if (exit_ok) {
+        exit(0);
     }
     return 0;
 }
@@ -172,7 +175,7 @@ fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
-    let cr = check_full(items, false);
+    let cr = check_full(items, false, false);
     print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
@@ -207,7 +210,7 @@ fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
     let irp = lower_tests(cr.items, tests);
     let csrc = source_combined(sm);
     let cidx = source_line_index(sm);
-    let br = backend_build(irp, csrc, out, cidx);
+    let br = backend_build(irp, csrc, out, cidx, false);
     if (!br.ok) {
         eprint("error: " + br.err);
         return 2;
@@ -487,7 +490,7 @@ fn main() {
                 }
                 let sm = lr.project.sources;
                 let items = lr.project.program.items;
-                let cr = check_full(items, true);
+                let cr = check_full(items, true, true);
                 print_resolved(sm, cr.diags, json);
                 if (!cr.ok) {
                     exit(1);
@@ -556,7 +559,7 @@ fn main() {
                         }
                     }
                 }
-                let code = build_executable(path, src, out, json);
+                let code = build_executable(path, src, out, json, true);
                 if (code != 0) {
                     exit(code);
                 }
@@ -602,7 +605,7 @@ fn main() {
                     eprint("error: cannot create temporary executable path");
                     exit(2);
                 }
-                let code = build_executable(path, src, exe, json);
+                let code = build_executable(path, src, exe, json, false);
                 if (code != 0) {
                     let ig = remove_file(exe);
                     exit(code);
