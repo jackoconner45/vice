@@ -1,0 +1,112 @@
+# Stage1 compiler
+
+The active compiler lives in one file, [stage1/src/main.vc](../../stage1/src/main.vc).
+Search for the names below to follow a program through it. The phases share
+data structures within one invocation. See the [decision records](../decisions/index.md)
+for design constraints and the [language reference](../language/reference.md)
+for observable behavior.
+
+## Loading and diagnostics
+
+`main` dispatches commands. `load_entry` and `load_project` load the entry
+and its import graph. The loader looks for flat sibling files in the entry
+directory before bundled libraries. It enforces manifest dependency
+restrictions for libraries, rejects cycles and qualifies module names with
+a `$` separator. A project has a combined `Program` and a `SourceMap`.
+
+`lex` produces tokens and `parse` builds the syntax tree. A `Span` is a
+half-open byte range in the combined source space. Each `FileSrc` retains
+the file's base offset and text. `source_resolve` maps diagnostics back
+to files and resolves line and column locations. Keep byte spans through
+checking so labels and fixes refer to the same source as the primary error.
+`format_source` has its own token formatting path.
+
+## Checking and specialization
+
+`check_full` collects declarations, checks data definitions and validates
+trait implementations, including method signatures. It saves concrete
+functions for later checking. `reach_concrete` starts with `main` for
+`check`, `build` and `run`. For `test`, roots are concrete top-level functions
+whose local names start with `test_` across the loaded modules.
+
+`check_func_body` processes the pending queue. Calls can add more functions
+and statically selected implementation methods. Reachability here follows
+references in checked bodies, independent of which branches run at runtime.
+An unused body can contain a type error that goes undiagnosed. Parsing,
+import resolution and declaration errors can still fail the project.
+See [test roots](../../tests/golden/cli/reach_test.vc) and
+[dead functions](../../tests/golden/cli/dead_roots.vc).
+
+`Ty` is a recursive value. `resolve_ty` resolves source names and substitutes
+type arguments. The checker uses argument and expected types for inference.
+`instantiate_func`, `instantiate_struct` and `instantiate_enum` share a
+per-compilation cache keyed by kind, name and structural type arguments.
+`fresh_mono_name` checks generated names for collisions. Successful checking
+supplies concrete definitions and typed expressions to lowering. `check`
+stops before code generation.
+
+## Control flow and ownership
+
+`lower` and `lower_tests` produce an `IrProgram` containing layout metadata
+and functions. Each `IrFunc` has numbered slots with types and cached
+ownership flags. Basic blocks contain three-address instructions and end
+in `Jmp`, `Br`, `Ret` or `Unreachable`. Assignments and branch results can
+reuse a slot. Lowering turns patterns, short-circuit operators and `?`
+into control flow before ownership analysis. Closures have separate lowered
+functions and capture storage.
+
+`lower_func` and `lower_lambda` run `ownership_pass`. Each live owned value
+must have a reference to transfer or release on every normal path.
+`is_owned` includes strings, arrays, vectors, maps, structs, enums and
+function values, even aggregates with only scalar fields.
+
+1. `compute_liveness` propagates owned slot uses backwards across blocks
+   until the sets stabilize, including across loop back edges.
+2. `transform_inst` accounts for reads and definitions. User function calls
+   consume owned arguments and returns transfer results. A final consuming
+   use can take the reference. Earlier or repeated consuming uses need
+   `Dup`. Nonmutating builtins borrow through `call_borrows`. Mutating calls
+   have separate receiver input and output slots.
+3. `Drop` releases dead definitions, unused parameters and values after a
+   final borrowed use. `edge_drops` handles references that die on only
+   some outgoing paths.
+
+Stage1 has no separate IR ownership verifier. A missing duplication or
+misplaced drop can cause a leak or use after free. Check repeated operands,
+loops, early exits and nested writes in native execution. Start with the
+[aggregate and early return fixture](../../tests/golden/pass/v03_owned_aggregate_cow.vc)
+and [coverage map](../../tests/COVERAGE.md).
+
+## Native output and runtime
+
+`compile_native` uses `mktemp -d --tmpdir` for a private directory under `TMPDIR` or
+`/tmp`. `backend_build` writes GNU assembly from `emit_asm`, invokes
+`as --64` and links with `cc` against libc. The emitter mixes assembly
+instructions with directives encoding x86-64 instruction bytes. Changes
+to stack offsets or instruction encodings must cover both forms.
+`run` and `test` execute temporary binaries. `build` keeps the requested
+output.
+
+Slots hold eight-byte words. Managed objects have a reference count and
+a pointer to type operations in a 16-byte header. `emit_runtime` supplies
+the reference counting and allocator routines. `emit_type_funcs` emits
+type-specific helpers for operations such as cloning, equality and dropping.
+When a count reaches zero, cleanup can recursively release owned fields.
+Very deep values can exhaust the stack.
+
+A unique receiver can be updated in place. Shared receivers require a
+copy so existing values stay unchanged. The small-object pool recycles
+blocks up to 256 bytes by size class. Larger allocations use libc.
+Two-variant enums with exactly one unit variant can omit a tag by testing
+against a static unit singleton. Keep constructor, pattern test, field
+offsets and type helpers consistent when changing layouts.
+
+## Bootstrap boundary
+
+The [bootstrap gate](../../scripts/bootstrap_gate.sh) rebuilds the same
+compiler source with frozen Rust stage0, then stage1 and stage2. It
+compares the resulting stage1, stage2 and stage3 executables byte for byte
+within that build. This tests convergence for the compiler input and host
+toolchain. It cannot establish semantic equivalence on arbitrary programs
+or reproducibility across machines. See [self-hosting](../development/self-hosting.md)
+for parity checks and freeze policy.
