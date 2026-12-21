@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The bundled standard library adds a native terminal UI toolkit in
+  `libs/tui.vc`: raw/alternate-screen lifecycle with exit cleanup, 256-color
+  styling, strict UTF-8 and width-aware cell screens, key decoding/input,
+  declarative row/column/box/wrap layout, and a diff renderer. Terminal
+  primitives are documented in the language reference and exercised through
+  unit and PTY integration tests.
 - The active compiler is split into flat modules under `compiler/`, with
   readable GNU assembly runtime/emit sources, an IR ownership verifier behind
   `VICE_VERIFY_IR=1`, iterative deep destruction (with the approved stage0

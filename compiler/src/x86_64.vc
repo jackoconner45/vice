@@ -983,6 +983,30 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
         e.uses_extra = true;
         return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_sleep_ms;xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
     }
+    if (nl == 13 && nb == 116 && callee == "tty_enter_raw") {
+        e.uses_extra = true;
+        return e_push_text(e, "call   vice_tty_enter_raw\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 11 && nb == 116 && callee == "tty_restore") {
+        e.uses_extra = true;
+        return e_push_text(e, "call   vice_tty_restore;xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 9 && nb == 114 && callee == "read_byte") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call   vice_read_byte\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 102 && callee == "flush_stdout") {
+        e.uses_extra = true;
+        return e_push_text(e, "call   vice_flush_stdout;xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 9 && nb == 116 && callee == "term_cols") {
+        e.uses_extra = true;
+        return e_push_text(e, "call   vice_term_cols\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 9 && nb == 116 && callee == "term_rows") {
+        e.uses_extra = true;
+        return e_push_text(e, "call   vice_term_rows\n" + fgs[dst * 8 + 1]);
+    }
     if (nl == 8 && nb == 101 && callee == "exit_now") {
         e.uses_extra = true;
         e = e_push_text(e, "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);

@@ -85,6 +85,25 @@ managed reference. The ownership pass makes every path balance references:
   recursive when a count reaches zero, so very deep values can exhaust the
   native stack.
 
+## Terminal runtime helpers
+
+Stage1 emits an extra runtime block only when a program uses an extra builtin.
+It contains the existing console/file/time helpers plus the terminal helpers
+for `tty_enter_raw`, `tty_restore`, `read_byte`, `flush_stdout`, `term_cols`
+and `term_rows`. These builtins are Stage1-only; the frozen Rust stage0
+compiler does not need them because the compiler source uses only the core
+runtime subset, so the bootstrap fixpoint is unchanged.
+
+The raw-mode helper saves a 64-byte zeroed copy of Linux x86-64 `termios`
+(whose real size is 60 bytes) in `.bss`, applies `cfmakeraw`, and registers one
+`atexit` handler. Restore flushes stdout, writes an ANSI reset/show-cursor/
+leave-alternate-screen sequence with a single `write(1, ...)` only when stdout
+is a terminal, then restores `termios` and clears the saved flag. `read_byte`
+uses `poll` with a `pollfd` on fd 0 and returns `-1` timeout, `-2` EOF and `-3`
+error; `term_cols`/`term_rows` issue `TIOCGWINSZ` (`0x5413`) on stdout then
+stdin. The implementation is deliberately POSIX/xterm-oriented and Linux
+x86-64-specific like the rest of the native runtime.
+
 ## Emitted assembly checks
 
 Generated assembly is checked through native execution in

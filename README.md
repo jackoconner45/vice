@@ -39,7 +39,7 @@ build/vice check hello.vc
 build/vice run hello.vc
 ```
 
-Bundled libraries include `math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, and `convert`.
+Bundled libraries include `math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, `convert`, and `tui`.
 Use the checkout's libraries for the [standard library demo](examples/stdlib_demo/src/main.vc).
 
 ```sh

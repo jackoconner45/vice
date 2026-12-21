@@ -1,0 +1,8 @@
+Vice TUI                      q quit
+┌─Demo───────────┐ ┌─Input─────────┐
+│Minimal,        │ │Keys: arrows   │
+│composable      │ │Enter          │
+│terminal UI.    │ │Esc            │
+│                │ │               │
+└────────────────┘ └───────────────┘
+Ready.
