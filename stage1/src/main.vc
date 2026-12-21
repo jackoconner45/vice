@@ -4,8 +4,9 @@ use backend::{backend_build};
 use checker::{check_full, rsplit_dollar};
 use diag::{Diag, diag_new, diag_to_human, diag_to_json};
 use format::{format_source};
-use ir::{IrProgram, TestEntry, lower, lower_tests};
+use ir::{IrProgram};
 use loader::{LoadResult, SourceMap, load_project, source_combined, source_line_index, source_resolve};
+use lower::{TestEntry, lower, lower_tests};
 use manifest::{Manifest, manifest_details};
 use util::{path_dirname, path_join, path_stem, sort_strings, split_lines, str_ends_with, str_starts_with};
 fn usage() {
