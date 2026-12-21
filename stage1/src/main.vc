@@ -11417,12 +11417,19 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
         }
         let m = len(old);
         var si = m - 1;
+        var prev_live = live;
+        var has_prev = false;
+        var prev_start = 0;
         while (si >= 0) {
-            let prev_start = len(ba_flat);
-            var k = 0;
-            while (k<len(live)) {
-                push(ba_flat, live[k]);
-                k = k + 1;
+            if (!has_prev || live != prev_live) {
+                prev_start = len(ba_flat);
+                prev_live = live;
+                has_prev = true;
+                var k = 0;
+                while (k<len(live)) {
+                    push(ba_flat, live[k]);
+                    k = k + 1;
+                }
             }
             push(ba_starts, prev_start);
             push(ba_lens, len(live));
