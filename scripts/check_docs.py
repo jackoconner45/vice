@@ -1,11 +1,11 @@
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")/.."
-[[ -x build/vice ]] || { echo 'build/vice is required; run ./dev build first' >&2; exit 1; }
-python3 - <<'PY'
+#!/usr/bin/env python3
+"""Check local Markdown links and typecheck standalone README examples."""
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 from urllib.parse import unquote, urlsplit
 
 files = [Path('README.md'), Path('vice.md'), Path('AGENTS.md'), *Path('docs').rglob('*.md')]
@@ -24,14 +24,6 @@ if errors:
     print('\n'.join(errors), file=sys.stderr)
     sys.exit(1)
 print('Documentation links OK')
-PY
-python3 - <<'PY'
-from pathlib import Path
-import os
-import re
-import subprocess
-import sys
-import tempfile
 
 readme = Path('README.md').read_text()
 examples = re.findall(r'^```vice\s*\n(.*?)^```\s*$', readme, re.M | re.S)
@@ -44,5 +36,6 @@ with tempfile.TemporaryDirectory(dir='build') as temp:
         path = Path(temp) / f'readme-{index}.vc'
         path.write_text(program)
         print(f'Checking README.md example {index}', flush=True)
-        subprocess.run(['build/vice', 'check', str(path)], env=env, check=True)
-PY
+        result = subprocess.run(['build/vice', 'check', str(path)], env=env)
+        if result.returncode:
+            sys.exit(result.returncode)

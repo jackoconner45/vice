@@ -137,7 +137,7 @@ Measure before optimizing. Verify correctness before comparing performance.
 - Document intentional complexity introduced for performance.
 - Keep reusable benchmarks in bench/ and experiments in build/.
 
-Run `scripts/task run python3 bench/gate.py` for local reports under
+Run `./dev bench runtime` for local reports under
 `build/reports/bench/`. Use `--record` only for intentional updates to the
 tracked results in bench/. Review both reports before committing.
 

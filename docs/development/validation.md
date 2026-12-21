@@ -1,28 +1,36 @@
 # Validation
 
-Run `./dev` from the task worktree root. It uses that checkout's build outputs.
+Run `./dev` from the checkout root. Commands in the same checkout share a
+lock with `scripts/task`. Separate worktrees can validate in parallel.
 
-- `./dev build` bootstraps the compiler offline from frozen stage0.
-- `./dev check` runs read-only formatting, self-check and smoke checks.
-- `./dev test [all|language|stdlib|compiler|workflow]` runs the selected suite;
-  the default is all. Language includes conformance, compiler includes bootstrap
-  and differential checks, and workflow tests the development scripts.
-- `./dev fmt [--check] [paths...]` formats sources, defaulting to stage1.
-- `./dev bootstrap` runs the full bootstrap gate.
-- `./dev bench compiler` checks compile budgets. `./dev bench runtime` runs
-  runtime comparisons; add `--record` only to update tracked results deliberately.
-- `./dev verify --quick` runs check; `./dev verify` runs the full gate, workflow
-  and documentation checks, repository guards and compile budgets.
-- `./dev clean` removes known generated outputs owned by the checkout.
+| Command | What it checks or changes |
+|---|---|
+| `./dev build` | Bootstrap `build/vice` offline using frozen stage0. |
+| `./dev check` or `./dev verify --quick` | Rebuild, check stage1 formatting and types, then run hello.vc. |
+| `./dev test` | Run the bootstrap gate and workflow tests. |
+| `./dev test language` | Run conformance, including diagnostics, library tests and examples. |
+| `./dev test stdlib` | Run the bundled library suite with this checkout's libraries. |
+| `./dev test compiler` or `./dev bootstrap` | Verify the freeze, fixpoint, formatting, file isolation, conformance and differential parity. |
+| `./dev test workflow` | Test CI guards, worktree management and the command wrapper. |
+| `./dev fmt [--check] [files...]` | Format selected files or check without writing. Defaults to stage1 sources. |
+| `./dev bench compiler` | Enforce the compile-time budgets. |
+| `./dev bench runtime` | Compare outputs, time and peak memory with C. Add `--record` only to update the tracked reports. |
+| `./dev verify` | Run the CI checks, including checkout cleanliness, quick checks, all tests, docs and compile budgets. |
+| `./dev clean` | Remove build/vice and known benchmark executables. Keep Cargo caches, local reports, profiles and scratch files. |
 
-For documentation changes check affected links and examples. Standard library
-changes need formatting, focused tests and library conformance. Syntax and
-diagnostic changes need positive, negative, JSON and formatting cases. Compiler
-changes need relevant tests, bootstrap and compile budgets; ownership or backend
-changes also need native and reference-counting regressions. Optimizations need
-correctness checks and comparable before/after timings. Releases need full
-verification, runtime benchmarks and an install smoke test.
+## Choosing checks
 
-`bash scripts/check_docs.sh` checks local Markdown links and requires a freshly
-built `build/vice`; it also checks standalone Vice programs in the README.
-The conformance suite runs the bundled examples.
+Use quick checks on uncommitted changes. Commit task files before full
+verification so the cleanliness guard can detect anything validation changes.
+If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
+
+- For documentation, run `./dev build` then `python3 scripts/check_docs.py`
+  to check local file links and typecheck standalone README examples.
+- For library changes, check formatting on affected files and run the
+  stdlib and language suites.
+- For syntax or diagnostics, cover valid and invalid input, JSON output and
+  formatting. Run full verification for compiler changes.
+- For ownership and backend changes, add native regression cases and run
+  runtime benchmarks. Compare optimizations against the same baseline inputs.
+- Before a release, run full verification, runtime benchmarks and an install
+  smoke test in a disposable environment. Measure timings without competing jobs.

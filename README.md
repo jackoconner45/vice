@@ -53,7 +53,7 @@ fn main() { print(sqrt(9.0)); }
 Use a [task worktree](docs/development/worktrees.md) for each change.
 Run `./dev check` for fast feedback and `./dev verify` for the same checks as CI
 from a clean checkout. For a shallow clone without the freeze tag, first run
-`bash scripts/fetch_stage0.sh`. See `./dev --help` for focused commands.
+`bash scripts/fetch_stage0.sh`. See the [validation guide](docs/development/validation.md) for focused checks.
 
 The frozen Rust stage0's historical tests (`tests/lang.rs`, `tests/cli.rs`, `tests/golden.rs`) remain in the repository as the frozen oracle's test suite, but are not part of the active CI gate. Active coverage lives in `tests/golden/`, `scripts/conformance.sh`, and `scripts/differential_test.sh`, and runs against stage1.
 
