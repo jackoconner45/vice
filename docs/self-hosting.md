@@ -93,6 +93,13 @@ baseline change is approved.
 
 ## Gate scripts
 
+For a fresh shallow clone, run `bash scripts/fetch_stage0.sh` once before
+the bootstrap gate. CI does this after checkout. The script fetches
+`stage0-freeze` from origin and checks its commit against the approved pin.
+If origin has no tag, it fetches that exact commit and creates the missing
+local tag. A different tag or remote access failure fails the check. The
+bootstrap gate itself stays offline.
+
 - `scripts/bootstrap_gate.sh [--skip-conformance]` — verifies the stage0 freeze,
   rebuilds the stage0/stage1/stage2/stage3 chain, checks the byte-identical
   fixpoint, confirms `stage1/` has no Rust or non-`.vc` sources, checks stage1
@@ -107,6 +114,13 @@ baseline change is approved.
   build/execute cases, including the ported coverage.
 - `scripts/compile_budget.sh --check` — bootstraps stage1 and enforces the
   active stage1 compile-time budget.
+
+CI runs `python3 scripts/check_repo.py` from the repository root before and
+after validation. It checks for unexpected root files, tracked ignored files,
+binary artifacts and changes left in the checkout. Update `ROOT_FILES` when
+adding a permanent root file. Keep deliberate binary test data in
+`tests/fixtures/`. ELF executables and ignored paths still fail there.
+Run `bash tests/ci.sh` to test both guards in disposable repositories.
 
 CI builds frozen stage0 only as the bootstrap prerequisite, then runs stage1
 formatting, `bash scripts/bootstrap_gate.sh`, and
@@ -123,6 +137,7 @@ move the tag:
 git tag -f stage0-freeze
 ```
 
-The gate then treats the new commit as the frozen oracle. Stage1 remains the
+Update the pinned commit in `scripts/fetch_stage0.sh` to the approved tag
+target as part of the same baseline migration. Stage1 remains the
 development line; this retag process exists only for an approved semantic
 baseline change or an oracle bug fix.

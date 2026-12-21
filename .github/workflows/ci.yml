@@ -18,6 +18,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch and verify the frozen bootstrap
+        run: bash scripts/fetch_stage0.sh
+      - name: Check repository contents
+        run: python3 scripts/check_repo.py
+      - name: Test CI guards
+        run: bash tests/ci.sh
       - name: Toolchain versions
         run: rustc --version && cargo --version && cc --version | head -1
       - name: Bootstrap stage1 from frozen stage0
@@ -31,3 +37,6 @@ jobs:
         run: bash scripts/bootstrap_gate.sh
       - name: Compile-time budget (stage1)
         run: bash scripts/compile_budget.sh --check
+      - name: Check for files left by validation
+        if: always()
+        run: python3 scripts/check_repo.py
