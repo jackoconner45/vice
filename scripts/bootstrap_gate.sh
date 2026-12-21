@@ -18,9 +18,9 @@ if ! git rev-parse --verify --quiet refs/tags/stage0-freeze >/dev/null; then
   echo "bootstrap: missing stage0-freeze tag; see docs/self-hosting.md" >&2
   exit 1
 fi
-if ! git diff --quiet stage0-freeze -- src Cargo.toml Cargo.lock; then
+if ! git diff --quiet refs/tags/stage0-freeze -- src Cargo.toml Cargo.lock; then
   echo "bootstrap: frozen stage0 (src/, Cargo.toml, Cargo.lock) changed since stage0-freeze:" >&2
-  git diff --stat stage0-freeze -- src Cargo.toml Cargo.lock >&2
+  git diff --stat refs/tags/stage0-freeze -- src Cargo.toml Cargo.lock >&2
   exit 1
 fi
 if [[ -n "$(git status --porcelain -- src Cargo.toml Cargo.lock)" ]]; then
