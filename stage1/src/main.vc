@@ -1,333 +1,83 @@
 // AST and type representation for the Vice stage1 compiler.
+use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UnOp, UseDecl, VariantDef, WhileStmt, binop_sym, dummy_expr, empty_block, item_name, option_ty, pattern_span, result_ty, ty_is_error, ty_name};
 use diag::{Diag, FixIt, Label, LineIndex, Span, diag_is_warning, diag_new, diag_to_human, diag_to_json, diag_warning, diag_with_fixit, diag_with_label, fixit_new, label_new, line_col, line_index_new, resolve_diag};
 use format::{format_source};
 use util::{path_basename, path_dirname, path_join, path_parent_opt, path_stem, sort_strings, split_lines, str_ends_with, str_index_of, str_last_index_of, str_starts_with, str_trim};
-enum Ty {
-    I64,
-    F64,
-    Bool,
-    String,
-    Unit,
-    Error,
-    Named(String, Vec<Ty>),
-    Struct(String, Vec<Ty>),
-    Enum(String, Vec<Ty>),
-    Array(Ty, i64),
-    Vec(Ty),
-    Map(Ty, Ty),
-    Var(String),
-    Fn(Vec<Ty>, Ty),
-}
-fn ty_fmt_named(name: String, args: Vec<Ty>) -> String {
-    if (len(args) == 0) {
-        return name;
-    }
-    var parts: Vec<String> = Vec::new();
-    var i = 0;
-    while (i<len(args)) {
-        push(parts, ty_name(args[i]));
-        i = i + 1;
-    }
-    return name + "<" + join(parts, ", ") + ">";
-}
-fn ty_name(t: Ty) -> String {
-    match (t) {
-        Ty::I64 => {
-            return "i64";
-        }
-        Ty::F64 => {
-            return "f64";
-        }
-        Ty::Bool => {
-            return "bool";
-        }
-        Ty::String => {
-            return "String";
-        }
-        Ty::Unit => {
-            return "()";
-        }
-        Ty::Error => {
-            return "<error>";
-        }
-        Ty::Named(n, args) => {
-            return ty_fmt_named(n, args);
-        }
-        Ty::Struct(n, args) => {
-            return ty_fmt_named(n, args);
-        }
-        Ty::Enum(n, args) => {
-            return ty_fmt_named(n, args);
-        }
-        Ty::Array(t, n) => {
-            return "[" + ty_name(t) + "; " + to_string(n) + "]";
-        }
-        Ty::Vec(t) => {
-            return "Vec<" + ty_name(t) + ">";
-        }
-        Ty::Map(k, v) => {
-            return "Map<" + ty_name(k) + ", " + ty_name(v) + ">";
-        }
-        Ty::Var(n) => {
-            return n;
-        }
-        Ty::Fn(args, ret) => {
-            var ps: Vec<String> = Vec::new();
-            var i = 0;
-            while (i<len(args)) {
-                push(ps, ty_name(args[i]));
-                i = i + 1;
-            }
-            return "fn(" + join(ps, ", ") + ") -> " + ty_name(ret);
-        }
-    }
-}
-fn ty_is_error(t: Ty) -> bool {
-    match (t) {
-        Ty::Error => {
-            return true;
-        }
-        _ => {
-            return false;
-        }
-    }
-}
-fn option_ty(t: Ty) -> Ty {
-    var args: Vec<Ty> = Vec::new();
-    push(args, t);
-    return Ty::Enum("Option", args);
-}
-fn result_ty(t: Ty, e: Ty) -> Ty {
-    var args: Vec<Ty> = Vec::new();
-    push(args, t);
-    push(args, e);
-    return Ty::Enum("Result", args);
-}
-enum UnOp {
-    Neg, Not,
-}
-enum BinOp {
-    Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, And, Or,
-}
-fn binop_sym(op: BinOp) -> String {
-    match (op) {
-        BinOp::Add => {
-            return "+";
-        }
-        BinOp::Sub => {
-            return "-";
-        }
-        BinOp::Mul => {
-            return "*";
-        }
-        BinOp::Div => {
-            return "/";
-        }
-        BinOp::Rem => {
-            return "%";
-        }
-        BinOp::Eq => {
-            return "==";
-        }
-        BinOp::Ne => {
-            return "!=";
-        }
-        BinOp::Lt => {
-            return "<";
-        }
-        BinOp::Le => {
-            return "<=";
-        }
-        BinOp::Gt => {
-            return ">";
-        }
-        BinOp::Ge => {
-            return ">=";
-        }
-        BinOp::And => {
-            return "&&";
-        }
-        BinOp::Or => {
-            return "||";
-        }
-    }
-}
-struct UseDecl {
-    module: String, names: Vec<String>, span: Span,
-}
-struct TypeParam {
-    name: String, bounds: Vec<String>, span: Span,
-}
-struct Param {
-    name: String, ty: Ty, span: Span,
-}
-struct Field {
-    name: String, ty: Ty, span: Span,
-}
-struct VariantDef {
-    name: String, fields: Vec<Ty>, span: Span,
-}
-struct TraitMethod {
-    name: String, params: Vec<Param>, ret: Ty, span: Span,
-}
-struct Block {
-    stmts: Vec<Stmt>,
-}
-struct MatchArm {
-    pattern: Pattern, body: Block, span: Span,
-}
-struct EnumPattern {
-    enum_path: Vec<String>, variant: String, subs: Vec<Pattern>, span: Span,
-}
-enum Pattern {
-    Wild(Span), Binding(String, Span), Int(i64, Span), Float(f64, Span), Bool(bool, Span), Str(String, Span), Enum(EnumPattern),
-}
-fn pattern_span(p: Pattern) -> Span {
-    match (p) {
-        Pattern::Wild(s) => {
-            return s;
-        }
-        Pattern::Binding(_, s) => {
-            return s;
-        }
-        Pattern::Int(_, s) => {
-            return s;
-        }
-        Pattern::Float(_, s) => {
-            return s;
-        }
-        Pattern::Bool(_, s) => {
-            return s;
-        }
-        Pattern::Str(_, s) => {
-            return s;
-        }
-        Pattern::Enum(e) => {
-            return e.span;
-        }
-    }
-}
-struct LetStmt {
-    name: String, mutable: bool, ty_ann: Option<Ty>, init: Expr, span: Span,
-}
-struct AssignStmt {
-    target: Expr, value: Expr, span: Span,
-}
-struct IfStmt {
-    cond: Expr, then: Block, els: Option<Block>, span: Span,
-}
-struct WhileStmt {
-    cond: Expr, body: Block, span: Span,
-}
-struct MatchStmt {
-    scrutinee: Expr, arms: Vec<MatchArm>, span: Span,
-}
-struct ReturnStmt {
-    value: Option<Expr>, span: Span,
-}
-enum Stmt {
-    Let(LetStmt), Assign(AssignStmt), If(IfStmt), While(WhileStmt), Match(MatchStmt), Return(ReturnStmt), Expr(Expr),
-}
-struct CallExpr {
-    path: Vec<String>, args: Vec<Expr>,
-}
-struct FieldExpr {
-    base: Expr, field: String,
-}
-struct IndexExpr {
-    base: Expr, index: Expr,
-}
-struct FieldInit {
-    name: String, value: Expr, span: Span,
-}
-struct StructLit {
-    name: String, fields: Vec<FieldInit>,
-}
-struct Capture {
-    name: String, ty: Ty,
-}
-struct ClosureExpr {
-    params: Vec<Param>, ret: Ty, body: Block, captures: Vec<Capture>,
-}
-enum ExprKind {
-    Int(i64), Float(f64), Bool(bool), Str(String), Var(String), Path(Vec<String>), Unary(UnOp, Expr), Binary(BinOp, Expr, Expr), Call(CallExpr), Field(FieldExpr), Index(IndexExpr), Try(Expr), StructLit(StructLit), ArrayLit(Vec<Expr>), ArrayRepeat(Expr, i64), Closure(ClosureExpr),
-}
-struct Expr {
-    kind: ExprKind, span: Span, ty: Ty,
-}
-struct Func {
-    name: String, type_params: Vec<TypeParam>, params: Vec<Param>, ret: Ty, body: Block, span: Span,
-}
-struct StructDef {
-    name: String, type_params: Vec<TypeParam>, fields: Vec<Field>, span: Span,
-}
-struct EnumDef {
-    name: String, type_params: Vec<TypeParam>, variants: Vec<VariantDef>, span: Span,
-}
-struct TraitDef {
-    name: String, methods: Vec<TraitMethod>, span: Span,
-}
-struct ImplDef {
-    trait_name: String, target_ty: Ty, methods: Vec<Func>, span: Span,
-}
-enum Item {
-    Func(Func), Struct(StructDef), Enum(EnumDef), Trait(TraitDef), Impl(ImplDef),
-}
-fn item_name(it: Item) -> String {
-    match (it) {
-        Item::Func(f) => {
-            return f.name;
-        }
-        Item::Struct(s) => {
-            return s.name;
-        }
-        Item::Enum(e) => {
-            return e.name;
-        }
-        Item::Trait(t) => {
-            return t.name;
-        }
-        Item::Impl(_) => {
-            return "";
-        }
-    }
-}
-struct Program {
-    items: Vec<Item>, uses: Vec<UseDecl>,
-}
-fn empty_block() -> Block {
-    var stmts: Vec<Stmt> = Vec::new();
-    return Block {
-        stmts: stmts
-    };
-}
-fn dummy_expr() -> Expr {
-    return Expr {
-        kind: ExprKind::Int(0), span: Span {
-            start: 0, end: 0
-        }, ty: Ty::Unit
-    };
-} // Stage1 x86-64 native backend: IR -> assembly, assemble with `as`, link with `cc`.
 struct ClosureInfo {
-    name: String, caps: Vec<Ty>,
+    name: String,
+    caps: Vec<Ty>,
 }
 struct Emitter {
-    prog: IrProgram, src: String, index: LineIndex, text: Vec<String>, stubs: Vec<String>, rodata: Vec<String>, str_keys: Vec<String>, str_vals: Vec<String>, str_hashes: Vec<i64>, str_buckets: Vec<i64>, label_counter: i64, types: Vec<Ty>, ty_objs: Vec<Ty>, ty_vals: Vec<i64>, ty_hashes: Vec<i64>, ty_buckets: Vec<i64>, pid_string: i64, pid_i64: i64, pid_f64: i64, pid_bool: i64, pid_unit: i64, pid_vi64: i64, pid_vstr: i64, pid_vbool: i64, pid_vf64: i64, closures: Map<String, ClosureInfo>, closure_ids: Vec<i64>, byte_parts: Vec<String>, off_strs: Vec<String>, off_frags: Vec<String>, dec_small: Vec<String>, str_count: i64, str_cap: i64, ty_count: i64, ty_cap: i64, type_count: i64, cur_owned: Vec<i64>, cur_slots: Vec<Ty>, cur_tids: Vec<i64>, empty_strs: Vec<String>, empty_tys: Vec<Ty>, empty_i64s: Vec<i64>, fn_keys: Vec<String>, fn_vals: Vec<String>, fn_hashes: Vec<i64>, fn_buckets: Vec<i64>, fn_cap: i64, fn_count: i64, uses_extra: bool, env_json_lbl: String, res_id: i64,
+    prog: IrProgram,
+    src: String,
+    index: LineIndex,
+    text: Vec<String>,
+    stubs: Vec<String>,
+    rodata: Vec<String>,
+    str_keys: Vec<String>,
+    str_vals: Vec<String>,
+    str_hashes: Vec<i64>,
+    str_buckets: Vec<i64>,
+    label_counter: i64,
+    types: Vec<Ty>,
+    ty_objs: Vec<Ty>,
+    ty_vals: Vec<i64>,
+    ty_hashes: Vec<i64>,
+    ty_buckets: Vec<i64>,
+    pid_string: i64,
+    pid_i64: i64,
+    pid_f64: i64,
+    pid_bool: i64,
+    pid_unit: i64,
+    pid_vi64: i64,
+    pid_vstr: i64,
+    pid_vbool: i64,
+    pid_vf64: i64,
+    closures: Map<String, ClosureInfo>,
+    closure_ids: Vec<i64>,
+    byte_parts: Vec<String>,
+    off_strs: Vec<String>,
+    off_frags: Vec<String>,
+    dec_small: Vec<String>,
+    str_count: i64,
+    str_cap: i64,
+    ty_count: i64,
+    ty_cap: i64,
+    type_count: i64,
+    cur_owned: Vec<i64>,
+    cur_slots: Vec<Ty>,
+    cur_tids: Vec<i64>,
+    empty_strs: Vec<String>,
+    empty_tys: Vec<Ty>,
+    empty_i64s: Vec<i64>,
+    fn_keys: Vec<String>,
+    fn_vals: Vec<String>,
+    fn_hashes: Vec<i64>,
+    fn_buckets: Vec<i64>,
+    fn_cap: i64,
+    fn_count: i64,
+    uses_extra: bool,
+    env_json_lbl: String,
+    res_id: i64,
 }
 struct EStr {
-    e: Emitter, val: String,
+    e: Emitter,
+    val: String,
 }
 struct EId {
-    e: Emitter, val: i64,
+    e: Emitter,
+    val: i64,
 }
 struct ErrStub {
-    e: Emitter, lbl: String,
+    e: Emitter,
+    lbl: String,
 }
 struct BuildOk {
-    ok: bool, err: String,
+    ok: bool,
+    err: String,
 }
 fn dec_str(e: Emitter, v: i64) -> String {
-    if (v >= 0 && v<512) {
+    if (v >= 0 && v < 512) {
         let arr = e.dec_small;
         return arr[v];
     }
