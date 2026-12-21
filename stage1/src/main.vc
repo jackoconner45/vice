@@ -14489,6 +14489,12 @@ fn rewrite_program(prog: Program, bindings: BindTable, prefix: String, base: i64
     };
 }
 fn source_combined(sm: SourceMap) -> String {
+    if (len(sm.files) == 1) {
+        let f0 = sm.files[0];
+        if (f0.base == 0) {
+            return f0.src;
+        }
+    }
     var parts: Vec<String> = Vec::new();
     var i = 0;
     while (i<len(sm.files)) {
@@ -14515,6 +14521,14 @@ fn source_combined(sm: SourceMap) -> String {
     return join(parts, "");
 }
 fn source_line_index(sm: SourceMap) -> LineIndex {
+    if (len(sm.files) == 1) {
+        let f0 = sm.files[0];
+        if (f0.base == 0) {
+            return LineIndex {
+                starts: f0.lines, all_ascii: f0.all_ascii
+            };
+        }
+    }
     var starts: Vec<i64> = Vec::new();
     var all_ascii = true;
     var i = 0;
