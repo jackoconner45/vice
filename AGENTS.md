@@ -51,7 +51,12 @@ it provides a clear, lasting improvement. Keep the repository root minimal.
 
 ## 4. Development workflow
 
-Before editing, inspect Git status, relevant code, tests and architectural decisions.
+Use a separate branch and worktree for every change, even solo work.
+From the primary checkout run `scripts/task start short-name` and enter the
+printed path before editing. Reuse an assigned task worktree. See
+docs/development/worktrees.md for integration, cleanup and rollback.
+
+Inspect Git status, relevant code, tests and architectural decisions.
 Identify affected components and establish a baseline for performance work.
 
 1. Keep changes focused on the requested outcome.
@@ -107,21 +112,16 @@ diagnostic and test updates where affected.
 
 ## 7. Testing and validation
 
-Use the repository's existing validation infrastructure.
-Build the self-hosted compiler from the repository root with these commands.
+Run builds and tests from the task root through scripts/task to isolate
+temporary files and use this checkout's compiler and libraries.
 
-    mkdir -p build
-    cargo build --release --offline --locked
-    target/release/vice build stage1/src/main.vc -o build/vice
+    scripts/task build
+    scripts/task run build/vice test tests/stdlib/test_suite.vc
+    scripts/task run bash scripts/conformance.sh build/vice
+    scripts/task test
+    scripts/task run bash scripts/compile_budget.sh --check
 
-Choose the relevant checks from the following commands.
-
-    bash scripts/conformance.sh build/vice
-    bash scripts/bootstrap_gate.sh
-    bash scripts/compile_budget.sh --check
-    VICE_LIBS="$PWD/libs" build/vice test tests/stdlib/test_suite.vc
-
-Run focused tests during development. Run the full bootstrap gate and
+Run focused tests during development. Run the bootstrap gate (scripts/task test) and
 compile-time budgets before completing compiler changes.
 
 - Test successful behavior, failure cases and relevant boundaries.
@@ -167,9 +167,9 @@ Routine implementation choices belong in the code.
 ## 10. Repository cleanliness and collaboration
 
 - Preserve existing uncommitted changes and unrelated work.
-- Prefer separate Git worktrees for independent concurrent tasks.
 - Coordinate overlapping changes and shared interfaces.
-- Keep commits focused when committing is requested.
+- Commit only task files on the task branch unless asked to leave edits uncommitted.
+- Integrate one tested task at a time using scripts/task merge from main.
 - Never overwrite, revert or clean another contributor's work.
 - Keep generated binaries, profiles, logs and scratch files out of source.
 - Avoid committing machine-specific configuration and benchmark noise.
