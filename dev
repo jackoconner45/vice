@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd "$(dirname "$0")"
+export CARGO_TARGET_DIR="$PWD/target" VICE_LIBS="$PWD/libs"
+unset STAGE0
+trap 'status=$?; printf "dev: command failed (%s): %s\n" "$status" "$BASH_COMMAND" >&2; exit "$status"' ERR
+usage() { echo 'Usage: ./dev build | check | test [all|language|stdlib|compiler|workflow] | fmt [--check] [paths...] | bootstrap | bench compiler|runtime [--record] | clean | verify [--quick]' >&2; exit 2; }
+build() {
+    mkdir -p build
+    cargo build --release --offline --locked
+    target/release/vice build stage1/src/main.vc -o build/vice
+}
+format() {
+    local check=()
+    if [[ ${1:-} == --check ]]; then check=(--check); shift; fi
+    if [[ $# == 0 ]]; then set -- stage1/src/*.vc; fi
+    local path
+    for path in "$@"; do build/vice fmt "${check[@]}" "$path"; done
+}
+check() {
+    build
+    format --check
+    build/vice check stage1/src/main.vc
+    build/vice run hello.vc
+}
+workflow() { bash tests/ci.sh; bash tests/worktrees.sh; bash tests/dev.sh; }
+bootstrap() { bash scripts/bootstrap_gate.sh; }
+test_suite() {
+    case "$1" in
+        all) bootstrap; build; build/vice test tests/stdlib/test_suite.vc; workflow ;;
+        language) build; bash scripts/conformance.sh "$PWD/build/vice" ;;
+        stdlib) build; build/vice test tests/stdlib/test_suite.vc ;;
+        compiler) bootstrap ;;
+        workflow) workflow ;;
+        *) usage ;;
+    esac
+}
+command=${1:-}; shift || true
+case "$command" in
+    build) [[ $# == 0 ]] || usage; build ;;
+    check) [[ $# == 0 ]] || usage; check ;;
+    test) [[ $# -le 1 ]] || usage; test_suite "${1:-all}" ;;
+    fmt) build; format "$@" ;;
+    bootstrap) [[ $# == 0 ]] || usage; bootstrap ;;
+    bench)
+        case "${1:-}" in
+            compiler) [[ $# == 1 ]] || usage; bash scripts/compile_budget.sh --check ;;
+            runtime) shift; [[ $# == 0 || ( $# == 1 && $1 == --record ) ]] || usage; python3 bench/gate.py "$@" ;;
+            *) usage ;;
+        esac ;;
+    clean)
+        [[ $# == 0 ]] || usage
+        for path in build/vice build/vice.o build/vice.vobj; do
+            [[ ! -L "$path" ]] || continue
+            [[ ! -f "$path" ]] || rm -- "$path"
+        done ;;
+    verify)
+        [[ $# -le 1 && ( $# == 0 || $1 == --quick ) ]] || usage
+        if [[ $# == 1 ]]; then check; else
+            python3 scripts/check_repo.py
+            check
+            bootstrap
+            workflow
+            bash scripts/check_docs.sh
+            bash scripts/compile_budget.sh --check
+            python3 scripts/check_repo.py
+        fi ;;
+    *) usage ;;
+esac
