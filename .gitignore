@@ -1,4 +1,25 @@
-/target
-/.pi/
-/bench/bin/
+# Local builds and experiments
 /build/
+/target/
+/bench/bin/
+/.auto/
+/.pi/
+
+# Compiler and Python intermediates
+*.o
+*.vobj
+__pycache__/
+*.pyc
+
+# Profiling and coverage output
+gmon.out
+gmon.out.*
+perf.data
+perf.data.old
+callgrind.out.*
+cachegrind.out.*
+*.profraw
+*.profdata
+*.gcda
+*.gcno
+*.gcov

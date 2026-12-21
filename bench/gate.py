@@ -3,6 +3,7 @@
 
 Fallback for hyperfine: Python perf_counter wall medians and /usr/bin/time peak RSS.
 """
+import argparse
 import json
 import os
 import platform
@@ -47,6 +48,13 @@ def measure_rss(cmd, runs):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--record", action="store_true",
+        help="update tracked reports in bench/ instead of local build/reports/bench/",
+    )
+    args = parser.parse_args()
+    reports = ROOT / "bench" if args.record else ROOT / "build" / "reports" / "bench"
     vice = os.environ.get("VICE", "")
     if vice:
         if not os.access(vice, os.X_OK):
@@ -116,7 +124,8 @@ def main():
             f"rss {vr['median']:.0f}KB / {cr['median']:.0f}KB = {rr:.2f}x  {'ok' if ok else 'FAIL'}"
         )
 
-    (ROOT / "bench" / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     env = results["environment"]
     lines = [
         "# Vice v0.6 RC gate results",
@@ -138,12 +147,13 @@ def main():
         )
     lines += [
         "",
-        "Raw min/max values are in `bench/results.json`. The C baselines free their data",
+        f"Raw min/max values are in `{reports.relative_to(ROOT)}/results.json`. The C baselines free their data",
         "explicitly (libc `malloc`/`free`/`realloc`) so they are lifecycle-equivalent to Vice's",
         "automatic RC cleanup. Peak RSS excludes shell/harness overhead because `/usr/bin/time`",
         "measures only the child executable.",
     ]
-    (ROOT / "bench" / "RESULTS.md").write_text("\n".join(lines) + "\n")
+    (reports / "RESULTS.md").write_text("\n".join(lines) + "\n")
+    print(f"Reports: {reports.relative_to(ROOT)}/")
     sys.exit(0 if all_pass else 1)
 
 

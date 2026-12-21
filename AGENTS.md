@@ -144,9 +144,9 @@ Measure before optimizing. Verify correctness before comparing performance.
 - Document intentional complexity introduced for performance.
 - Keep reusable benchmarks in bench/ and experiments in build/.
 
-The runtime benchmark harness in bench/gate.py regenerates tracked results.
-Use an isolated checkout for experiments and update permanent results only
-when intentionally recording a reviewed benchmark run.
+Run `scripts/task run python3 bench/gate.py` for local reports under
+`build/reports/bench/`. Use `--record` only for intentional updates to the
+tracked results in bench/. Review both reports before committing.
 
 ## 9. Documentation
 
@@ -171,7 +171,8 @@ Routine implementation choices belong in the code.
 - Commit only task files on the task branch unless asked to leave edits uncommitted.
 - Integrate one tested task at a time using scripts/task merge from main.
 - Never overwrite, revert or clean another contributor's work.
-- Keep generated binaries, profiles, logs and scratch files out of source.
+- Keep local binaries in build/, profiles in build/profiles/, scratch programs
+  in build/experiments/ and logs or reports in build/reports/.
 - Avoid committing machine-specific configuration and benchmark noise.
 - Do not leave accidental changes outside the task scope.
 
