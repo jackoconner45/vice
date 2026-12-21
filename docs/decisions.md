@@ -300,7 +300,7 @@ Notes: `vice check` shipped in v0.1, so its ceiling applies from v0.1 onward; th
 
 **Status (implemented):** the console, file IO, process/env/exit, `assert`/`assert_eq`, collection/string APIs and `vice test` `fn test_*` discovery above are implemented. Post-v0.6 adds bundled Vice-source libraries in `libs/` installed to `~/.vice/libs/` (`math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, `convert`), resolved by the loader after the project directory (`VICE_LIBS` overrides the libs root for development), plus `vice.toml` `[deps]` validation (manifest projects may only import declared bundled libraries and each dependency must exist; versions/registry still deferred). Networking/packages remain out of scope.
 
-Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (e.g. line-based key/value); a general TOML parser is not required. The compiler invokes host tools by fixed name: GNU `as`, linker driver `cc`, plus `find`, `mktemp`, `env`, and `rmdir` for project formatting, temporary paths, subprocess environment control, and cleanup; `CC` is not read. `/tmp`, `/dev/stdout`, and `/dev/stderr` are assumed (Linux x86-64). Both stage0 and stage1 hardcode `as`/`cc`.
+Notes: the stage1 compiler may hand-roll a tiny parser for its own `vice.toml` (e.g. line-based key/value); a general TOML parser is not required. The compiler invokes host tools by fixed name: GNU `as`, linker driver `cc`, plus `find`, `mktemp`, and `env` for project formatting, temporary paths and subprocess environment control; `CC` is not read. `/tmp`, `/dev/stdout`, and `/dev/stderr` are assumed (Linux x86-64). Both stage0 and stage1 hardcode `as`/`cc`.
 
 ### Explicitly out of scope (deferred)
 

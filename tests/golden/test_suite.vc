@@ -21,19 +21,27 @@ fn test_options() {
     }
 }
 fn test_file_roundtrip() {
-    match (write_file("/tmp/vice-golden-test-suite.txt", "ok")) {
+    let p = args()[0] + ".txt";
+    match (write_file(p, "ok")) {
         Result::Ok(u) => {
         }
         Result::Err(e) => {
             assert(false, "write");
         }
     }
-    match (read_file("/tmp/vice-golden-test-suite.txt")) {
+    match (read_file(p)) {
         Result::Ok(s) => {
             assert_eq(s, "ok", "read");
         }
         Result::Err(e) => {
             assert(false, "read");
+        }
+    }
+    match (remove_file(p)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(_) => {
+            assert(false, "remove");
         }
     }
 }

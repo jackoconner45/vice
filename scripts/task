@@ -77,13 +77,6 @@ case "$action" in
         flock 8
         export CARGO_TARGET_DIR="$root/target" VICE_LIBS="$root/libs"
         unset STAGE0
-        # Stage1 and several fixtures use absolute /tmp paths, ignoring TMPDIR.
-        isolate=(bwrap --dev-bind / / --tmpfs /tmp --setenv TMPDIR /tmp)
-        if [[ "$root" != /tmp/* && "$common" != /tmp/* ]] &&
-           command -v bwrap >/dev/null && "${isolate[@]}" -- true 2>/dev/null; then
-            exec "${isolate[@]}" -- "$@"
-        fi
-        echo 'task: private /tmp unavailable, serializing runs across worktrees' >&2
-        exec flock -- "$common/vice-tests.lock" "$@"
+        exec "$@"
         ;;
 esac
