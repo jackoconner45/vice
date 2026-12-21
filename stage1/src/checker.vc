@@ -27,6 +27,7 @@ struct NameTy {
 }
 struct StructInfo {
     fields: Vec<NameTy>,
+    fmap: Map<String, Ty>,
 }
 struct VariantInfo {
     name: String,
@@ -168,6 +169,11 @@ struct VarLookup {
 struct FieldsOpt {
     found: bool,
     fields: Vec<NameTy>,
+}
+struct FieldTy {
+    sfound: bool,
+    has: bool,
+    ty: Ty,
 }
 struct VariantsOpt {
     found: bool,
@@ -545,6 +551,18 @@ fn ck_set_sig(ck_in: Checker, k: String, v: Sig) -> Checker {
     c.sig_buckets = bs;
     return c;
 }
+fn struct_info(fields: Vec<NameTy>) -> StructInfo {
+    var fm: Map<String, Ty> = Map::new();
+    var i = 0;
+    while (i<len(fields)) {
+        let f = fields[i];
+        insert(fm, f.name, f.ty);
+        i = i + 1;
+    }
+    return StructInfo {
+        fields: fields, fmap: fm
+    };
+}
 fn ck_set_struct(ck_in: Checker, k: String, v: StructInfo) -> Checker {
     var c = ck_in;
     var m = c.structs;
@@ -919,6 +937,49 @@ fn ck_struct_fields(ck: Checker, name: String) -> FieldsOpt {
             var empty: Vec<NameTy> = Vec::new();
             return FieldsOpt {
                 found: false, fields: empty
+            };
+        }
+    }
+}
+fn ck_struct_field_ty(ck: Checker, name: String, field: String) -> FieldTy {
+    if (name == "RunResult") {
+        if (field == "code") {
+            return FieldTy {
+                sfound: true, has: true, ty: Ty::I64
+            };
+        }
+        if (field == "stdout") {
+            return FieldTy {
+                sfound: true, has: true, ty: Ty::String
+            };
+        }
+        if (field == "stderr") {
+            return FieldTy {
+                sfound: true, has: true, ty: Ty::String
+            };
+        }
+        return FieldTy {
+            sfound: true, has: false, ty: Ty::Unit
+        };
+    }
+    match (get(ck.structs, name)) {
+        Option::Some(info) => {
+            match (get(info.fmap, field)) {
+                Option::Some(t) => {
+                    return FieldTy {
+                        sfound: true, has: true, ty: t
+                    };
+                }
+                Option::None => {
+                    return FieldTy {
+                        sfound: true, has: false, ty: Ty::Unit
+                    };
+                }
+            }
+        }
+        Option::None => {
+            return FieldTy {
+                sfound: false, has: false, ty: Ty::Unit
             };
         }
     }
@@ -1746,9 +1807,7 @@ fn instantiate_struct(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -
         si = si + 1;
     }
     var empty_s: Vec<NameTy> = Vec::new();
-    c = ck_set_struct(c, __k20001_val, StructInfo {
-        fields: empty_s
-    });
+    c = ck_set_struct(c, __k20001_val, struct_info(empty_s));
     var empty_m: Map<String, Ty> = Map::new();
     var fields: Vec<NameTy> = Vec::new();
     var ast_fields: Vec<Field> = Vec::new();
@@ -1767,9 +1826,7 @@ fn instantiate_struct(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -
         });
         fi = fi + 1;
     }
-    c = ck_set_struct(c, __k20001_val, StructInfo {
-        fields: fields
-    });
+    c = ck_set_struct(c, __k20001_val, struct_info(fields));
     var empty_tp: Vec<TypeParam> = Vec::new();
     c = ck_push_out_struct(c, StructDef {
         name: __k20001_val, type_params: empty_tp, fields: ast_fields, span: tmpl.span
@@ -2045,20 +2102,13 @@ fn check_place(ck_in: Checker, target: Expr) -> ExprRes {
             var got = false;
             match (bty) {
                 Ty::Struct(name, _) => {
-                    let fo = ck_struct_fields(c, name);
-                    if (fo.found) {
-                        var i = 0;
-                        while (i<len(fo.fields)) {
-                            if (fo.fields[i].name == f.field) {
-                                ty = fo.fields[i].ty;
-                                got = true;
-                            }
-                            i = i + 1;
-                        }
-                        if (!got) {
-                            c = ck_push_diag(c, diag_new("E0404", "struct `" + name + "` has no field `" + f.field + "`", span));
-                            ty = Ty::Error;
-                        }
+                    let ft = ck_struct_field_ty(c, name, f.field);
+                    if (ft.has) {
+                        ty = ft.ty;
+                        got = true;
+                    } else if (ft.sfound) {
+                        c = ck_push_diag(c, diag_new("E0404", "struct `" + name + "` has no field `" + f.field + "`", span));
+                        ty = Ty::Error;
                     } else {
                         ty = Ty::Error;
                     }
@@ -2883,20 +2933,10 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             if (!ty_is_error(bty)) {
                 match (bty) {
                     Ty::Struct(name, _) => {
-                        let fo = ck_struct_fields(c, name);
-                        var got = false;
-                        if (fo.found) {
-                            let fof = fo.fields;
-                            var i = 0;
-                            while (i<len(fof)) {
-                                if (fof[i].name == f.field) {
-                                    ty = fof[i].ty;
-                                    got = true;
-                                }
-                                i = i + 1;
-                            }
-                        }
-                        if (!got) {
+                        let ft = ck_struct_field_ty(c, name, f.field);
+                        if (ft.has) {
+                            ty = ft.ty;
+                        } else {
                             c = ck_push_diag(c, diag_new("E0404", "struct `" + name + "` has no field `" + f.field + "`", span));
                             ty = Ty::Error;
                         }
@@ -5994,9 +6034,7 @@ fn check_full(items_in: Vec<Item>, require_main: bool) -> CheckOutput {
     var i = 0;
     while (i<len(concrete_structs)) {
         var empty_f: Vec<NameTy> = Vec::new();
-        c = ck_set_struct(c, concrete_structs[i].name, StructInfo {
-            fields: empty_f
-        });
+        c = ck_set_struct(c, concrete_structs[i].name, struct_info(empty_f));
         i = i + 1;
     }
     i = 0;
@@ -6026,9 +6064,7 @@ fn check_full(items_in: Vec<Item>, require_main: bool) -> CheckOutput {
             });
             fi = fi + 1;
         }
-        c = ck_set_struct(c, s.name, StructInfo {
-            fields: info_fields
-        });
+        c = ck_set_struct(c, s.name, struct_info(info_fields));
         var empty_tp: Vec<TypeParam> = Vec::new();
         c = ck_push_out_struct(c, StructDef {
             name: s.name, type_params: empty_tp, fields: fields, span: s.span

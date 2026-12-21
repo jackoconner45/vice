@@ -46,66 +46,6 @@ fn utf8_len(b: i64) -> i64 {
     }
     return 1;
 }
-fn keyword_code(klen: i64, code: i64) -> i64 {
-    if (klen == 2) {
-        if (code == 13166) {
-            return 5;
-        }
-        if (code == 13542) {
-            return 8;
-        }
-    } else if (klen == 3) {
-        if (code == 1782516) {
-            return 6;
-        }
-        if (code == 1945842) {
-            return 7;
-        }
-        if (code == 1931749) {
-            return 17;
-        }
-        if (code == 1685490) {
-            return 20;
-        }
-        if (code == 1850082) {
-            return 21;
-        }
-    } else if (klen == 4) {
-        if (code == 213596645) {
-            return 9;
-        }
-        if (code == 245152485) {
-            return 12;
-        }
-        if (code == 213629677) {
-            return 15;
-        }
-        if (code == 222001260) {
-            return 19;
-        }
-    } else if (klen == 5) {
-        if (code == 32163657317) {
-            return 10;
-        }
-        if (code == 27585624549) {
-            return 13;
-        }
-        if (code == 29464801768) {
-            return 16;
-        }
-        if (code == 31379191028) {
-            return 18;
-        }
-    } else if (klen == 6) {
-        if (code == 3944367356270) {
-            return 11;
-        }
-        if (code == 3982749430260) {
-            return 14;
-        }
-    }
-    return 0;
-}
 fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
     let n = len(src);
     var i = 0;
@@ -176,13 +116,8 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
         if (cls == 1) {
             if (!want_lines) {
                 i = i + 1;
-                var ws0 = true;
-                while (i<n && ws0) {
-                    if (ctab[byte_at(src, i)] == 1) {
-                        i = i + 1;
-                    } else {
-                        ws0 = false;
-                    }
+                while (i<n && ctab[byte_at(src, i)] == 1) {
+                    i = i + 1;
                 }
             } else {
                 if (b == 10) {
@@ -222,7 +157,63 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
             var kwi = 0;
             let klen = i - start;
             if (klen >= 2 && klen <= 6) {
-                kwi = keyword_code(klen, kcode);
+                if (klen == 2) {
+                    if (kcode == 13166) {
+                        kwi = 5;
+                    }
+                    if (kcode == 13542) {
+                        kwi = 8;
+                    }
+                } else if (klen == 3) {
+                    if (kcode == 1782516) {
+                        kwi = 6;
+                    }
+                    if (kcode == 1945842) {
+                        kwi = 7;
+                    }
+                    if (kcode == 1931749) {
+                        kwi = 17;
+                    }
+                    if (kcode == 1685490) {
+                        kwi = 20;
+                    }
+                    if (kcode == 1850082) {
+                        kwi = 21;
+                    }
+                } else if (klen == 4) {
+                    if (kcode == 213596645) {
+                        kwi = 9;
+                    }
+                    if (kcode == 245152485) {
+                        kwi = 12;
+                    }
+                    if (kcode == 213629677) {
+                        kwi = 15;
+                    }
+                    if (kcode == 222001260) {
+                        kwi = 19;
+                    }
+                } else if (klen == 5) {
+                    if (kcode == 32163657317) {
+                        kwi = 10;
+                    }
+                    if (kcode == 27585624549) {
+                        kwi = 13;
+                    }
+                    if (kcode == 29464801768) {
+                        kwi = 16;
+                    }
+                    if (kcode == 31379191028) {
+                        kwi = 18;
+                    }
+                } else {
+                    if (kcode == 3944367356270) {
+                        kwi = 11;
+                    }
+                    if (kcode == 3982749430260) {
+                        kwi = 14;
+                    }
+                }
             }
             if (kwi == 0) {
                 let text = slice(src, start, i);

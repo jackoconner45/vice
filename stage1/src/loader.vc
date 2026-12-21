@@ -234,7 +234,124 @@ fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
     }
     return out;
 } // --- Binding map and name mangling ------------------------------------------
-fn rewrite_path(path: Vec<String>, bindings: Map<String, String>, kind: i64) -> Vec<String> {
+struct BindTable {
+    keys: Vec<String>, vals: Vec<String>, buckets: Vec<i64>, cap: i64, emp_s: Vec<String>, emp_i: Vec<i64>,
+}
+fn bind_hash(s: String) -> i64 {
+    let n = len(s);
+    var h = n * 131 + 17;
+    if (n> 0) {
+        h = h * 131 + byte_at(s, 0);
+        h = h * 131 + byte_at(s, n - 1);
+    }
+    if (n> 2) {
+        h = h * 131 + byte_at(s, n / 2);
+    }
+    if (n> 4) {
+        h = h * 131 + byte_at(s, 2);
+        h = h * 131 + byte_at(s, n - 3);
+    }
+    if (n> 8) {
+        h = h * 131 + byte_at(s, 4);
+        h = h * 131 + byte_at(s, n - 5);
+    }
+    return h;
+}
+fn bind_new(cap: i64) -> BindTable {
+    var ks: Vec<String> = Vec::new();
+    var vs: Vec<String> = Vec::new();
+    var bs: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<cap) {
+        push(bs, 0);
+        i = i + 1;
+    }
+    return BindTable {
+        keys: ks, vals: vs, buckets: bs, cap: cap, emp_s: Vec::new(), emp_i: Vec::new(),
+    };
+}
+fn bind_find(b: BindTable, k: String) -> i64 {
+    let cap = b.cap;
+    if (cap == 0) {
+        return- 1;
+    }
+    let buckets = b.buckets;
+    let keys = b.keys;
+    var pos = bind_hash(k) % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn bind_has(b: BindTable, k: String) -> bool {
+    return bind_find(b, k) >= 0;
+}
+fn bind_lookup_or(b: BindTable, k: String, d: String) -> String {
+    let idx = bind_find(b, k);
+    if (idx >= 0) {
+        let vals = b.vals;
+        return vals[idx];
+    }
+    return d;
+}
+fn bind_add(b_in: BindTable, k: String, v: String) -> BindTable {
+    var b = b_in;
+    let cap = b.cap;
+    let h = bind_hash(k);
+    var keys = b.keys;
+    var vals = b.vals;
+    var buckets = b.buckets;
+    b.keys = b.emp_s;
+    b.vals = b.emp_s;
+    b.buckets = b.emp_i;
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            let idx = len(keys);
+            push(keys, k);
+            push(vals, v);
+            buckets[pos] = idx + 1;
+            placed = true;
+        } else {
+            let idx = slot - 1;
+            if (keys[idx] == k) {
+                vals[idx] = v;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= cap) {
+                    pos = 0;
+                }
+            }
+        }
+    }
+    b.keys = keys;
+    b.vals = vals;
+    b.buckets = buckets;
+    return b;
+}
+fn rewrite_path(path: Vec<String>, bindings: BindTable, kind: i64) -> Vec<String> {
     if (len(path) == 0) {
         var out: Vec<String> = Vec::new();
         return out;
@@ -246,14 +363,7 @@ fn rewrite_path(path: Vec<String>, bindings: Map<String, String>, kind: i64) -> 
     if (kind == 0 &&(first == "Option" || first == "Result")) {
         return path;
     }
-    var nm = first;
-    match (get(bindings, first)) {
-        Option::Some(c) => {
-            nm = c;
-        }
-        Option::None => {
-        }
-    }
+    let nm = bind_lookup_or(bindings, first, first);
     if (nm == first) {
         return path;
     }
@@ -289,7 +399,7 @@ fn ty_leaf(ty: Ty) -> bool {
         }
     }
 }
-fn rewrite_ty(ty: Ty, bindings: Map<String, String>) -> Ty {
+fn rewrite_ty(ty: Ty, bindings: BindTable) -> Ty {
     match (ty) {
         Ty::I64 => {
             return Ty::I64;
@@ -313,14 +423,7 @@ fn rewrite_ty(ty: Ty, bindings: Map<String, String>) -> Ty {
             return Ty::Var(n);
         }
         Ty::Named(name, args) => {
-            var nm = name;
-            match (get(bindings, name)) {
-                Option::Some(c) => {
-                    nm = c;
-                }
-                Option::None => {
-                }
-            }
+            let nm = bind_lookup_or(bindings, name, name);
             if (nm == name) {
                 if (len(args) == 0) {
                     return ty;
@@ -401,13 +504,10 @@ fn rewrite_ty(ty: Ty, bindings: Map<String, String>) -> Ty {
         }
     }
 }
-fn shift_span(sp: Span, base: i64) -> Span {
-    return sp;
-}
-fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
+fn rewrite_expr(e: Expr, bindings: BindTable, base: i64) -> Expr {
     let k = e.kind;
     let ety = e.ty;
-    let sp = shift_span(e.span, base);
+    let sp = e.span;
     match (k) {
         ExprKind::Int(v) => {
             return e;
@@ -453,12 +553,9 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
             var path = c.path;
             if (len(path) == 1) {
                 let f0 = path[0];
-                match (get(bindings, f0)) {
-                    Option::Some(c) => {
-                        path[0] = c;
-                    }
-                    Option::None => {
-                    }
+                let cn = bind_lookup_or(bindings, f0, f0);
+                if (cn != f0) {
+                    path[0] = cn;
                 }
             } else if (len(path) >= 2) {
                 path = rewrite_path(path, bindings, 1);
@@ -499,21 +596,11 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
             };
         }
         ExprKind::StructLit(sl) => {
-            var nm = sl.name;
-            match (get(bindings, sl.name)) {
-                Option::Some(c) => {
-                    nm = c;
-                }
-                Option::None => {
-                    match (get(bindings, "$")) {
-                        Option::Some(p) => {
-                            if (len(p)> 0) {
-                                nm = p + sl.name;
-                            }
-                        }
-                        Option::None => {
-                        }
-                    }
+            var nm = bind_lookup_or(bindings, sl.name, sl.name);
+            if (nm == sl.name) {
+                let p = bind_lookup_or(bindings, "$", "");
+                if (len(p)> 0) {
+                    nm = p + sl.name;
                 }
             }
             var fields: Vec<FieldInit> = Vec::with_capacity(len(sl.fields));
@@ -522,7 +609,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
                 let f = sl.fields[i];
                 let nv = rewrite_expr(f.value, bindings, base);
                 push(fields, FieldInit {
-                    name: f.name, value: nv, span: shift_span(f.span, base)
+                    name: f.name, value: nv, span: f.span
                 });
                 i = i + 1;
             }
@@ -555,7 +642,7 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
             while (i<len(cl.params)) {
                 let p = cl.params[i];
                 push(params, Param {
-                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
                 });
                 i = i + 1;
             }
@@ -578,36 +665,33 @@ fn rewrite_expr(e: Expr, bindings: Map<String, String>, base: i64) -> Expr {
         }
     }
 }
-fn rewrite_pattern(p: Pattern, bindings: Map<String, String>, base: i64) -> Pattern {
+fn rewrite_pattern(p: Pattern, bindings: BindTable, base: i64) -> Pattern {
     match (p) {
         Pattern::Wild(s) => {
-            return Pattern::Wild(shift_span(s, base));
+            return Pattern::Wild(s);
         }
         Pattern::Binding(n, s) => {
-            return Pattern::Binding(n, shift_span(s, base));
+            return Pattern::Binding(n, s);
         }
         Pattern::Int(v, s) => {
-            return Pattern::Int(v, shift_span(s, base));
+            return Pattern::Int(v, s);
         }
         Pattern::Float(v, s) => {
-            return Pattern::Float(v, shift_span(s, base));
+            return Pattern::Float(v, s);
         }
         Pattern::Bool(v, s) => {
-            return Pattern::Bool(v, shift_span(s, base));
+            return Pattern::Bool(v, s);
         }
         Pattern::Str(v, s) => {
-            return Pattern::Str(v, shift_span(s, base));
+            return Pattern::Str(v, s);
         }
         Pattern::Enum(ep) => {
             var path = ep.enum_path;
             if (len(path)> 0) {
                 let f0 = path[0];
-                match (get(bindings, f0)) {
-                    Option::Some(c) => {
-                        path[0] = c;
-                    }
-                    Option::None => {
-                    }
+                let cn = bind_lookup_or(bindings, f0, f0);
+                if (cn != f0) {
+                    path[0] = cn;
                 }
             }
             var subs: Vec<Pattern> = Vec::with_capacity(len(ep.subs));
@@ -617,12 +701,12 @@ fn rewrite_pattern(p: Pattern, bindings: Map<String, String>, base: i64) -> Patt
                 i = i + 1;
             }
             return Pattern::Enum(EnumPattern {
-                enum_path: path, variant: ep.variant, subs: subs, span: shift_span(ep.span, base),
+                enum_path: path, variant: ep.variant, subs: subs, span: ep.span,
             });
         }
     }
 }
-fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
+fn rewrite_stmt(s: Stmt, bindings: BindTable, base: i64) -> Stmt {
     match (s) {
         Stmt::Let(st) => {
             var ty_ann: Option<Ty> = Option::None;
@@ -635,14 +719,14 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
             }
             let init = rewrite_expr(st.init, bindings, base);
             return Stmt::Let(LetStmt {
-                name: st.name, mutable: st.mutable, ty_ann: ty_ann, init: init, span: shift_span(st.span, base),
+                name: st.name, mutable: st.mutable, ty_ann: ty_ann, init: init, span: st.span,
             });
         }
         Stmt::Assign(st) => {
             let target = rewrite_expr(st.target, bindings, base);
             let value = rewrite_expr(st.value, bindings, base);
             return Stmt::Assign(AssignStmt {
-                target: target, value: value, span: shift_span(st.span, base)
+                target: target, value: value, span: st.span
             });
         }
         Stmt::If(st) => {
@@ -657,14 +741,14 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
                 }
             }
             return Stmt::If(IfStmt {
-                cond: cond, then: thenb, els: els, span: shift_span(st.span, base)
+                cond: cond, then: thenb, els: els, span: st.span
             });
         }
         Stmt::While(st) => {
             let cond = rewrite_expr(st.cond, bindings, base);
             let body = rewrite_block(st.body, bindings, base);
             return Stmt::While(WhileStmt {
-                cond: cond, body: body, span: shift_span(st.span, base)
+                cond: cond, body: body, span: st.span
             });
         }
         Stmt::Match(st) => {
@@ -676,12 +760,12 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
                 let pat = rewrite_pattern(a.pattern, bindings, base);
                 let body = rewrite_block(a.body, bindings, base);
                 push(arms, MatchArm {
-                    pattern: pat, body: body, span: shift_span(a.span, base)
+                    pattern: pat, body: body, span: a.span
                 });
                 i = i + 1;
             }
             return Stmt::Match(MatchStmt {
-                scrutinee: scrutinee, arms: arms, span: shift_span(st.span, base)
+                scrutinee: scrutinee, arms: arms, span: st.span
             });
         }
         Stmt::Return(st) => {
@@ -694,7 +778,7 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
                 }
             }
             return Stmt::Return(ReturnStmt {
-                value: value, span: shift_span(st.span, base)
+                value: value, span: st.span
             });
         }
         Stmt::Expr(e) => {
@@ -702,7 +786,7 @@ fn rewrite_stmt(s: Stmt, bindings: Map<String, String>, base: i64) -> Stmt {
         }
     }
 }
-fn rewrite_block(b: Block, bindings: Map<String, String>, base: i64) -> Block {
+fn rewrite_block(b: Block, bindings: BindTable, base: i64) -> Block {
     var stmts: Vec<Stmt> = Vec::with_capacity(len(b.stmts));
     var i = 0;
     while (i<len(b.stmts)) {
@@ -713,7 +797,7 @@ fn rewrite_block(b: Block, bindings: Map<String, String>, base: i64) -> Block {
         stmts: stmts
     };
 }
-fn rewrite_tps(tps: Vec<TypeParam>, bindings: Map<String, String>, base: i64) -> Vec<TypeParam> {
+fn rewrite_tps(tps: Vec<TypeParam>, bindings: BindTable, base: i64) -> Vec<TypeParam> {
     var out: Vec<TypeParam> = Vec::with_capacity(len(tps));
     var i = 0;
     while (i<len(tps)) {
@@ -722,24 +806,17 @@ fn rewrite_tps(tps: Vec<TypeParam>, bindings: Map<String, String>, base: i64) ->
         var bi = 0;
         while (bi<len(tp.bounds)) {
             let bnm = tp.bounds[bi];
-            match (get(bindings, bnm)) {
-                Option::Some(c) => {
-                    push(nb, c);
-                }
-                Option::None => {
-                    push(nb, bnm);
-                }
-            }
+            push(nb, bind_lookup_or(bindings, bnm, bnm));
             bi = bi + 1;
         }
         push(out, TypeParam {
-            name: tp.name, bounds: nb, span: shift_span(tp.span, base)
+            name: tp.name, bounds: nb, span: tp.span
         });
         i = i + 1;
     }
     return out;
 }
-fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i64) -> Item {
+fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Item {
     match (it) {
         Item::Func(f) => {
             let ntps = rewrite_tps(f.type_params, bindings, base);
@@ -748,14 +825,14 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
             while (i<len(f.params)) {
                 let p = f.params[i];
                 push(params, Param {
-                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
                 });
                 i = i + 1;
             }
             let nret = rewrite_ty(f.ret, bindings);
             let nbody = rewrite_block(f.body, bindings, base);
             return Item::Func(Func {
-                name: prefix + f.name, type_params: ntps, params: params, ret: nret, body: nbody, span: shift_span(f.span, base),
+                name: prefix + f.name, type_params: ntps, params: params, ret: nret, body: nbody, span: f.span,
             });
         }
         Item::Struct(s) => {
@@ -765,12 +842,12 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
             while (i<len(s.fields)) {
                 let f = s.fields[i];
                 push(fields, Field {
-                    name: f.name, ty: rewrite_ty(f.ty, bindings), span: shift_span(f.span, base)
+                    name: f.name, ty: rewrite_ty(f.ty, bindings), span: f.span
                 });
                 i = i + 1;
             }
             return Item::Struct(StructDef {
-                name: prefix + s.name, type_params: ntps, fields: fields, span: shift_span(s.span, base),
+                name: prefix + s.name, type_params: ntps, fields: fields, span: s.span,
             });
         }
         Item::Enum(e) => {
@@ -786,12 +863,12 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
                     fi = fi + 1;
                 }
                 push(variants, VariantDef {
-                    name: v.name, fields: nf, span: shift_span(v.span, base)
+                    name: v.name, fields: nf, span: v.span
                 });
                 i = i + 1;
             }
             return Item::Enum(EnumDef {
-                name: prefix + e.name, type_params: ntps, variants: variants, span: shift_span(e.span, base),
+                name: prefix + e.name, type_params: ntps, variants: variants, span: e.span,
             });
         }
         Item::Trait(t) => {
@@ -804,29 +881,22 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
                 while (pi<len(m.params)) {
                     let p = m.params[pi];
                     push(params, Param {
-                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
                     });
                     pi = pi + 1;
                 }
                 let nret = rewrite_ty(m.ret, bindings);
                 push(methods, TraitMethod {
-                    name: m.name, params: params, ret: nret, span: shift_span(m.span, base)
+                    name: m.name, params: params, ret: nret, span: m.span
                 });
                 i = i + 1;
             }
             return Item::Trait(TraitDef {
-                name: prefix + t.name, methods: methods, span: shift_span(t.span, base)
+                name: prefix + t.name, methods: methods, span: t.span
             });
         }
         Item::Impl(im) => {
-            var ntrait = im.trait_name;
-            match (get(bindings, im.trait_name)) {
-                Option::Some(c) => {
-                    ntrait = c;
-                }
-                Option::None => {
-                }
-            }
+            let ntrait = bind_lookup_or(bindings, im.trait_name, im.trait_name);
             let ntarget = rewrite_ty(im.target_ty, bindings);
             var methods: Vec<Func> = Vec::with_capacity(len(im.methods));
             var i = 0;
@@ -837,24 +907,24 @@ fn rewrite_item(it: Item, bindings: Map<String, String>, prefix: String, base: i
                 while (pi<len(f.params)) {
                     let p = f.params[pi];
                     push(params, Param {
-                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: shift_span(p.span, base)
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
                     });
                     pi = pi + 1;
                 }
                 let nret = rewrite_ty(f.ret, bindings);
                 let nbody = rewrite_block(f.body, bindings, base);
                 push(methods, Func {
-                    name: f.name, type_params: f.type_params, params: params, ret: nret, body: nbody, span: shift_span(f.span, base),
+                    name: f.name, type_params: f.type_params, params: params, ret: nret, body: nbody, span: f.span,
                 });
                 i = i + 1;
             }
             return Item::Impl(ImplDef {
-                trait_name: ntrait, target_ty: ntarget, methods: methods, span: shift_span(im.span, base)
+                trait_name: ntrait, target_ty: ntarget, methods: methods, span: im.span
             });
         }
     }
 }
-fn rewrite_program(prog: Program, bindings: Map<String, String>, prefix: String, base: i64) -> Program {
+fn rewrite_program(prog: Program, bindings: BindTable, prefix: String, base: i64) -> Program {
     if (base == 0 && len(prefix) == 0 && len(prog.uses) == 0) {
         return prog;
     }
@@ -863,7 +933,7 @@ fn rewrite_program(prog: Program, bindings: Map<String, String>, prefix: String,
     while (ui<len(prog.uses)) {
         let u = prog.uses[ui];
         push(uses, UseDecl {
-            module: u.module, names: u.names, span: shift_span(u.span, base)
+            module: u.module, names: u.names, span: u.span
         });
         ui = ui + 1;
     }
@@ -1152,19 +1222,30 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
         ends[bi] = base;
         bi = bi + 1;
     } // Build exported-name sets lazily for modules targeted by imports.
-    var export_maps: Vec<Map<String, i64>> = Vec::new();
+    var export_maps: Vec<BindTable> = Vec::new();
     var export_done: Vec<i64> = Vec::new();
     var emi = 0;
     while (emi<len(names)) {
-        push(export_maps, Map::new());
+        push(export_maps, bind_new(1));
         push(export_done, 0);
         emi = emi + 1;
     } // Build per-module bindings.
-    var all_bindings: Vec<Map<String, String>> = Vec::new();
+    var all_bindings: Vec<BindTable> = Vec::new();
     var bfail = false;
     var mi = 0;
     while (mi<len(names)) {
-        var b: Map<String, String> = Map::new();
+        var est = len(progs[mi].items) + 2;
+        let uses = progs[mi].uses;
+        var uc = 0;
+        while (uc<len(uses)) {
+            est = est + len(uses[uc].names);
+            uc = uc + 1;
+        }
+        var bcap = 16;
+        while (bcap<est * 2) {
+            bcap = bcap * 2;
+        }
+        var b = bind_new(bcap);
         let prefix = prefixes[mi];
         let items = progs[mi].items;
         var ii = 0;
@@ -1175,12 +1256,11 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
                 }
                 _ => {
                     let nm = item_name(it);
-                    insert(b, nm, prefix + nm);
+                    b = bind_add(b, nm, prefix + nm);
                 }
             }
             ii = ii + 1;
         }
-        let uses = progs[mi].uses;
         var ui2 = 0;
         while (ui2<len(uses)) {
             let u = uses[ui2];
@@ -1188,8 +1268,12 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
             if (ti >= 0 && ti != mi) {
                 let target_prefix = prefixes[ti];
                 if (export_done[ti] == 0) {
-                    var em: Map<String, i64> = Map::new();
                     let eitems = progs[ti].items;
+                    var ecap = 16;
+                    while (ecap<len(eitems) * 2 + 2) {
+                        ecap = ecap * 2;
+                    }
+                    var em = bind_new(ecap);
                     var eii = 0;
                     while (eii<len(eitems)) {
                         let eit = eitems[eii];
@@ -1197,7 +1281,7 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
                             Item::Impl(_) => {
                             }
                             _ => {
-                                insert(em, item_name(eit), 1);
+                                em = bind_add(em, item_name(eit), "");
                             }
                         }
                         eii = eii + 1;
@@ -1209,7 +1293,7 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
                 var ni = 0;
                 while (ni<len(u.names)) {
                     let name = u.names[ni];
-                    let found_export = contains_key(emap, name);
+                    let found_export = bind_has(emap, name);
                     if (!found_export) {
                         let d = diag_new("E0123", "module `" + u.module + "` has no item `" + name + "`", u.span);
                         let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
@@ -1217,7 +1301,7 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
                             push(diags, rd);
                         }
                         bfail = true;
-                    } else if (contains_key(b, name)) {
+                    } else if (bind_has(b, name)) {
                         let d = diag_new("E0122", "import `" + name + "` collides with an existing name", u.span);
                         let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
                         if (len(diags)<20) {
@@ -1225,14 +1309,14 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
                         }
                         bfail = true;
                     } else {
-                        insert(b, name, target_prefix + name);
+                        b = bind_add(b, name, target_prefix + name);
                     }
                     ni = ni + 1;
                 }
             }
             ui2 = ui2 + 1;
         }
-        insert(b, "$", prefix);
+        b = bind_add(b, "$", prefix);
         push(all_bindings, b);
         mi = mi + 1;
     }
