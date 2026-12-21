@@ -49,7 +49,7 @@ Compiler source must remain buildable by frozen stage0.
 Through v0.5 the compiler's own needs set the builtin scope, from value
 containers and byte-oriented text through host processes and testing.
 This kept bootstrap small at the cost of limited text support and map key
-types. After v0.6, [bundled Vice libraries](../stdlib/index.md) have
+types. Starting with v0.6, [bundled Vice libraries](../stdlib/index.md) have
 expanded that scope. Manifest dependencies name bundled libraries.
 
 Revisit builtins when a concrete use cannot be served by Vice source.

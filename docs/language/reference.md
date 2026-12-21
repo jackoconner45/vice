@@ -31,7 +31,7 @@ version = "0.1.0"
 entry = "src/main.vc"
 
 [deps]
-math = "*"
+math = "0.1.0"
 ```
 
 With a valid manifest, list each library dependency under `[deps]`.

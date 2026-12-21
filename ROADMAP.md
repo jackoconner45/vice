@@ -39,7 +39,7 @@ These are proposed engineering priorities without release dates.
 
 ## Deferred
 
-Trait objects, associated types, const generics, specialization, macros,
+Trait objects, associated types, const generics, specialization,
 raw pointers, a C FFI, a registry, incremental compilation, an LSP and more
 target platforms have no scheduled release. Alternative backends, tracing
 collection and further reuse optimizations depend on measurements and the

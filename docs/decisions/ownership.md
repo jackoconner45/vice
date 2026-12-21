@@ -32,7 +32,7 @@ cannot prove this property.
 ## Revisit conditions
 
 Reconsider verification if ownership regressions escape tests or new
-instructions complicate transfer rules. Consider iterative cleanup if deep
-values exhaust the stack. Profile shared writes and comparisons before
+instructions complicate transfer rules. Dropping a million-node list can
+exhaust the stack. Evaluate [iterative cleanup](../../ROADMAP.md#near-term-priorities). Profile shared writes and comparisons before
 changing representations. The [runtime thresholds](performance.md)
 govern static reuse specialization and any reconsideration of tracing.

@@ -27,6 +27,8 @@ A successful check exits with 0. Compilation errors and runtime checks
 normally exit with 1. Usage and entry file errors exit with 2. A program
 can set its own exit status.
 
+Keep published codes stable. Never renumber or reuse them.
+
 ## Lexer and parser
 
 | Code | Meaning |
