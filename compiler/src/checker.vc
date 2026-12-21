@@ -4180,6 +4180,95 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             ck: c, args: args, ty: Ty::Error
         };
     }
+    if (name == "tty_enter_raw") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Bool
+        };
+    }
+    if (name == "tty_restore") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Unit
+        };
+    }
+    if (name == "read_byte") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        let k0 = expect_ty(c, "read_byte", "timeout_ms", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        if (!k0.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::I64
+        };
+    }
+    if (name == "flush_stdout") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Unit
+        };
+    }
+    if (name == "term_cols") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::I64
+        };
+    }
+    if (name == "term_rows") {
+        let ar = builtin_arity(c, name, args, 0, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::I64
+        };
+    }
     if (name == "exit_now") {
         let ar = builtin_arity(c, name, args, 1, span);
         let __h98_ok = ar.ok;

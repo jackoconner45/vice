@@ -8,7 +8,7 @@ fn is_reserved(name: String) -> bool {
 }
 fn is_builtin_fn(name: String) -> bool {
     let l = len(name);
-    if (l<3 || l> 12) {
+    if (l<3 || l> 13) {
         return false;
     }
     let b = byte_at(name, 0);
@@ -67,6 +67,18 @@ fn is_builtin_fn(name: String) -> bool {
         if (l == 11 && name == "time_now_ms") {
             return true;
         }
+        if (l == 13 && name == "tty_enter_raw") {
+            return true;
+        }
+        if (l == 11 && name == "tty_restore") {
+            return true;
+        }
+        if (l == 9 && name == "term_cols") {
+            return true;
+        }
+        if (l == 9 && name == "term_rows") {
+            return true;
+        }
         return false;
     }
     if (b == 102) {
@@ -74,6 +86,9 @@ fn is_builtin_fn(name: String) -> bool {
             return true;
         }
         if (l == 11 && name == "file_exists") {
+            return true;
+        }
+        if (l == 12 && name == "flush_stdout") {
             return true;
         }
         return false;
@@ -122,6 +137,9 @@ fn is_builtin_fn(name: String) -> bool {
             return true;
         }
         if (l == 9 && name == "read_line") {
+            return true;
+        }
+        if (l == 9 && name == "read_byte") {
             return true;
         }
         return false;

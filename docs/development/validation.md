@@ -32,7 +32,9 @@ If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
   results and `text` for fragments. Shell snippets and external URLs need
   separate checks.
 - For library changes, check formatting on affected files and run the
-  stdlib and language suites.
+  stdlib and language suites. The `tui` module includes unit tests in
+  `tests/stdlib/tui_test.vc` and a pseudo-terminal lifecycle/input test in
+  `tests/integration/tui_pty.py`, both run by conformance.
 - For syntax or diagnostics, cover valid and invalid input, JSON output and
   formatting. Run full verification for compiler changes.
 - For ownership and backend changes, add native regression cases and run

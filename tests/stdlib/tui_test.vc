@@ -1,0 +1,373 @@
+use tui::{Screen, Key, Node, screen_alloc, screen_put, screen_text, screen_text_limited, screen_fill, screen_box, screen_clear, screen_invalidate, screen_resize, screen_line, screen_diff, screen_new, screen_draw, blank_cell, invalid_cell, cell_width, clear_cell_at, repeat_i64, repeat_str, safe_cp, is_cont, is_mark, utf8_encode, utf8_decode, char_width, string_width, attr, attr_default, attr_fg, attr_bg, attr_flags, attr_ansi, bold_flag, underline_flag, reverse_flag, esc, parse_uint_at, decode_csi, decode_ss3, decode_key_bytes, key_name, read_utf8_bytes, split_lines, split_words, is_wrap_space, wrap_long_word, wrap_paragraph, wrap_text, empty, text, text_attr, wrap, wrap_attr, row, column, box, pad, grow, spacer, is_flex, node_width, row_widths, col_heights, node_height, render_node, render, render_area, cols, rows};
+fn nodes2(a: Node, b: Node) -> Vec<Node> {
+    var out: Vec<Node> = Vec::new();
+    push(out, a);
+    push(out, b);
+    return out;
+}
+fn nodes3(a: Node, b: Node, c: Node) -> Vec<Node> {
+    var out: Vec<Node> = Vec::new();
+    push(out, a);
+    push(out, b);
+    push(out, c);
+    return out;
+}
+fn snap(s: Screen) -> Screen {
+    return Screen {
+        rows: s.rows,
+        cols: s.cols,
+        cells: s.cells,
+        attrs: s.attrs,
+        prev_cells: s.cells,
+        prev_attrs: s.attrs
+    };
+}
+fn test_tui_utf8() {
+    let e2 = utf8_encode(233);
+    assert_eq(len(e2), 2, "2-byte len");
+    assert_eq(utf8_decode(e2)[0], 233, "2-byte cp");
+    let e3 = utf8_encode(9484);
+    assert_eq(len(e3), 3, "3-byte len");
+    assert_eq(utf8_decode(e3)[0], 9484, "3-byte cp");
+    let e4 = utf8_encode(128512);
+    assert_eq(len(e4), 4, "4-byte len");
+    assert_eq(utf8_decode(e4)[0], 128512, "4-byte cp");
+    let mixed = "ab" + utf8_encode(9484) + utf8_encode(233) + utf8_encode(128512) + "z";
+    let cps = utf8_decode(mixed);
+    assert_eq(len(cps), 6, "mixed count");
+    assert_eq(cps[2], 9484, "mixed box");
+    assert_eq(cps[4], 128512, "mixed emoji");
+    assert_eq(utf8_encode(- 1), utf8_encode(65533), "negative replacement");
+    assert_eq(utf8_encode(55296), utf8_encode(65533), "surrogate replacement");
+    assert_eq(utf8_encode(1114112), utf8_encode(65533), "too high replacement");
+    let bad = utf8_decode(from_byte(255));
+    assert_eq(len(bad), 1, "invalid byte count");
+    assert_eq(bad[0], 65533, "invalid byte replacement");
+    let over = utf8_decode(from_byte(192) + from_byte(128));
+    assert_eq(len(over), 2, "overlong lead split");
+    assert_eq(over[0], 65533, "overlong lead replacement");
+    let over3 = utf8_decode(from_byte(224) + from_byte(128) + from_byte(128));
+    assert_eq(len(over3), 1, "overlong three byte count");
+    assert_eq(over3[0], 65533, "overlong three byte replacement");
+    let sur = utf8_decode(from_byte(237) + from_byte(160) + from_byte(128));
+    assert_eq(len(sur), 1, "surrogate count");
+    assert_eq(sur[0], 65533, "surrogate decode replacement");
+    let high = utf8_decode(from_byte(244) + from_byte(144) + from_byte(128) + from_byte(128));
+    assert_eq(len(high), 1, "out of range count");
+    assert_eq(high[0], 65533, "out of range replacement");
+    let invalid4 = utf8_decode(from_byte(245) + from_byte(128) + from_byte(128) + from_byte(128));
+    assert_eq(len(invalid4), 4, "invalid lead byte each replacement");
+    let trunc = utf8_decode(from_byte(226) + from_byte(130));
+    assert_eq(len(trunc), 2, "truncated sequence count");
+    assert_eq(trunc[1], 65533, "truncated continuation replacement");
+    assert(is_cont(128), "cont low");
+    assert(is_cont(191), "cont high");
+    assert(!is_cont(192), "not cont");
+    assert_eq(safe_cp(27), 65533, "escape sanitized");
+    assert_eq(safe_cp(769), 769, "combining preserved");
+    assert_eq(char_width(0), 0, "width nul");
+    assert_eq(char_width(27), 0, "width control");
+    assert_eq(char_width(65), 1, "width ascii");
+    assert_eq(char_width(768), 0, "width combining");
+    assert_eq(char_width(65039), 0, "width variation selector");
+    assert_eq(char_width(9484), 1, "width box");
+    assert_eq(char_width(19975), 2, "width cjk");
+    assert_eq(char_width(128512), 2, "width emoji");
+    assert(is_mark(769), "mark combining");
+    assert(!is_mark(65), "not mark ascii");
+    assert_eq(string_width("ab" + utf8_encode(19975) + utf8_encode(769)), 4, "display width mixed");
+}
+fn test_tui_attr() {
+    let d = attr_default();
+    assert_eq(d, 0, "default attr zero");
+    assert_eq(attr_fg(d), - 1, "default fg");
+    assert_eq(attr_bg(d), - 1, "default bg");
+    assert_eq(attr_flags(d), 0, "default flags");
+    assert_eq(bold_flag(), 1, "bold bit");
+    assert_eq(underline_flag(), 2, "underline bit");
+    assert_eq(reverse_flag(), 4, "reverse bit");
+    let a = attr(1, 2, bold_flag() + reverse_flag());
+    assert_eq(attr_fg(a), 1, "fg");
+    assert_eq(attr_bg(a), 2, "bg");
+    assert_eq(attr_flags(a), 5, "flags");
+    let clamped = attr(300, - 2, 15);
+    assert_eq(attr_fg(clamped), - 1, "clamp fg");
+    assert_eq(attr_bg(clamped), - 1, "clamp bg");
+    assert_eq(attr_flags(clamped), 7, "flags mod 8");
+    assert_eq(attr_fg(- 5), - 1, "negative attr fg");
+    assert_eq(attr_bg(- 5), - 1, "negative attr bg");
+    assert_eq(attr_flags(- 5), 0, "negative attr flags");
+    let e = esc();
+    assert_eq(attr_ansi(d), e + "[0m", "default ansi");
+    assert_eq(attr_ansi(a), e + "[0;1;7;38;5;1;48;5;2m", "styled ansi");
+    assert_eq(attr_ansi(attr(- 1, 196, underline_flag())), e + "[0;4;48;5;196m", "underline bg ansi");
+}
+fn test_tui_keys() {
+    let e = esc();
+    assert_eq(key_name(decode_key_bytes("\r")), "Enter", "cr enter");
+    assert_eq(key_name(decode_key_bytes("\n")), "Enter", "lf enter");
+    assert_eq(key_name(decode_key_bytes("\t")), "Tab", "tab");
+    assert_eq(key_name(decode_key_bytes(from_byte(127))), "Backspace", "del backspace");
+    assert_eq(key_name(decode_key_bytes(from_byte(8))), "Backspace", "bs backspace");
+    assert_eq(key_name(decode_key_bytes(from_byte(27))), "Esc", "esc");
+    assert_eq(key_name(decode_key_bytes(from_byte(3))), "Ctrl-C", "ctrl c");
+    assert_eq(key_name(decode_key_bytes("a")), "a", "plain ascii");
+    assert_eq(key_name(decode_key_bytes("")), "Unknown", "empty unknown");
+    assert_eq(key_name(decode_key_bytes(e + "[A")), "Up", "csi up");
+    assert_eq(key_name(decode_key_bytes(e + "[B")), "Down", "csi down");
+    assert_eq(key_name(decode_key_bytes(e + "[C")), "Right", "csi right");
+    assert_eq(key_name(decode_key_bytes(e + "[D")), "Left", "csi left");
+    assert_eq(key_name(decode_key_bytes(e + "[1;5A")), "Up", "csi modified up");
+    assert_eq(key_name(decode_key_bytes(e + "OA")), "Up", "ss3 up");
+    assert_eq(key_name(decode_key_bytes(e + "OB")), "Down", "ss3 down");
+    assert_eq(key_name(decode_key_bytes(e + "[H")), "Home", "csi home");
+    assert_eq(key_name(decode_key_bytes(e + "[1~")), "Home", "tilde home");
+    assert_eq(key_name(decode_key_bytes(e + "[7~")), "Home", "tilde home 7");
+    assert_eq(key_name(decode_key_bytes(e + "[F")), "End", "csi end");
+    assert_eq(key_name(decode_key_bytes(e + "[4~")), "End", "tilde end");
+    assert_eq(key_name(decode_key_bytes(e + "[8~")), "End", "tilde end 8");
+    assert_eq(key_name(decode_key_bytes(e + "[2~")), "Insert", "insert");
+    assert_eq(key_name(decode_key_bytes(e + "[3~")), "Delete", "delete");
+    assert_eq(key_name(decode_key_bytes(e + "[5~")), "PageUp", "pageup");
+    assert_eq(key_name(decode_key_bytes(e + "[6~")), "PageDown", "pagedown");
+    assert_eq(key_name(decode_key_bytes(e + "OP")), "F1", "ss3 f1");
+    assert_eq(key_name(decode_key_bytes(e + "OS")), "F4", "ss3 f4");
+    assert_eq(key_name(decode_key_bytes(e + "[11~")), "F1", "tilde f1");
+    assert_eq(key_name(decode_key_bytes(e + "[14~")), "F4", "tilde f4");
+    assert_eq(key_name(decode_key_bytes(e + "[15~")), "F5", "tilde f5");
+    assert_eq(key_name(decode_key_bytes(e + "[24~")), "F12", "tilde f12");
+    assert_eq(key_name(decode_key_bytes(e + "[?25l")), "Unknown", "unknown csi");
+    assert_eq(key_name(decode_key_bytes(e + "[")), "Unknown", "short csi");
+    assert_eq(key_name(decode_key_bytes(e + "[999~")), "Unknown", "unknown tilde");
+    assert_eq(key_name(Key::Timeout), "Timeout", "timeout name");
+    assert_eq(key_name(Key::Eof), "Eof", "eof name");
+    assert_eq(key_name(Key::F(7)), "F7", "f name");
+    assert_eq(key_name(decode_key_bytes(utf8_encode(233))), utf8_encode(233), "unicode key name");
+    assert_eq(key_name(decode_key_bytes(utf8_encode(128512))), utf8_encode(128512), "emoji key name");
+    assert_eq(parse_uint_at("12x", 0), 12, "parse digits");
+    assert_eq(parse_uint_at("x", 0), - 1, "parse none");
+    assert_eq(key_name(decode_csi(e + "[11~")), "F1", "decode csi direct");
+    assert_eq(key_name(decode_ss3(e + "OS")), "F4", "decode ss3 direct");
+    assert_eq(read_utf8_bytes(244), 4, "utf8 need four");
+    assert_eq(read_utf8_bytes(224), 3, "utf8 need three");
+    assert_eq(read_utf8_bytes(194), 2, "utf8 need two");
+    assert_eq(read_utf8_bytes(245), 0, "utf8 invalid lead");
+    match (decode_key_bytes(from_byte(3))) {
+        Key::Ctrl(c) => {
+            assert_eq(c, 3, "ctrl payload");
+        }
+        _ => {
+            assert(false, "ctrl variant");
+        }
+    }
+    match (decode_key_bytes(utf8_encode(128512))) {
+        Key::Char(c) => {
+            assert_eq(c, 128512, "emoji char payload");
+        }
+        _ => {
+            assert(false, "emoji char variant");
+        }
+    }
+    match (decode_key_bytes(from_byte(255))) {
+        Key::Char(c) => {
+            assert_eq(c, 65533, "invalid byte key replacement");
+        }
+        _ => {
+            assert(false, "invalid byte key variant");
+        }
+    }
+}
+fn test_tui_screen_cells() {
+    let base = screen_alloc(2, 4);
+    assert_eq(screen_line(base, 0), "    ", "initial blank row");
+    let red = attr(1, - 1, 0);
+    let s = screen_put(base, 0, 0, 65, red);
+    assert_eq(screen_line(s, 0), "A   ", "put char");
+    assert_eq(attr_fg(s.attrs[0]), 1, "put attr");
+    assert_eq(screen_put(s, - 1, 0, 90, red).cells[0], "A", "oob neg ignored");
+    assert_eq(screen_put(s, 2, 0, 90, red).cells[0], "A", "oob row ignored");
+    assert_eq(screen_put(s, 0, 4, 90, red).cells[0], "A", "oob col ignored");
+    let blanked = screen_put(s, 0, 0, 0, red);
+    assert_eq(screen_line(blanked, 0), "    ", "zero clears cell");
+    assert_eq(clear_cell_at(s.cells, 0, s.cols)[0], " ", "clear helper");
+    let t = screen_text(base, 0, - 1, "abc", 0);
+    assert_eq(screen_line(t, 0), "bc  ", "clip left");
+    let tr = screen_text(base, 0, 3, "xyz", 0);
+    assert_eq(screen_line(tr, 0), "   x", "clip right");
+    assert_eq(screen_text(base, 2, 0, "q", 0).cells[0], " ", "text row oob");
+    let wide = screen_text(screen_alloc(1, 5), 0, 0, utf8_encode(19975) + "X", 0);
+    assert_eq(len(wide.cells[1]), 0, "wide continuation empty");
+    assert_eq(cell_width(wide.cells[0]), 2, "wide base width");
+    assert_eq(screen_line(wide, 0), utf8_encode(19975) + "X  ", "wide line");
+    let narrow = screen_put(wide, 0, 0, 65, 0);
+    assert_eq(screen_line(narrow, 0), "A X  ", "overwrite wide base clears continuation");
+    let rewide = screen_put(narrow, 0, 1, 19975, 0);
+    assert_eq(screen_line(rewide, 0), "A" + utf8_encode(19975) + "  ", "overwrite with wide");
+    let edge = screen_put(screen_alloc(1, 3), 0, 2, 19975, 0);
+    assert_eq(screen_line(edge, 0), "  " + utf8_encode(65533), "wide clipped at edge");
+    let mark = screen_text(screen_alloc(1, 4), 0, 0, "e" + utf8_encode(769) + "x", 0);
+    assert_eq(screen_line(mark, 0), "e" + utf8_encode(769) + "x  ", "combining mark attached");
+    assert_eq(len(mark.cells[0]), 3, "combined cell bytes");
+    let ctrl = screen_text(screen_alloc(1, 4), 0, 0, from_byte(27) + "[31mX", 0);
+    let cps = utf8_decode(screen_line(ctrl, 0));
+    assert_eq(len(cps), 4, "control input clipped");
+    assert_eq(cps[0], 65533, "escape sanitized to replacement");
+    assert_eq(cps[1], 91, "literal bracket preserved");
+    let f = screen_fill(base, - 1, - 1, 3, 3, 66, 0);
+    assert_eq(screen_line(f, 0), "BB  ", "fill clipped top");
+    assert_eq(screen_line(f, 1), "BB  ", "fill clipped second row");
+    assert_eq(screen_fill(base, 0, 0, 0, 3, 66, 0).cells[0], " ", "fill zero height");
+    let b = screen_box(screen_alloc(3, 3), 0, 0, 3, 3, 0);
+    assert_eq(screen_line(b, 0), utf8_encode(9484) + utf8_encode(9472) + utf8_encode(9488), "box top");
+    assert_eq(screen_line(b, 1), utf8_encode(9474) + " " + utf8_encode(9474), "box middle");
+    assert_eq(screen_line(b, 2), utf8_encode(9492) + utf8_encode(9472) + utf8_encode(9496), "box bottom");
+    let clipped = screen_box(screen_alloc(2, 2), 0, 0, 3, 3, 0);
+    assert_eq(screen_line(clipped, 0), utf8_encode(9484) + utf8_encode(9472), "clipped box top");
+    assert_eq(screen_line(clipped, 1), utf8_encode(9474) + " ", "clipped box middle");
+    let cleared = screen_clear(b, 5);
+    assert_eq(screen_line(cleared, 0), "   ", "clear screen");
+    assert_eq(cleared.attrs[0], 5, "clear attrs");
+    let invalid = screen_invalidate(cleared);
+    assert_eq(invalid.prev_cells[0], invalid_cell(), "invalidate prev");
+    assert_eq(invalid.prev_attrs[0], - 1, "invalidate prev attr");
+    assert_eq(blank_cell(), " ", "blank sentinel");
+    let fresh = screen_new();
+    assert_eq(fresh.rows, rows(), "new screen rows match terminal");
+    assert_eq(fresh.cols, cols(), "new screen cols match terminal");
+    let sized = screen_resize(base);
+    assert_eq(sized.rows, rows(), "resize rows match terminal");
+    assert_eq(sized.cols, cols(), "resize cols match terminal");
+    let limited = screen_text_limited(screen_alloc(1, 5), 0, 1, 2, "abcd", 0);
+    assert_eq(screen_line(limited, 0), " ab  ", "limited text");
+}
+fn test_tui_diff() {
+    let clean = snap(screen_alloc(2, 4));
+    assert_eq(screen_diff(clean), "", "clean screen empty diff");
+    let d = screen_put(clean, 0, 1, 66, 0);
+    assert_eq(screen_diff(d), esc() + "[1;2H" + attr_ansi(0) + "B" + attr_ansi(0), "put diff");
+    let wide = screen_put(clean, 0, 0, 19975, 0);
+    assert_eq(screen_diff(wide), esc() + "[1;1H" + attr_ansi(0) + utf8_encode(19975) + attr_ansi(0), "wide diff emits one cell");
+    let narrow = screen_put(snap(wide), 0, 0, 65, 0);
+    assert_eq(screen_diff(narrow), esc() + "[1;1H" + attr_ansi(0) + "A " + attr_ansi(0), "wide to narrow diff");
+    let erased = screen_put(snap(wide), 0, 1, 0, 0);
+    assert_eq(screen_diff(erased), esc() + "[1;1H" + attr_ansi(0) + "  " + attr_ansi(0), "clear wide via continuation");
+    let styled = screen_put(snap(screen_put(clean, 0, 0, 88, 0)), 0, 0, 88, attr(1, - 1, 0));
+    assert_eq(screen_diff(styled), esc() + "[1;1H" + attr_ansi(attr(1, - 1, 0)) + "X" + attr_ansi(0), "attr only diff");
+    let redraw = screen_invalidate(screen_put(snap(screen_alloc(1, 2)), 0, 0, 65, 0));
+    assert_eq(screen_diff(redraw), esc() + "[1;1H" + attr_ansi(0) + "A " + attr_ansi(0), "invalidate redraws all");
+}
+fn test_tui_text_helpers() {
+    let lines = split_lines("a\nb\n");
+    assert_eq(len(lines), 3, "split lines count");
+    assert_eq(lines[0], "a", "split line a");
+    assert_eq(lines[2], "", "split trailing empty");
+    assert_eq(len(split_lines("")), 1, "split empty one line");
+    let words = split_words("  alpha\tbeta  gamma ");
+    assert_eq(len(words), 3, "split words count");
+    assert_eq(words[1], "beta", "split word beta");
+    assert(is_wrap_space(32), "space wraps");
+    assert(!is_wrap_space(65), "letter not space");
+    let chunks = wrap_long_word("abcdef", 2);
+    assert_eq(len(chunks), 3, "long word chunks");
+    assert_eq(chunks[1], "cd", "long word middle");
+    let wide_chunks = wrap_long_word(utf8_encode(19975) + utf8_encode(19975), 2);
+    assert_eq(len(wide_chunks), 2, "wide chunks");
+    assert_eq(wide_chunks[0], utf8_encode(19975), "wide chunk value");
+    let para = wrap_paragraph("alpha beta gamma", 10);
+    assert_eq(len(para), 2, "wrap paragraph count");
+    assert_eq(para[0], "alpha beta", "wrap paragraph first");
+    let wrapped = wrap_text("alpha beta gamma supercalifragilistic", 10);
+    assert_eq(len(wrapped), 4, "wrap text count");
+    assert_eq(wrapped[0], "alpha beta", "wrap text first");
+    assert_eq(wrapped[1], "gamma", "wrap text second");
+    assert_eq(wrapped[2], "supercalif", "wrap text long first");
+    assert_eq(wrapped[3], "ragilistic", "wrap text long rest");
+    assert_eq(len(wrap_text("", 10)), 1, "wrap empty line");
+    assert_eq(wrap_text("", 10)[0], "", "wrap empty value");
+    assert_eq(len(wrap_text("x", 0)), 0, "wrap width zero");
+    let wide_wrap = wrap_text(utf8_encode(19975) + utf8_encode(19975), 2);
+    assert_eq(len(wide_wrap), 2, "wrap wide chars");
+}
+fn test_tui_layout() {
+    let area = screen_alloc(3, 8);
+    let bordered = render_area(area, box(text("Hi"), "T", 0), 0, 0, 3, 8);
+    assert_eq(screen_line(bordered, 0), "┌─T────┐", "box top title");
+    assert_eq(screen_line(bordered, 1), "│Hi    │", "box middle");
+    assert_eq(screen_line(bordered, 2), "└──────┘", "box bottom");
+    let padded = render_area(screen_alloc(3, 5), pad(text("X"), 1), 0, 0, 3, 5);
+    assert_eq(screen_line(padded, 1), " X   ", "pad inner");
+    let multi = render_area(screen_alloc(3, 6), text("ab\nc"), 0, 0, 3, 6);
+    assert_eq(screen_line(multi, 0), "ab    ", "text first line");
+    assert_eq(screen_line(multi, 1), "c     ", "text second line");
+    assert_eq(screen_line(multi, 2), "      ", "text third blank");
+    let wrapped = render_area(screen_alloc(4, 10), wrap("alpha beta gamma"), 0, 0, 4, 10);
+    assert_eq(screen_line(wrapped, 0), "alpha beta", "wrap layout first");
+    assert_eq(screen_line(wrapped, 1), "gamma     ", "wrap layout second");
+    let row_area = render_area(screen_alloc(1, 10), row(nodes3(text("L"), spacer(), text("R")), 0), 0, 0, 1, 10);
+    assert_eq(screen_line(row_area, 0), "L        R", "row spacer grow");
+    let col_area = render_area(screen_alloc(4, 4), column(nodes3(text("T"), grow(text("M")), text("B")), 0), 0, 0, 4, 4);
+    assert_eq(screen_line(col_area, 0), "T   ", "column top");
+    assert_eq(screen_line(col_area, 1), "M   ", "column grow child");
+    assert_eq(screen_line(col_area, 2), "    ", "column grow gap");
+    assert_eq(screen_line(col_area, 3), "B   ", "column bottom");
+    let gap_col = render_area(screen_alloc(3, 5), column(nodes2(text("A"), text("B")), 1), 0, 0, 3, 5);
+    assert_eq(screen_line(gap_col, 0), "A    ", "gap column top");
+    assert_eq(screen_line(gap_col, 2), "B    ", "gap column bottom");
+    let gap_row = render_area(screen_alloc(1, 5), row(nodes2(text("A"), text("B")), 1), 0, 0, 1, 5);
+    assert_eq(screen_line(gap_row, 0), "A B  ", "gap row");
+    let nested = screen_alloc(5, 24);
+    var header_children: Vec<Node> = Vec::new();
+    push(header_children, text("Header"));
+    push(header_children, spacer());
+    push(header_children, text("q"));
+    var left: Vec<Node> = Vec::new();
+    push(left, text("one two three"));
+    var panes: Vec<Node> = Vec::new();
+    push(panes, grow(box(wrap("one two three"), "Left", attr(2, - 1, 0))));
+    push(panes, grow(box(text("Right"), "Side", attr(4, - 1, 0))));
+    var body: Vec<Node> = Vec::new();
+    push(body, row(panes, 1));
+    var kids: Vec<Node> = Vec::new();
+    push(kids, row(header_children, 0));
+    push(kids, grow(column(body, 0)));
+    push(kids, text("Footer"));
+    let view = column(kids, 0);
+    let rendered = render(nested, view);
+    assert_eq(slice(screen_line(rendered, 0), 0, 6), "Header", "nested header");
+    assert_eq(slice(screen_line(rendered, 4), 0, 6), "Footer", "nested footer");
+    let border_cp = utf8_decode(screen_line(rendered, 1))[0];
+    assert_eq(border_cp, 9484, "nested box border");
+    assert(len(screen_line(rendered, 1)) > 0, "nested body rendered");
+    let sanitized = render_area(screen_alloc(1, 4), text(from_byte(27) + "[31m"), 0, 0, 1, 4);
+    let scp = utf8_decode(screen_line(sanitized, 0));
+    assert_eq(scp[0], 65533, "layout text sanitizes escape");
+    assert_eq(node_width(text("ab\nc")), 2, "node text width");
+    assert_eq(node_height(text("ab\nc"), 10), 2, "node text height");
+    assert_eq(node_width(box(text("x"), "T", 0)), 3, "box width");
+    assert_eq(node_height(box(text("x"), "T", 0), 10), 3, "box height");
+    assert_eq(node_width(pad(text("x"), 1)), 3, "pad width");
+    assert_eq(node_height(pad(text("x"), 1), 10), 3, "pad height");
+    assert_eq(node_height(wrap("alpha beta"), 5), 2, "wrap height");
+    assert_eq(node_width(wrap("alpha beta")), 10, "wrap natural width");
+    assert_eq(node_width(spacer()), 0, "spacer width");
+    assert(is_flex(spacer()), "spacer flex");
+    assert(is_flex(grow(text("x"))), "grow flex");
+    assert(!is_flex(text("x")), "text fixed");
+    var nodes: Vec<Node> = Vec::new();
+    push(nodes, text("A"));
+    push(nodes, spacer());
+    push(nodes, text("B"));
+    let ws = row_widths(nodes, 0, 10);
+    assert_eq(ws[0], 1, "row widths fixed");
+    assert_eq(ws[1], 8, "row widths flex");
+    assert_eq(ws[2], 1, "row widths last");
+    let hs = col_heights(nodes, 0, 6, 4);
+    assert_eq(hs[1], 4, "col heights flex");
+    let empty_node = empty();
+    assert_eq(node_width(empty_node), 0, "empty node width");
+    let node_text = text_attr("x", 0);
+    let node_wrap = wrap_attr("x y", 0);
+    assert_eq(node_width(node_wrap), 3, "wrap_attr natural");
+    let rendered_area = render_node(screen_alloc(2, 4), node_text, 0, 0, 2, 4);
+    assert_eq(screen_line(rendered_area, 0), "x   ", "render node direct");
+}

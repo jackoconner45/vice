@@ -1,9 +1,10 @@
 # Bundled standard library
 
-Vice ships ten source modules. Choose [string](#string), [convert](#convert)
+Vice ships eleven source modules. Choose [string](#string), [convert](#convert)
 and [io](#io) for text, [collections](#collections) for data structures,
-[math](#math) and [random](#random) for numbers, or [path](#path), [fs](#fs),
-[time](#time) and [os](#os) for system tasks. For builtins such as `len`,
+[math](#math) and [random](#random) for numbers, [path](#path), [fs](#fs),
+[time](#time) and [os](#os) for system tasks, or [tui](#tui) for interactive
+terminal applications. For builtins such as `len`,
 `push` and `print`, see the [language reference](../language/reference.md).
 
 ## Imports and dependencies
@@ -241,3 +242,162 @@ move backwards.
 - `getenv(name: String) -> Option<String>` returns `None` for an unset variable.
 - `exit(code: i64)` terminates the process with the supplied status.
 - `platform() -> String` always returns `"linux"`.
+
+
+## tui
+
+[Source](../../libs/tui.vc) · A minimal native terminal UI toolkit for agents
+and humans. It combines a small screen buffer, a diff renderer and an
+Ink-style declarative layout tree: build a `Node` tree each frame, render it
+into a `Screen`, then call `screen_draw`. The
+[example project](../../examples/tui_demo/) renders a dashboard snapshot
+without a terminal.
+
+### Terminal lifecycle
+
+`enter()` switches stdin to raw mode and enters the alternate screen when
+stdin and stdout are terminals. It returns `false` without emitting escapes
+when either is redirected, so programs can fall back to plain output.
+`leave()` restores raw mode, resets attributes, shows the cursor and leaves
+the alternate screen. The runtime also restores a saved terminal on normal
+exit, `exit`/`exit_now` and runtime aborts; fatal signals and `SIGKILL` do not
+run exit handlers. `flush()` flushes buffered stdout.
+
+| Call | Behavior |
+|---|---|
+| `enter() -> bool` | Enter raw/alternate-screen mode; false if not a terminal. |
+| `leave()` | Restore terminal state saved by `enter()`. |
+| `flush()` | Flush buffered stdout. |
+| `cols()`, `rows() -> i64` | Terminal dimensions, falling back to 80 and 24. |
+| `move_to(row, col)`, `clear_screen()` | ANSI cursor/clear helpers with zero-based coordinates; negative coordinates clamp to zero. |
+| `hide_cursor()`, `show_cursor()` | Toggle cursor visibility. |
+| `set_attr(a)`, `reset_attr()` | Apply a packed style or reset it. |
+
+### Styles
+
+Attrs pack a foreground palette index, background palette index and flags:
+`attr(fg, bg, flags)`. `fg` and `bg` are `-1` for the terminal default or
+`0..255` for 256-color mode. Invalid indices become default, negative flags
+become zero and flags are taken modulo 8. `bold_flag()` is 1,
+`underline_flag()` is 2 and `reverse_flag()` is 4. `attr_default()` is the
+unstyled value, `attr_ansi(a)` returns the escape sequence,
+`attr_fg`/`attr_bg`/`attr_flags` unpack a value, and `attr_ansi(-1)` is reset.
+
+### Input
+
+`read_key(timeout_ms) -> Key` waits for one event. Nonnegative values are
+milliseconds; negative values wait indefinitely. It returns `Key::Timeout` on
+a timeout, `Key::Eof` at end of input and `Key::Unknown` for read errors or
+unrecognized sequences. ASCII and UTF-8 characters become `Key::Char(cp)`,
+control bytes 1..26 become `Key::Ctrl(1..26)`, CR/LF become `Enter`, and
+tab/backspace keep their names. CSI and SS3 sequences decode arrows,
+`Home`, `End`, `PageUp`, `PageDown`, `Delete`, `Insert` and `F(1)` through
+`F(12)`; modified sequences return the underlying key. A lone escape is
+distinguished from a sequence with a 30 ms follow-up timeout.
+
+`decode_key_bytes(seq) -> Key` is the pure decoder for tests and synthetic
+input. Use `key_name(k)` for diagnostics and help text. For responsive apps,
+poll with a small timeout (`read_key(50)`) and refresh sizes with `cols()` and
+`rows()`; modifier keys, mouse events, bracketed paste and IME composition are
+not decoded.
+
+### Screen buffer
+
+Coordinates are zero-based. A `Screen` stores cells as UTF-8 strings with
+attrs, plus the previous frame used by the diff renderer. `screen_alloc(r, c)`
+creates a fixed-size blank screen and `screen_new()` uses the terminal size.
+Updates are value-semantic and return a new `Screen`; assign the result back.
+Text controls are sanitized to `U+FFFD`, malformed UTF-8 decodes to `U+FFFD`,
+and wide characters occupy a base cell plus an empty continuation cell;
+combining marks attach to the previous base cell.
+
+| Call | Behavior |
+|---|---|
+| `screen_new()`, `screen_alloc(r, c)` | New blank screen using terminal or explicit dimensions. |
+| `screen_resize(s)` | Resize to terminal dimensions, preserving the overlapping top-left cells. |
+| `screen_clear(s, a)` | Blank all cells with attr `a`; keeps the previous frame so `screen_draw` emits the clears. |
+| `screen_invalidate(s)` | Force the next diff to redraw every cell. |
+| `screen_put(s, row, col, cp, a)` | Put one code point, including wide cells; `cp` 0 or 32 clears to blank. Out-of-bounds cells are ignored. |
+| `screen_text(s, row, col, text, a)` | Draw one clipped line of UTF-8 text; `screen_text_limited` takes an explicit width. |
+| `screen_fill(s, row, col, h, w, cp, a)` | Fill a clipped rectangle; zero or negative sizes do nothing. Wide fill characters become `U+FFFD`. |
+| `screen_box(s, row, col, h, w, a)` | Draw a single-width light box; 1-cell dimensions draw a line. |
+| `screen_line(s, row) -> String` | Plain text of one row for tests and noninteractive snapshots. |
+| `screen_diff(s) -> String` | Pure ANSI update from the previous frame. |
+| `screen_draw(s) -> Screen` | Emit `screen_diff`, flush when nonempty, and snapshot the current frame. |
+
+### Layout tree
+
+Render declarative trees with `Node` constructors. `row(children, gap)` and
+`column(children, gap)` stack children; gaps are clamped to zero.
+`Grow(child)` and `Spacer` are flexible and split remaining main-axis space
+equally. Fixed children keep their natural size (clipped when space runs out).
+Rows stretch children to the row height and columns give children the full
+width. `Wrap` breaks words at spaces and splits overlong words at display
+width. `Boxed` draws a border and optional title; `pad(child, n)` adds `n`
+cells on every side. Build `children` as a `Vec<Node>` with `push`.
+
+| Constructor | Meaning |
+|---|---|
+| `empty()`, `spacer()` | Nothing, or flexible empty space. |
+| `text(s)`, `text_attr(s, a)` | Multiline text clipped to its region; `\n` starts a line. |
+| `wrap(s)`, `wrap_attr(s, a)` | Word-wrapped text clipped to its region. |
+| `row(children, gap)`, `column(children, gap)` | Horizontal or vertical flex layout. |
+| `box(child, title, a)` | Border around a child with an optional title in the top border. |
+| `pad(child, n)` | Inset a child by `n` cells. |
+| `grow(child)` | Make a child consume an equal share of free main-axis space. |
+
+Use `render(screen, view)` to lay out across the full screen or
+`render_area(screen, view, row, col, h, w)` for a region. Widths come from an
+approximate `char_width` shared by wrapping, layout and the screen renderer;
+`string_width(s)` reports display columns and `utf8_decode(s)` is strict.
+Full wcwidth, bidirectional text, grapheme clusters, absolute positioning and
+scrollable viewports are not provided. Keep the layout simple and rebuild the
+tree when state changes; the diff renderer only sends changed cells.
+
+```vice
+use tui::{Node, attr, box, column, grow, render, row, screen_alloc, screen_line, spacer, text, text_attr};
+fn main() {
+    var header: Vec<Node> = Vec::new();
+    push(header, text_attr("Demo", attr(6, -1, 0)));
+    push(header, spacer());
+    push(header, text("q quit"));
+    var panes: Vec<Node> = Vec::new();
+    push(panes, grow(box(text("left"), "Left", attr(4, -1, 0))));
+    push(panes, grow(box(text("right"), "Right", attr(2, -1, 0))));
+    var body: Vec<Node> = Vec::new();
+    push(body, row(panes, 1));
+    var kids: Vec<Node> = Vec::new();
+    push(kids, row(header, 0));
+    push(kids, grow(column(body, 0)));
+    push(kids, text("Ready."));
+    let screen = render(screen_alloc(6, 24), column(kids, 0));
+    assert_eq(slice(screen_line(screen, 0), 0, 4), "Demo", "header");
+    assert_eq(slice(screen_line(screen, 5), 0, 6), "Ready.", "footer");
+}
+```
+
+A complete interactive loop keeps the same tree-building shape and polls
+input. The example below exits immediately when run without a terminal, so
+documentation checks execute it safely.
+
+```vice
+use tui::{enter, leave, read_key, screen_draw, screen_new, Key};
+fn main() {
+    if (!enter()) {
+        return;
+    }
+    var screen = screen_new();
+    // Build a frame with screen = render(screen, view) before drawing.
+    screen = screen_draw(screen);
+    match (read_key(100)) {
+        Key::Char(113) => { }
+        Key::Timeout => { }
+        _ => { }
+    }
+    leave();
+}
+```
+
+The terminal helpers are Linux x86-64/POSIX oriented and assume an xterm-like
+terminal for escape sequences; capability negotiation, mouse tracking and
+signal-driven resize events are intentionally left to later upgrades.

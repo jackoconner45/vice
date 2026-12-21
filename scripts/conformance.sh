@@ -288,7 +288,12 @@ if [[ $libs_fmt_ok -eq 1 ]]; then ok; fi
 VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "stdlib test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
 
-for ex in stdlib_demo collections_demo fs_time_demo modular_demo; do
+VICE_LIBS="$repo_libs" "$VICE" test tests/stdlib/tui_test.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "tui test suite (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
+
+if python3 tests/integration/tui_pty.py "$VICE" >"$work/out" 2>"$work/err"; then ok; else bad "tui PTY integration (rc=$? out=$(<"$work/out") err=$(<"$work/err"))"; fi
+
+for ex in stdlib_demo collections_demo fs_time_demo modular_demo tui_demo; do
   (
     cd "examples/$ex" || exit 1
     VICE_LIBS="$repo_libs" "$VICE" check >"$work/out" 2>"$work/err" || exit 1
@@ -364,7 +369,7 @@ if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "\[E0125\]" "$work/err"; then 
 
 rm -rf "$work/home"
 HOME="$work/home" VICE_BIN="$VICE" bash scripts/install.sh >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && -x "$work/home/.vice/bin/vice" && $(find "$work/home/.vice/libs" -maxdepth 1 -name '*.vc' | wc -l) -eq 10 ]] && grep -Fq "$work/home/.vice/bin" "$work/home/.bashrc"; then
+if [[ $rc -eq 0 && -x "$work/home/.vice/bin/vice" && $(find "$work/home/.vice/libs" -maxdepth 1 -name '*.vc' | wc -l) -eq 11 ]] && grep -Fq "$work/home/.vice/bin" "$work/home/.bashrc"; then
   (
     cd examples/stdlib_demo || exit 1
     env -u VICE_LIBS HOME="$work/home" "$work/home/.vice/bin/vice" check >"$work/out" 2>"$work/err" || exit 1

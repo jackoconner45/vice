@@ -286,5 +286,9 @@ character counts.
 | `get_env(name)` | Look up an environment variable as `Option<String>`. |
 | `run_process(program, arguments)` | Run a program directly with a `Vec<String>`. Returns `Result<RunResult, String>`. A completed process has an `i64` field `code` and string fields `stdout` and `stderr`. |
 | `time_now_ms()`, `sleep_ms(n)` | Read Unix time in milliseconds or sleep for a duration in milliseconds. Both use `i64` for milliseconds. |
+| `tty_enter_raw()`, `tty_restore()` | Save and switch stdin to raw terminal mode when both stdin and stdout are terminals, or restore it. Restoring also resets attributes, shows the cursor and leaves the alternate screen; a saved state is restored by an exit handler on normal exit, `exit`/`exit_now` or runtime abort, but not on fatal signals. `tty_enter_raw` returns a boolean. |
+| `read_byte(timeout_ms)` | Read one byte from stdin without buffering. Nonnegative timeouts wait that many milliseconds; negative timeouts wait indefinitely. Returns `0..255`, `-1` on timeout, `-2` on EOF and `-3` on read/poll error. |
+| `flush_stdout()` | Flush buffered standard output, returning unit. |
+| `term_cols()`, `term_rows()` | Query the terminal size with `TIOCGWINSZ`, falling back to 80 columns and 24 rows. Both return `i64`. |
 | `exit(code)`, `exit_now(code)` | Terminate with the given integer status. Both count as terminating control flow. |
 | `assert(condition, message)`, `assert_eq(a, b, message)` | Abort with `E0703` and a string message on a false condition or unequal values. |
