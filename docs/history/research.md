@@ -1,6 +1,9 @@
-# Research: Vice — greenfield programming language design
+# Historical research and prior art
 
-Status note: this is the pre-implementation research and prior-art note. The shipped stage0 compiler emits native x86-64 directly (see [decisions.md](decisions.md) §9), so the interpreter/C99 recommendations in §5 and §9 below are historical and were superseded.
+These notes predate the implementation. They preserve the original proposals
+and tradeoffs. See the [compiler overview](../architecture/compiler.md) for
+the native backend and the [decision records](../decisions/index.md) for the
+choices that replaced the interpreter and C99 proposals.
 
 Scope: recommendations for a general-purpose language "Vice" (AI-agent author population, eventual self-hosting, automatic + safe memory management, C/Rust-class speed later, fast compile, v0.1 = no optimization, prove source → run). Cited URLs are for key claims; unmarked bullets are researcher synthesis/inference.
 
@@ -23,7 +26,7 @@ Scope: recommendations for a general-purpose language "Vice" (AI-agent author po
 **Recommendation: hand-written lexer + recursive-descent parser + Pratt precedence-climbing for expressions, in one file per phase, zero parser-generator dependency.**
 
 - Production compilers (GCC, Clang, rustc, Go, V8, TypeScript) use hand-written recursive descent, mainly for error recovery and contextual diagnostics; LR/LL generators make good errors and recovery much harder [Bour & Pottier, LRgrep 2026](https://cambium.inria.fr/~fpottier/publis/bour-pottier-lrgrep-2026.pdf), [survey of major languages](https://news.ycombinator.com/item?id=28258945). Parser generators buy little for a from-scratch general-purpose grammar and add a tool dependency to the toolchain.
-- Grammar itself should be small, deterministic, and explicitly published as EBNF in `docs/grammar.ebnf`. Reserve keywords once; avoid context-sensitive syntax (e.g., don't allow `x` to be both type and value without a clear rule).
+- Grammar itself should be small, deterministic, and explicitly published as EBNF in `docs/language/grammar.ebnf`. Reserve keywords once; avoid context-sensitive syntax (e.g., don't allow `x` to be both type and value without a clear rule).
 - **AST shape for v0.1:** plain Rust enums, no visitor framework. `Span { file: FileId, lo: u32, hi: u32 }` on every node plus a line-index table for line/col. Keep the AST close to source (no desugaring in parser).
 - **IR shape for v0.1:** none. Interpreter walks the typed AST directly. Only introduce an IR when codegen arrives (v0.3), and keep it a small SSA-ish or three-address CFG form so the memory-management choice can be made/revised there.
 - **Diagnostics for AI agents:**
@@ -149,7 +152,7 @@ In scope:
 - Typecheck: name resolution (locals, functions), arity/type checks, no implicit conversions, `print` builtin, error collection with codes/spans.
 - Runtime: tree-walking interpreter, values in an arena, `print` to stdout, exit code 0/1.
 - Tests: a `tests/` folder of `.vc` files + expected output; `cargo test` golden tests; a `vice check --json` snapshot test.
-- Docs: `docs/grammar.ebnf`, `docs/errors.md`, a 1-page `README`.
+- Docs: `docs/language/grammar.ebnf`, `docs/language/errors.md`, a 1-page `README`.
 
 Out of scope (explicitly): structs, enums/match, arrays/strings beyond `String` literals + print, closures, generics, traits, modules/imports, packages, null, exceptions, GC/RC, optimizer, native codegen, formatter, LSP, self-hosting, macros, concurrency. (Enums/match are v0.2's first task.)
 

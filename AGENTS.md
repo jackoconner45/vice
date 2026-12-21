@@ -23,12 +23,12 @@ Investigate problems independently and choose the best solution within scope.
 Read the relevant documentation before making architectural decisions.
 
 - README.md — project overview, installation and usage.
-- vice.md — language design, goals and roadmap.
-- docs/decisions.md — established architectural decisions.
-- docs/self-hosting.md — bootstrap process and freeze policy.
-- docs/syntax.md — language semantics and syntax.
-- docs/grammar.ebnf — formal grammar.
-- docs/errors.md — diagnostic codes and conventions.
+- [Documentation index](docs/index.md) and [roadmap](ROADMAP.md).
+- [Compiler](docs/architecture/compiler.md) and [decisions](docs/decisions/index.md).
+- [Bootstrap and freeze policy](docs/development/self-hosting.md).
+- [Language](docs/language/reference.md), [grammar](docs/language/grammar.ebnf)
+  and [diagnostics](docs/language/errors.md).
+- [Standard library](docs/stdlib/index.md).
 
 Verify documentation against the implementation when working in an area.
 Correct discrepancies relevant to your task.
@@ -95,7 +95,7 @@ Use judgment when splitting cohesive implementations or generated tables.
 All active compiler development happens in Vice under stage1/.
 
 The Rust compiler in src/ and its Cargo configuration are frozen at
-stage0-freeze. Follow docs/self-hosting.md for any approved baseline change.
+stage0-freeze. Follow docs/development/self-hosting.md for any approved baseline change.
 
 Preserve:
 
@@ -139,7 +139,7 @@ Measure before optimizing. Verify correctness before comparing performance.
 
 Run `./dev bench runtime` for local reports under
 `build/reports/bench/`. Use `--record` only for intentional updates to the
-tracked results in bench/. Review both reports before committing.
+tracked results in bench/results/. Review both reports before committing.
 
 ## 9. Documentation
 

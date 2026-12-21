@@ -51,10 +51,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--record", action="store_true",
-        help="update tracked reports in bench/ instead of local build/reports/bench/",
+        help="update tracked reports in bench/results/ instead of local build/reports/bench/",
     )
     args = parser.parse_args()
-    reports = ROOT / "bench" if args.record else ROOT / "build" / "reports" / "bench"
+    reports = ROOT / "bench" / "results" if args.record else ROOT / "build" / "reports" / "bench"
     vice = os.environ.get("VICE", "")
     if vice:
         if not os.access(vice, os.X_OK):
@@ -147,7 +147,7 @@ def main():
         )
     lines += [
         "",
-        f"Raw min/max values are in `{reports.relative_to(ROOT)}/results.json`. The C baselines free their data",
+        "Raw min/max values are in [results.json](results.json). The C baselines free their data",
         "explicitly (libc `malloc`/`free`/`realloc`) so they are lifecycle-equivalent to Vice's",
         "automatic RC cleanup. Peak RSS excludes shell/harness overhead because `/usr/bin/time`",
         "measures only the child executable.",

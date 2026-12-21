@@ -7,7 +7,7 @@ import sys
 
 ROOT_FILES = {
     ".gitignore", "AGENTS.md", "Cargo.lock", "Cargo.toml", "README.md",
-    "hello.vc", "vice.md", "dev",
+    "CHANGELOG.md", "ROADMAP.md", "dev", "hello.vc",
 }
 
 

@@ -1,0 +1,61 @@
+# Self-hosting and the stage0 freeze
+
+[Stage1](../../stage1/src/main.vc) is the active compiler. It currently lives
+in one Vice file. The [frozen Rust compiler](../../src/) builds it offline
+and provides a comparison for the shared language subset. Make compiler
+changes in stage1.
+
+## Build from a checkout
+
+Use Linux x86-64, Bash, Rust with Cargo, GNU binutils, a `cc` linker driver,
+libc and standard Linux command-line tools. Development checks also use Git,
+Python 3 and `flock`. Stage1 calls `as` and `cc` by name and ignores `CC`.
+It uses `find` for formatting, `mkdir` for project creation, GNU `mktemp` for
+temporary directories and `env` for subprocesses. It expects `/dev/stdout`
+and `/dev/stderr`.
+
+```sh
+./dev build
+build/vice check hello.vc
+build/vice build hello.vc -o build/hello
+build/hello
+```
+
+Each stage1 invocation creates a private directory under `TMPDIR` or `/tmp`
+when generating native code. It holds `program.s`, `program.o` and, for
+`run` and `test`, the executable. Use a writable directory that permits
+execution. Stage1 cleans up after completion, tool errors and child failures.
+Killing the compiler can leave a `vice.*` directory. Explicit build outputs
+belong to the caller.
+
+## What the bootstrap proves
+
+If the local freeze tag is missing, run `bash scripts/fetch_stage0.sh` once.
+CI fetches the tag and checks it against the approved commit. When origin
+lacks the tag, the script obtains the pinned commit and creates the missing
+local tag. A mismatch or remote access failure stops the check.
+
+`./dev bootstrap` runs the [offline gate](../../scripts/bootstrap_gate.sh).
+
+1. Compare `src/`, `Cargo.toml` and `Cargo.lock` with `stage0-freeze` and
+   check that stage1 sources are Vice files.
+2. Build the compiler source with stage0, then stage1, then stage2.
+   Compare the resulting stage1, stage2 and stage3 executables byte for byte.
+3. Check formatting, temporary-file isolation, [conformance](../../scripts/conformance.sh)
+   and [stage0/stage1 differential cases](../../scripts/differential_test.sh).
+
+Byte equality holds within the tested chain. Stage0's temporary object name
+includes its process ID. Stage1 reads that name from its own binary and
+emits it in an assembly `.file` directive. Independent bootstraps can differ
+in ELF metadata. The tests compare selected behaviors. They do not prove
+correctness for every program.
+
+## Changing the baseline
+
+Keep stage0 frozen unless the maintainer explicitly approves a baseline
+change. If an oracle bug blocks parity, show the failing case first.
+For an approved update, record the reason in [decisions](../decisions/index.md),
+commit the stage0 changes, move `stage0-freeze` to the approved commit
+and update the pin in [fetch_stage0.sh](../../scripts/fetch_stage0.sh).
+Run [full verification](validation.md) and check a fresh clone before
+publishing a release.

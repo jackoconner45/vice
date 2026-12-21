@@ -12,7 +12,7 @@
 | `tree_fold` | 0.086 | 0.071 | 1.20x | 42752 | 34552 | 1.24x | PASS |
 | `mut_loop` | 0.102 | 0.072 | 1.43x | 9348 | 9464 | 0.99x | PASS |
 
-Raw min/max values are in `bench/results.json`. The C baselines free their data
+Raw min/max values are in [results.json](results.json). The C baselines free their data
 explicitly (libc `malloc`/`free`/`realloc`) so they are lifecycle-equivalent to Vice's
 automatic RC cleanup. Peak RSS excludes shell/harness overhead because `/usr/bin/time`
 measures only the child executable.
