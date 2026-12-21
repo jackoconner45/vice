@@ -559,16 +559,16 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             live = set_add(live, d.src);
         }
         Inst::Call(c) => {
-            if (is_owned(c.ret_ty)) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
             live = live_add_list(f, c.args, live);
         }
         Inst::MutCall(c) => {
-            if (is_owned(c.recv_ty)) {
+            if (owned[c.recv_out] != 0) {
                 live = set_remove(live, c.recv_out);
             }
-            if (is_owned(c.ret_ty)) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
             live = live_add_owned(f, c.recv_in, live);
@@ -581,13 +581,13 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             live = live_add_owned(f, c.obj, live);
         }
         Inst::LoadField(c) => {
-            if (is_owned(c.ty)) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
             live = live_add_owned(f, c.obj, live);
         }
         Inst::LoadIndex(c) => {
-            if (is_owned(c.elem_ty)) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
             live = live_add_owned(f, c.obj, live);
@@ -613,7 +613,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             }
         }
         Inst::CallClosure(c) => {
-            if (is_owned(c.ret_ty)) {
+            if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
             live = live_add_owned(f, c.closure, live);
@@ -636,7 +636,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             live = live_add_owned(f, c.elem, live);
         }
         Inst::Unary(u) => {
-            if (is_owned(u.operand_ty)) {
+            if (owned[u.src] != 0) {
                 live = set_add(live, u.src);
             }
         }
@@ -644,7 +644,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             if (owned[b.dst] != 0) {
                 live = set_remove(live, b.dst);
             }
-            if (is_owned(b.operand_ty)) {
+            if (owned[b.lhs] != 0) {
                 live = set_add(live, b.lhs);
                 live = set_add(live, b.rhs);
             }
@@ -816,14 +816,8 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
         }
     }
     let m = len(b.instructions);
-    var starts: Vec<i64> = Vec::new();
-    var lens: Vec<i64> = Vec::new();
-    var zi = 0;
-    while (zi<m) {
-        push(starts, 0);
-        push(lens, 0);
-        zi = zi + 1;
-    }
+    var starts: Vec<i64> = Vec::with_capacity(m);
+    var lens: Vec<i64> = Vec::with_capacity(m);
     var flat: Vec<i64> = Vec::new();
     var prev = live_out0;
     var has_prev = false;
@@ -840,8 +834,8 @@ fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
                 k = k + 1;
             }
         }
-        starts[i] = prev_start;
-        lens[i] = len(live);
+        push(starts, prev_start);
+        push(lens, len(live));
         live = live_update(f, b.instructions[i], live);
         i = i - 1;
     }
@@ -1060,11 +1054,9 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                     i = i + 1;
                 }
             }
-            if (is_owned(c.ret_ty)) {
-                let d1_slot = c.dst;
-                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(out, Inst::Drop(d1_slot));
-                }
+            let d1_slot = c.dst;
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1094,17 +1086,13 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 });
             }
             push(out, inst);
-            if (is_owned(c.recv_ty)) {
-                let d1_slot = c.recv_out;
-                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(out, Inst::Drop(d1_slot));
-                }
+            let d1_slot = c.recv_out;
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
             }
-            if (is_owned(c.ret_ty)) {
-                let d2_slot = c.dst;
-                if (f.owned[d2_slot] != 0 && !la_has(live_after, la_start, la_len, d2_slot)) {
-                    push(out, Inst::Drop(d2_slot));
-                }
+            let d2_slot = c.dst;
+            if (f.owned[d2_slot] != 0 && !la_has(live_after, la_start, la_len, d2_slot)) {
+                push(out, Inst::Drop(d2_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1136,11 +1124,9 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
-            if (is_owned(c.ty)) {
-                let d1_slot = c.dst;
-                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(out, Inst::Drop(d1_slot));
-                }
+            let d1_slot = c.dst;
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1152,11 +1138,9 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
-            if (is_owned(c.elem_ty)) {
-                let d1_slot = c.dst;
-                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(out, Inst::Drop(d1_slot));
-                }
+            let d1_slot = c.dst;
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1257,11 +1241,9 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
             if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
                 push(out, Inst::Drop(b1_slot));
             }
-            if (f.owned[c.dst] != 0) {
-                let d1_slot = c.dst;
-                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(out, Inst::Drop(d1_slot));
-                }
+            let d1_slot = c.dst;
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1356,11 +1338,9 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::Unary(u) => {
             push(out, inst);
-            if (is_owned(u.operand_ty)) {
-                let b1_slot = u.src;
-                if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
-                    push(out, Inst::Drop(b1_slot));
-                }
+            let b1_slot = u.src;
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1368,23 +1348,19 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
         }
         Inst::Binary(b) => {
             push(out, inst);
-            if (is_owned(b.operand_ty)) {
-                let b1_slot = b.lhs;
-                if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
-                    push(out, Inst::Drop(b1_slot));
-                }
-                if (b.rhs != b.lhs) {
-                    let b2_slot = b.rhs;
-                    if (f.owned[b2_slot] != 0 && !la_has(live_after, la_start, la_len, b2_slot)) {
-                        push(out, Inst::Drop(b2_slot));
-                    }
+            let b1_slot = b.lhs;
+            if (f.owned[b1_slot] != 0 && !la_has(live_after, la_start, la_len, b1_slot)) {
+                push(out, Inst::Drop(b1_slot));
+            }
+            if (b.rhs != b.lhs) {
+                let b2_slot = b.rhs;
+                if (f.owned[b2_slot] != 0 && !la_has(live_after, la_start, la_len, b2_slot)) {
+                    push(out, Inst::Drop(b2_slot));
                 }
             }
-            if (f.owned[b.dst] != 0) {
-                let d1_slot = b.dst;
-                if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
-                    push(out, Inst::Drop(d1_slot));
-                }
+            let d1_slot = b.dst;
+            if (f.owned[d1_slot] != 0 && !la_has(live_after, la_start, la_len, d1_slot)) {
+                push(out, Inst::Drop(d1_slot));
             }
             return TransRes {
                 f: f, out: out
@@ -1495,8 +1471,10 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
         }
         let ab = block_after(f, lv.live_out[bi], f.blocks[bi]);
         var ii = 0;
+        let nm1 = len(old) - 1;
         while (ii<len(old)) {
-            let tr = transform_inst(f, old[ii], ab.flat, ab.starts[ii], ab.lens[ii], new_insts);
+            let ri = nm1 - ii;
+            let tr = transform_inst(f, old[ii], ab.flat, ab.starts[ri], ab.lens[ri], new_insts);
             f = tr.f;
             new_insts = tr.out;
             ii = ii + 1;

@@ -86,7 +86,8 @@ struct Checker {
     scopes: Vec<Map<String, VarInfo>>,
     scope_count: i64,
     v_expr: Expr,
-    v_ty: Ty,
+    v_stmt: Stmt,
+    v_block: Block,
 }
 struct CheckOutput {
     ok: bool,
@@ -109,14 +110,6 @@ struct ExprRes {
     ck: Checker,
     expr: Expr,
     ty: Ty,
-}
-struct BlockRes {
-    ck: Checker,
-    block: Block,
-}
-struct StmtRes {
-    ck: Checker,
-    stmt: Stmt,
 }
 struct FuncRes {
     ck: Checker,
@@ -492,7 +485,7 @@ fn ck_new(require_main: bool) -> Checker {
     var out_funcs: Vec<Func> = Vec::new();
     var scopes: Vec<Map<String, VarInfo>> = Vec::new();
     return Checker {
-        require_main: require_main, diags: diags, diag_count: 0, sig_keys: sig_keys, sig_vals: sig_vals, sig_hashes: sig_hashes, sig_buckets: sig_buckets, structs: structs, enums: enums, generic_funcs: generic_funcs, generic_structs: generic_structs, generic_enums: generic_enums, trait_defs: trait_defs, impls_keys: impls_keys, impls_methods: impls_methods, pending_bounds: pending_bounds, mono_cache: mono_cache, mono_rev: mono_rev, mono_total: 0, mono_per_def: mono_per_def, un_keys: un_keys, un_hashes: un_hashes, un_buckets: un_buckets, raw_keys: raw_keys, raw_vals: raw_vals, raw_hashes: raw_hashes, raw_buckets: raw_buckets, concrete_order: concrete_order, q_keys: q_keys, q_hashes: q_hashes, q_buckets: q_buckets, pending_funcs: pending_funcs, pending_head: 0, out_structs: out_structs, out_enums: out_enums, out_funcs: out_funcs, ret: Ty::Unit, scopes: scopes, scope_count: 0, v_expr: dummy_expr(), v_ty: Ty::Unit,
+        require_main: require_main, diags: diags, diag_count: 0, sig_keys: sig_keys, sig_vals: sig_vals, sig_hashes: sig_hashes, sig_buckets: sig_buckets, structs: structs, enums: enums, generic_funcs: generic_funcs, generic_structs: generic_structs, generic_enums: generic_enums, trait_defs: trait_defs, impls_keys: impls_keys, impls_methods: impls_methods, pending_bounds: pending_bounds, mono_cache: mono_cache, mono_rev: mono_rev, mono_total: 0, mono_per_def: mono_per_def, un_keys: un_keys, un_hashes: un_hashes, un_buckets: un_buckets, raw_keys: raw_keys, raw_vals: raw_vals, raw_hashes: raw_hashes, raw_buckets: raw_buckets, concrete_order: concrete_order, q_keys: q_keys, q_hashes: q_hashes, q_buckets: q_buckets, pending_funcs: pending_funcs, pending_head: 0, out_structs: out_structs, out_enums: out_enums, out_funcs: out_funcs, ret: Ty::Unit, scopes: scopes, scope_count: 0, v_expr: dummy_expr(), v_stmt: Stmt::Expr(dummy_expr()), v_block: empty_block(),
     };
 }
 fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {
@@ -2095,7 +2088,7 @@ fn check_place(ck_in: Checker, target: Expr) -> ExprRes {
             let bty = __h14_ty;
             let ispan = ix.index.span;
             c = expr(c, ix.index, Option::Some(Ty::I64));
-            let __k20006_ty = c.v_ty;
+            let __k20006_ty = c.v_expr.ty;
             let __k20007_expr = c.v_expr;
             let ity = __k20006_ty;
             if (ity != Ty::I64 && !ty_is_error(ity)) {
@@ -2428,7 +2421,7 @@ fn is_exhaustive(ck: Checker, ty: Ty, pats: Vec<Pattern>) -> bool {
         }
     }
 }
-fn block(ck_in: Checker, b_in: Block) -> BlockRes {
+fn block(ck_in: Checker, b_in: Block) -> Checker {
     var c = ck_in;
     var has_scope = false;
     var diverged = false;
@@ -2452,9 +2445,8 @@ fn block(ck_in: Checker, b_in: Block) -> BlockRes {
             c = ck_push_diag(c, diag_warning("E0313", "unreachable statement after a diverging statement", stmt_span(s)));
             push(stmts, s);
         } else {
-            let sr = stmt(c, s);
-            let __h16_stmt = sr.stmt;
-            c = sr.ck;
+            c = stmt(c, s);
+            let __h16_stmt = c.v_stmt;
             push(stmts, __h16_stmt);
             if (stmt_diverges(__h16_stmt)) {
                 diverged = true;
@@ -2465,13 +2457,12 @@ fn block(ck_in: Checker, b_in: Block) -> BlockRes {
     if (has_scope) {
         c = ck_pop_scope(c);
     }
-    return BlockRes {
-        ck: c, block: Block {
-            stmts: stmts
-        }
+    c.v_block = Block {
+        stmts: stmts
     };
+    return c;
 }
-fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
+fn stmt(ck_in: Checker, s: Stmt) -> Checker {
     var c = ck_in;
     match (s) {
         Stmt::Let(st) => {
@@ -2488,7 +2479,7 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
                 }
             }
             c = expr(c, st.init, ann);
-            let __h18_ty = c.v_ty;
+            let __h18_ty = c.v_expr.ty;
             let __h18_expr = c.v_expr;
             let init_ty = __h18_ty;
             var ty = Ty::Error;
@@ -2515,11 +2506,10 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
                     ty: ty, mutable: st.mutable
                 });
             }
-            return StmtRes {
-                ck: c, stmt: Stmt::Let(LetStmt {
-                    name: st.name, mutable: st.mutable, ty_ann: ann, init: __h18_expr, span: st.span
-                }),
-            };
+            c.v_stmt = Stmt::Let(LetStmt {
+                name: st.name, mutable: st.mutable, ty_ann: ann, init: __h18_expr, span: st.span
+            });
+            return c;
         }
         Stmt::Assign(st) => {
             let pr = check_place(c, st.target);
@@ -2532,67 +2522,61 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
                 expected = Option::Some(target_ty);
             }
             c = expr(c, st.value, expected);
-            let __k20008_ty = c.v_ty;
+            let __k20008_ty = c.v_expr.ty;
             let __k20009_expr = c.v_expr;
             let vty = __k20008_ty;
             if (!ty_is_error(target_ty) && !ty_is_error(vty) && target_ty != vty) {
                 let msg = "cannot assign `" + ty_name(vty) + "` to target of type `" + ty_name(target_ty) + "`";
                 c = ck_push_diag(c, diag_new("E0303", msg, st.span));
             }
-            return StmtRes {
-                ck: c, stmt: Stmt::Assign(AssignStmt {
-                    target: __h19_expr, value: __k20009_expr, span: st.span
-                }),
-            };
+            c.v_stmt = Stmt::Assign(AssignStmt {
+                target: __h19_expr, value: __k20009_expr, span: st.span
+            });
+            return c;
         }
         Stmt::If(st) => {
             c = expr(c, st.cond, Option::None);
-            let __h20_ty = c.v_ty;
+            let __h20_ty = c.v_expr.ty;
             let __h20_expr = c.v_expr;
             let cty = __h20_ty;
             if (cty != Ty::Bool && !ty_is_error(cty)) {
                 c = ck_push_diag(c, diag_new("E0304", "`if` condition must be `bool`, found `" + ty_name(cty) + "`", st.span));
             }
-            let tr = block(c, st.then);
-            let __k20010_block = tr.block;
-            c = tr.ck;
+            c = block(c, st.then);
+            let __k20010_block = c.v_block;
             var els: Option<Block> = Option::None;
             match (st.els) {
                 Option::Some(eb) => {
-                    let er = block(c, eb);
-                    let __k20011_block = er.block;
-                    c = er.ck;
+                    c = block(c, eb);
+                    let __k20011_block = c.v_block;
                     els = Option::Some(__k20011_block);
                 }
                 Option::None => {
                 }
             }
-            return StmtRes {
-                ck: c, stmt: Stmt::If(IfStmt {
-                    cond: __h20_expr, then: __k20010_block, els: els, span: st.span
-                }),
-            };
+            c.v_stmt = Stmt::If(IfStmt {
+                cond: __h20_expr, then: __k20010_block, els: els, span: st.span
+            });
+            return c;
         }
         Stmt::While(st) => {
             c = expr(c, st.cond, Option::None);
-            let __h21_ty = c.v_ty;
+            let __h21_ty = c.v_expr.ty;
             let __h21_expr = c.v_expr;
             let cty = __h21_ty;
             if (cty != Ty::Bool && !ty_is_error(cty)) {
                 c = ck_push_diag(c, diag_new("E0305", "`while` condition must be `bool`, found `" + ty_name(cty) + "`", st.span));
             }
-            let br = block(c, st.body);
-            let __k20012_block = br.block;
-            c = br.ck;
-            return StmtRes {
-                ck: c, stmt: Stmt::While(WhileStmt {
-                    cond: __h21_expr, body: __k20012_block, span: st.span
-                }),
-            };
+            c = block(c, st.body);
+            let __k20012_block = c.v_block;
+            c.v_stmt = Stmt::While(WhileStmt {
+                cond: __h21_expr, body: __k20012_block, span: st.span
+            });
+            return c;
         }
         Stmt::Match(st) => {
             c = expr(c, st.scrutinee, Option::None);
-            let __h22_ty = c.v_ty;
+            let __h22_ty = c.v_expr.ty;
             let __h22_expr = c.v_expr;
             let sty = __h22_ty;
             var arms: Vec<MatchArm> = Vec::new();
@@ -2614,9 +2598,8 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
                     });
                     bi = bi + 1;
                 }
-                let br = block(c, arm.body);
-                let __k20015_block = br.block;
-                c = br.ck;
+                c = block(c, arm.body);
+                let __k20015_block = c.v_block;
                 c = ck_pop_scope(c);
                 push(arms, MatchArm {
                     pattern: __k20014_pat, body: __k20015_block, span: arm.span
@@ -2632,11 +2615,10 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
             if (!ty_is_error(sty) && !is_exhaustive(c, sty, pats)) {
                 c = ck_push_diag(c, diag_new("E0307", "non-exhaustive match on type `" + ty_name(sty) + "`", st.span));
             }
-            return StmtRes {
-                ck: c, stmt: Stmt::Match(MatchStmt {
-                    scrutinee: __h22_expr, arms: arms, span: st.span
-                }),
-            };
+            c.v_stmt = Stmt::Match(MatchStmt {
+                scrutinee: __h22_expr, arms: arms, span: st.span
+            });
+            return c;
         }
         Stmt::Return(st) => {
             let expected = c.ret;
@@ -2645,7 +2627,7 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
             match (st.value) {
                 Option::Some(e) => {
                     c = expr(c, e, Option::Some(expected));
-                    let __h23_ty = c.v_ty;
+                    let __h23_ty = c.v_expr.ty;
                     let __h23_expr = c.v_expr;
                     ty = __h23_ty;
                     val_opt = Option::Some(__h23_expr);
@@ -2658,27 +2640,25 @@ fn stmt(ck_in: Checker, s: Stmt) -> StmtRes {
                 let msg = "return type mismatch: expected `" + ty_name(c.ret) + "`, found `" + ty_name(ty) + "`";
                 c = ck_push_diag(c, diag_new("E0306", msg, st.span));
             }
-            return StmtRes {
-                ck: c, stmt: Stmt::Return(ReturnStmt {
-                    value: val_opt, span: st.span
-                })
-            };
+            c.v_stmt = Stmt::Return(ReturnStmt {
+                value: val_opt, span: st.span
+            });
+            return c;
         }
         Stmt::Expr(e) => {
             c = expr(c, e, Option::None);
             let __h24_expr = c.v_expr;
-            return StmtRes {
-                ck: c, stmt: Stmt::Expr(__h24_expr)
-            };
+            c.v_stmt = Stmt::Expr(__h24_expr);
+            return c;
         }
     }
 }
 fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
     var c = ck_in;
     if (c.diag_count >= 20) {
-        c.v_expr = e;
-        c.v_ty = Ty::Error;
-        c.v_expr.ty = c.v_ty;
+        c.v_expr = Expr {
+            kind: e.kind, span: e.span, ty: Ty::Error
+        };
         return c;
     }
     let span = e.span;
@@ -2686,27 +2666,27 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
     let k = e.kind;
     match (k) {
         ExprKind::Int(v) => {
-            c.v_expr = e;
-            c.v_ty = Ty::I64;
-            c.v_expr.ty = c.v_ty;
+            c.v_expr = Expr {
+                kind: ExprKind::Int(v), span: span, ty: Ty::I64
+            };
             return c;
         }
         ExprKind::Float(v) => {
-            c.v_expr = e;
-            c.v_ty = Ty::F64;
-            c.v_expr.ty = c.v_ty;
+            c.v_expr = Expr {
+                kind: ExprKind::Float(v), span: span, ty: Ty::F64
+            };
             return c;
         }
         ExprKind::Bool(v) => {
-            c.v_expr = e;
-            c.v_ty = Ty::Bool;
-            c.v_expr.ty = c.v_ty;
+            c.v_expr = Expr {
+                kind: ExprKind::Bool(v), span: span, ty: Ty::Bool
+            };
             return c;
         }
         ExprKind::Str(v) => {
-            c.v_expr = e;
-            c.v_ty = Ty::String;
-            c.v_expr.ty = c.v_ty;
+            c.v_expr = Expr {
+                kind: ExprKind::Str(v), span: span, ty: Ty::String
+            };
             return c;
         }
         ExprKind::Var(name) => {
@@ -2714,15 +2694,13 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             if (!lk.found) {
                 c = ck_push_diag(c, diag_new("E0201", "undefined variable `" + name + "`", span));
                 c.v_expr = Expr {
-                    kind: ExprKind::Var(name), span: span, ty: ety
+                    kind: ExprKind::Var(name), span: span, ty: Ty::Error
                 };
-                c.v_ty = Ty::Error;
-                c.v_expr.ty = c.v_ty;
                 return c;
             }
-            c.v_expr = e;
-            c.v_ty = lk.v.ty;
-            c.v_expr.ty = c.v_ty;
+            c.v_expr = Expr {
+                kind: ExprKind::Var(name), span: span, ty: lk.v.ty
+            };
             return c;
         }
         ExprKind::Path(path) => {
@@ -2731,15 +2709,13 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             let __h25_ty = pr.ty;
             c = pr.ck;
             c.v_expr = Expr {
-                kind: ExprKind::Path(__h25_path), span: span, ty: ety
+                kind: ExprKind::Path(__h25_path), span: span, ty: __h25_ty
             };
-            c.v_ty = __h25_ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Unary(op, inner) => {
             c = expr(c, inner, Option::None);
-            let __h26_ty = c.v_ty;
+            let __h26_ty = c.v_expr.ty;
             let __h26_expr = c.v_expr;
             let t = __h26_ty;
             var ty = Ty::Error;
@@ -2764,15 +2740,13 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                 }
             }
             c.v_expr = Expr {
-                kind: ExprKind::Unary(op, __h26_expr), span: span, ty: ety
+                kind: ExprKind::Unary(op, __h26_expr), span: span, ty: ty
             };
-            c.v_ty = ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Binary(op, l, r) => {
             c = expr(c, l, Option::None);
-            let __h27_ty = c.v_ty;
+            let __h27_ty = c.v_expr.ty;
             let __h27_expr = c.v_expr;
             let lt = __h27_ty;
             var exp_r: Option<Ty> = Option::None;
@@ -2780,7 +2754,7 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                 exp_r = Option::Some(lt);
             }
             c = expr(c, r, exp_r);
-            let __k20016_ty = c.v_ty;
+            let __k20016_ty = c.v_expr.ty;
             let __k20017_expr = c.v_expr;
             let rt = __k20016_ty;
             var res_has = false;
@@ -2881,10 +2855,8 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                 ty = Ty::Error;
             }
             c.v_expr = Expr {
-                kind: ExprKind::Binary(op, __h27_expr, __k20017_expr), span: span, ty: ety
+                kind: ExprKind::Binary(op, __h27_expr, __k20017_expr), span: span, ty: ty
             };
-            c.v_ty = ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Call(call) => {
@@ -2896,15 +2868,13 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             c.v_expr = Expr {
                 kind: ExprKind::Call(CallExpr {
                     path: __h28_path, args: __h28_args
-                }), span: span, ty: ety
+                }), span: span, ty: __h28_ty
             };
-            c.v_ty = __h28_ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Field(f) => {
             c = expr(c, f.base, Option::None);
-            let __h29_ty = c.v_ty;
+            let __h29_ty = c.v_expr.ty;
             let __h29_expr = c.v_expr;
             let bty = __h29_ty;
             var ty = Ty::Error;
@@ -2937,20 +2907,18 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             c.v_expr = Expr {
                 kind: ExprKind::Field(FieldExpr {
                     base: __h29_expr, field: f.field
-                }), span: span, ty: ety
+                }), span: span, ty: ty
             };
-            c.v_ty = ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Index(ix) => {
             c = expr(c, ix.base, Option::None);
-            let __h30_ty = c.v_ty;
+            let __h30_ty = c.v_expr.ty;
             let __h30_expr = c.v_expr;
             let bty = __h30_ty;
             let ispan = ix.index.span;
             c = expr(c, ix.index, Option::Some(Ty::I64));
-            let __k20018_ty = c.v_ty;
+            let __k20018_ty = c.v_expr.ty;
             let __k20019_expr = c.v_expr;
             let ity = __k20018_ty;
             if (!ty_is_error(ity) && ity != Ty::I64) {
@@ -2975,15 +2943,13 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             c.v_expr = Expr {
                 kind: ExprKind::Index(IndexExpr {
                     base: __h30_expr, index: __k20019_expr
-                }), span: span, ty: ety
+                }), span: span, ty: ty
             };
-            c.v_ty = ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Try(inner) => {
             c = expr(c, inner, Option::None);
-            let __h31_ty = c.v_ty;
+            let __h31_ty = c.v_expr.ty;
             let __h31_expr = c.v_expr;
             let ity = __h31_ty;
             var ty = Ty::Error;
@@ -3025,10 +2991,8 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                 }
             }
             c.v_expr = Expr {
-                kind: ExprKind::Try(__h31_expr), span: span, ty: ety
+                kind: ExprKind::Try(__h31_expr), span: span, ty: ty
             };
-            c.v_ty = ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::StructLit(sl) => {
@@ -3040,10 +3004,8 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             c.v_expr = Expr {
                 kind: ExprKind::StructLit(StructLit {
                     name: __h32_name, fields: __h32_fields
-                }), span: span, ty: ety
+                }), span: span, ty: __h32_ty
             };
-            c.v_ty = __h32_ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::ArrayLit(elems) => {
@@ -3076,7 +3038,7 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                     }
                 }
                 c = expr(c, elems[i], exp_for_el);
-                let __h33_ty = c.v_ty;
+                let __h33_ty = c.v_expr.ty;
                 let __h33_expr = c.v_expr;
                 let t = __h33_ty;
                 if (have_prev) {
@@ -3114,10 +3076,8 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                 c = ck_push_diag(c, diag_new("E0403", "cannot infer element type of empty array; add a type annotation", span));
             }
             c.v_expr = Expr {
-                kind: ExprKind::ArrayLit(ne), span: span, ty: ety
+                kind: ExprKind::ArrayLit(ne), span: span, ty: Ty::Array(t2, len(elems))
             };
-            c.v_ty = Ty::Array(t2, len(elems));
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::ArrayRepeat(elem, n) => {
@@ -3131,12 +3091,10 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             }
             c = expr(c, elem, exp_elem2);
             let __h34_expr = c.v_expr;
-            let __h34_ty = c.v_ty;
+            let __h34_ty = c.v_expr.ty;
             c.v_expr = Expr {
-                kind: ExprKind::ArrayRepeat(__h34_expr, n), span: span, ty: ety
+                kind: ExprKind::ArrayRepeat(__h34_expr, n), span: span, ty: Ty::Array(__h34_ty, n)
             };
-            c.v_ty = Ty::Array(__h34_ty, n);
-            c.v_expr.ty = c.v_ty;
             return c;
         }
         ExprKind::Closure(cl) => {
@@ -3150,10 +3108,8 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             c.v_expr = Expr {
                 kind: ExprKind::Closure(ClosureExpr {
                     params: __h35_params, ret: __h35_ret, body: __h35_body, captures: __h35_captures
-                }), span: span, ty: ety,
+                }), span: span, ty: __h35_ty,
             };
-            c.v_ty = __h35_ty;
-            c.v_expr.ty = c.v_ty;
             return c;
         }
     }
@@ -3235,9 +3191,8 @@ fn check_closure(ck_in: Checker, params_in: Vec<Param>, ret_in: Ty, body_in: Blo
     c.ret = ret_ty;
     c = ck_push_scope_map(c, scope);
     let before = c.diag_count;
-    let br = block(c, body_in);
-    let __k20020_block = br.block;
-    c = br.ck;
+    c = block(c, body_in);
+    let __k20020_block = c.v_block;
     c = ck_pop_scope(c);
     c.ret = saved_ret;
     let had_errors = ck_has_errors_since(c, before);
@@ -3346,7 +3301,7 @@ fn check_struct_lit(ck_in: Checker, name_in: String, fields_in: Vec<FieldInit>, 
                 }
                 c = expr(c, f.value, Option::None);
                 let __h38_expr = c.v_expr;
-                let __h38_ty = c.v_ty;
+                let __h38_ty = c.v_expr.ty;
                 push(nf, FieldInit {
                     name: f.name, value: __h38_expr, span: f.span
                 });
@@ -3439,7 +3394,7 @@ fn check_struct_lit(ck_in: Checker, name_in: String, fields_in: Vec<FieldInit>, 
         }
         c = expr(c, f.value, exp_opt);
         let __h40_expr = c.v_expr;
-        let __h40_ty = c.v_ty;
+        let __h40_ty = c.v_expr.ty;
         push(nf2, FieldInit {
             name: f.name, value: __h40_expr, span: f.span
         });
@@ -3676,7 +3631,7 @@ fn check_trait_call(ck_in: Checker, trait_name: String, method: String, path_in:
     let a0span = args[0].span;
     c = expr(c, args[0], Option::None);
     let __h42_expr = c.v_expr;
-    let __h42_ty = c.v_ty;
+    let __h42_ty = c.v_expr.ty;
     args[0] = __h42_expr;
     let self_ty = __h42_ty;
     if (ty_is_error(self_ty)) {
@@ -3717,7 +3672,7 @@ fn check_trait_call(ck_in: Checker, trait_name: String, method: String, path_in:
         let aspan = args[i].span;
         c = expr(c, args[i], Option::Some(exp));
         let __k20024_expr = c.v_expr;
-        let __k20025_ty = c.v_ty;
+        let __k20025_ty = c.v_expr.ty;
         args[i] = __k20024_expr;
         let at = __k20025_ty;
         if (!ty_is_error(at) && at != exp) {
@@ -3800,7 +3755,7 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
                 }
                 c = expr(c, args[0], Option::None);
                 let __h43_expr = c.v_expr;
-                let __h43_ty = c.v_ty;
+                let __h43_ty = c.v_expr.ty;
                 args[0] = __h43_expr;
                 if (ty_is_error(__h43_ty)) {
                     return CallRes {
@@ -3818,7 +3773,7 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
                 }
                 c = expr(c, args[0], Option::None);
                 let __h44_expr = c.v_expr;
-                let __h44_ty = c.v_ty;
+                let __h44_ty = c.v_expr.ty;
                 args[0] = __h44_expr;
                 if (ty_is_error(__h44_ty)) {
                     return CallRes {
@@ -3859,7 +3814,7 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
             let aspan = args[i].span;
             c = expr(c, args[i], Option::Some(fty));
             let __h45_expr = c.v_expr;
-            let __h45_ty = c.v_ty;
+            let __h45_ty = c.v_expr.ty;
             args[i] = __h45_expr;
             if (ty_is_error(__h45_ty)) {
                 bad = true;
@@ -3945,7 +3900,7 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
                     let aspan = args[i].span;
                     c = expr(c, args[i], Option::Some(fty));
                     let __h46_expr = c.v_expr;
-                    let __h46_ty = c.v_ty;
+                    let __h46_ty = c.v_expr.ty;
                     args[i] = __h46_expr;
                     if (ty_is_error(__h46_ty)) {
                         bad = true;
@@ -4000,7 +3955,7 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
         while (i<len(args)) {
             c = expr(c, args[i], Option::None);
             let __h47_expr = c.v_expr;
-            let __h47_ty = c.v_ty;
+            let __h47_ty = c.v_expr.ty;
             args[i] = __h47_expr;
             push(actuals, __h47_ty);
             i = i + 1;
@@ -4083,7 +4038,7 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
             let aspan = args[i].span;
             c = expr(c, args[i], Option::Some(fty));
             let __h49_expr = c.v_expr;
-            let __h49_ty = c.v_ty;
+            let __h49_ty = c.v_expr.ty;
             args[i] = __h49_expr;
             if (ty_is_error(__h49_ty)) {
                 bad = true;
@@ -4168,7 +4123,7 @@ fn check_generic_call(ck_in: Checker, name: String, path_in: Vec<String>, args_i
         let aspan = args[i].span;
         c = expr(c, args[i], exp_opt);
         let __h52_expr = c.v_expr;
-        let __h52_ty = c.v_ty;
+        let __h52_ty = c.v_expr.ty;
         args[i] = __h52_expr;
         subst = unify_pattern(c, pat, __h52_ty, subst);
         push(actuals, __h52_ty);
@@ -4293,7 +4248,7 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
                 let aspan = args[0].span;
                 c = expr(c, args[0], Option::Some(Ty::I64));
                 let __h57_expr = c.v_expr;
-                let __h57_ty = c.v_ty;
+                let __h57_ty = c.v_expr.ty;
                 args[0] = __h57_expr;
                 if (!ty_is_error(__h57_ty) && __h57_ty != Ty::I64) {
                     c = ck_push_diag(c, diag_new("E0204", "capacity must be `i64`, found `" + ty_name(__h57_ty) + "`", aspan));
@@ -4390,7 +4345,7 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
                     let aspan = args[i].span;
                     c = expr(c, args[i], Option::Some(p));
                     let __h61_expr = c.v_expr;
-                    let __h61_ty = c.v_ty;
+                    let __h61_ty = c.v_expr.ty;
                     args[i] = __h61_expr;
                     if (ty_is_error(__h61_ty)) {
                         bad = true;
@@ -4448,7 +4403,7 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
             let aspan = args[i].span;
             c = expr(c, args[i], Option::Some(p));
             let __h64_expr = c.v_expr;
-            let __h64_ty = c.v_ty;
+            let __h64_ty = c.v_expr.ty;
             args[i] = __h64_expr;
             if (ty_is_error(__h64_ty)) {
                 bad = true;
@@ -4566,7 +4521,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::None);
         let __k20029_expr = c.v_expr;
-        let __k20030_ty = c.v_ty;
+        let __k20030_ty = c.v_expr.ty;
         args[0] = __k20029_expr;
         let t = __k20030_ty;
         match (t) {
@@ -4620,13 +4575,13 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         c = mr.ck;
         c = expr(c, args[0], Option::None);
         let __k20072_expr = c.v_expr;
-        let __k20073_ty = c.v_ty;
+        let __k20073_ty = c.v_expr.ty;
         args[0] = __k20072_expr;
         match (__k20073_ty) {
             Ty::Vec(elem) => {
                 c = expr(c, args[1], Option::Some(elem));
                 let __k20074_expr = c.v_expr;
-                let __k20075_ty = c.v_ty;
+                let __k20075_ty = c.v_expr.ty;
                 args[1] = __k20074_expr;
                 if (!ty_is_error(__k20075_ty) && __k20075_ty != elem) {
                     let msg = "`push` expects `" + ty_name(elem) + "`, found `" + ty_name(__k20075_ty) + "`";
@@ -4676,7 +4631,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::None);
         let __k20060_expr = c.v_expr;
-        let __k20061_ty = c.v_ty;
+        let __k20061_ty = c.v_expr.ty;
         args[0] = __k20060_expr;
         let t = __k20061_ty;
         if (ty_is_error(t)) {
@@ -4709,11 +4664,11 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::None);
         let __k20033_expr = c.v_expr;
-        let __k20034_ty = c.v_ty;
+        let __k20034_ty = c.v_expr.ty;
         args[0] = __k20033_expr;
         c = expr(c, args[1], Option::Some(Ty::I64));
         let __k20035_expr = c.v_expr;
-        let __k20036_ty = c.v_ty;
+        let __k20036_ty = c.v_expr.ty;
         args[1] = __k20035_expr;
         let k0 = expect_ty(c, "byte_at", "string", __k20034_ty, Ty::String, s0);
         c = k0.ck;
@@ -4744,15 +4699,15 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s2 = args[2].span;
         c = expr(c, args[0], Option::None);
         let __k20037_expr = c.v_expr;
-        let __k20038_ty = c.v_ty;
+        let __k20038_ty = c.v_expr.ty;
         args[0] = __k20037_expr;
         c = expr(c, args[1], Option::Some(Ty::I64));
         let __k20039_expr = c.v_expr;
-        let __k20040_ty = c.v_ty;
+        let __k20040_ty = c.v_expr.ty;
         args[1] = __k20039_expr;
         c = expr(c, args[2], Option::Some(Ty::I64));
         let __k20041_expr = c.v_expr;
-        let __k20042_ty = c.v_ty;
+        let __k20042_ty = c.v_expr.ty;
         args[2] = __k20041_expr;
         let k0 = expect_ty(c, "slice", "string", __k20038_ty, Ty::String, s0);
         let __k20043_val = k0.val;
@@ -4787,11 +4742,11 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::Some(Ty::Vec(Ty::String)));
         let __k20055_expr = c.v_expr;
-        let __k20056_ty = c.v_ty;
+        let __k20056_ty = c.v_expr.ty;
         args[0] = __k20055_expr;
         c = expr(c, args[1], Option::Some(Ty::String));
         let __k20057_expr = c.v_expr;
-        let __k20058_ty = c.v_ty;
+        let __k20058_ty = c.v_expr.ty;
         args[1] = __k20057_expr;
         var ok = true;
         match (__k20056_ty) {
@@ -4839,13 +4794,13 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::None);
         let __k20062_expr = c.v_expr;
-        let __k20063_ty = c.v_ty;
+        let __k20063_ty = c.v_expr.ty;
         args[0] = __k20062_expr;
         match (__k20063_ty) {
             Ty::Vec(elem) => {
                 c = expr(c, args[1], Option::Some(Ty::I64));
                 let __k20064_expr = c.v_expr;
-                let __k20065_ty = c.v_ty;
+                let __k20065_ty = c.v_expr.ty;
                 args[1] = __k20064_expr;
                 let k = expect_ty(c, "get", "index", __k20065_ty, Ty::I64, s1);
                 let __k20066_val = k.val;
@@ -4862,7 +4817,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             Ty::Map(k, v) => {
                 c = expr(c, args[1], Option::Some(k));
                 let __k20067_expr = c.v_expr;
-                let __k20068_ty = c.v_ty;
+                let __k20068_ty = c.v_expr.ty;
                 args[1] = __k20067_expr;
                 let kk = expect_ty(c, "get", "key", __k20068_ty, k, s1);
                 let __k20069_val = kk.val;
@@ -4910,13 +4865,13 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::None);
         let __k20106_expr = c.v_expr;
-        let __k20107_ty = c.v_ty;
+        let __k20107_ty = c.v_expr.ty;
         args[0] = __k20106_expr;
         match (__k20107_ty) {
             Ty::Map(k, _) => {
                 c = expr(c, args[1], Option::Some(k));
                 let __k20108_expr = c.v_expr;
-                let __k20109_ty = c.v_ty;
+                let __k20109_ty = c.v_expr.ty;
                 args[1] = __k20108_expr;
                 let kk = expect_ty(c, "contains_key", "key", __k20109_ty, k, s1);
                 let __k20110_val = kk.val;
@@ -4963,7 +4918,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::None);
         let __k20027_expr = c.v_expr;
-        let __k20028_ty = c.v_ty;
+        let __k20028_ty = c.v_expr.ty;
         args[0] = __k20027_expr;
         let t = __k20028_ty;
         if (ty_is_error(t)) {
@@ -4995,7 +4950,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::I64));
         let __k20148_expr = c.v_expr;
-        let __k20149_ty = c.v_ty;
+        let __k20149_ty = c.v_expr.ty;
         args[0] = __k20148_expr;
         let k = expect_ty(c, "exit", "code", __k20149_ty, Ty::I64, s0);
         let __k20150_val = k.val;
@@ -5025,7 +4980,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         c = mr.ck;
         c = expr(c, args[0], Option::None);
         let __k20078_expr = c.v_expr;
-        let __k20079_ty = c.v_ty;
+        let __k20079_ty = c.v_expr.ty;
         args[0] = __k20078_expr;
         match (__k20079_ty) {
             Ty::Vec(elem) => {
@@ -5064,17 +5019,17 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         c = mr.ck;
         c = expr(c, args[0], Option::None);
         let __k20080_expr = c.v_expr;
-        let __k20081_ty = c.v_ty;
+        let __k20081_ty = c.v_expr.ty;
         args[0] = __k20080_expr;
         match (__k20081_ty) {
             Ty::Vec(elem) => {
                 c = expr(c, args[1], Option::Some(Ty::I64));
                 let __k20082_expr = c.v_expr;
-                let __k20083_ty = c.v_ty;
+                let __k20083_ty = c.v_expr.ty;
                 args[1] = __k20082_expr;
                 c = expr(c, args[2], Option::Some(elem));
                 let __k20084_expr = c.v_expr;
-                let __k20085_ty = c.v_ty;
+                let __k20085_ty = c.v_expr.ty;
                 args[2] = __k20084_expr;
                 let k0 = expect_ty(c, "set", "index", __k20083_ty, Ty::I64, s1);
                 let __k20086_val = k0.val;
@@ -5134,17 +5089,17 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         c = mr.ck;
         c = expr(c, args[0], Option::None);
         let __k20094_expr = c.v_expr;
-        let __k20095_ty = c.v_ty;
+        let __k20095_ty = c.v_expr.ty;
         args[0] = __k20094_expr;
         match (__k20095_ty) {
             Ty::Map(k, v) => {
                 c = expr(c, args[1], Option::Some(k));
                 let __k20096_expr = c.v_expr;
-                let __k20097_ty = c.v_ty;
+                let __k20097_ty = c.v_expr.ty;
                 args[1] = __k20096_expr;
                 c = expr(c, args[2], Option::Some(v));
                 let __k20098_expr = c.v_expr;
-                let __k20099_ty = c.v_ty;
+                let __k20099_ty = c.v_expr.ty;
                 args[2] = __k20098_expr;
                 let k0 = expect_ty(c, "insert", "key", __k20097_ty, k, s1);
                 let __k20100_val = k0.val;
@@ -5200,7 +5155,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20120_expr = c.v_expr;
-        let __k20121_ty = c.v_ty;
+        let __k20121_ty = c.v_expr.ty;
         args[0] = __k20120_expr;
         let k = expect_ty(c, "read_file", "path", __k20121_ty, Ty::String, s0);
         let __k20122_val = k.val;
@@ -5228,7 +5183,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20129_expr = c.v_expr;
-        let __k20130_ty = c.v_ty;
+        let __k20130_ty = c.v_expr.ty;
         args[0] = __k20129_expr;
         let k = expect_ty(c, "remove_file", "path", __k20130_ty, Ty::String, s0);
         let __k20131_val = k.val;
@@ -5257,11 +5212,11 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20123_expr = c.v_expr;
-        let __k20124_ty = c.v_ty;
+        let __k20124_ty = c.v_expr.ty;
         args[0] = __k20123_expr;
         c = expr(c, args[1], Option::Some(Ty::String));
         let __k20125_expr = c.v_expr;
-        let __k20126_ty = c.v_ty;
+        let __k20126_ty = c.v_expr.ty;
         args[1] = __k20125_expr;
         let k0 = expect_ty(c, "write_file", "path", __k20124_ty, Ty::String, s0);
         let __k20127_val = k0.val;
@@ -5295,13 +5250,13 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         c = mr.ck;
         c = expr(c, args[0], Option::None);
         let __k20113_expr = c.v_expr;
-        let __k20114_ty = c.v_ty;
+        let __k20114_ty = c.v_expr.ty;
         args[0] = __k20113_expr;
         match (__k20114_ty) {
             Ty::Map(k, v) => {
                 c = expr(c, args[1], Option::Some(k));
                 let __k20115_expr = c.v_expr;
-                let __k20116_ty = c.v_ty;
+                let __k20116_ty = c.v_expr.ty;
                 args[1] = __k20115_expr;
                 let kk = expect_ty(c, "remove", "key", __k20116_ty, k, s1);
                 let __k20117_val = kk.val;
@@ -5349,11 +5304,11 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20163_expr = c.v_expr;
-        let __k20164_ty = c.v_ty;
+        let __k20164_ty = c.v_expr.ty;
         args[0] = __k20163_expr;
         c = expr(c, args[1], Option::Some(Ty::Vec(Ty::String)));
         let __k20165_expr = c.v_expr;
-        let __k20166_ty = c.v_ty;
+        let __k20166_ty = c.v_expr.ty;
         args[1] = __k20165_expr;
         let k0 = expect_ty(c, "run_process", "program", __k20164_ty, Ty::String, s0);
         let __k20167_val = k0.val;
@@ -5397,7 +5352,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::I64));
         let __k20052_expr = c.v_expr;
-        let __k20053_ty = c.v_ty;
+        let __k20053_ty = c.v_expr.ty;
         args[0] = __k20052_expr;
         let k = expect_ty(c, "from_byte", "argument", __k20053_ty, Ty::I64, s0);
         let __k20054_val = k.val;
@@ -5440,7 +5395,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20145_expr = c.v_expr;
-        let __k20146_ty = c.v_ty;
+        let __k20146_ty = c.v_expr.ty;
         args[0] = __k20145_expr;
         let k = expect_ty(c, "get_env", "name", __k20146_ty, Ty::String, s0);
         let __k20147_val = k.val;
@@ -5483,7 +5438,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20151_expr = c.v_expr;
-        let __k20152_ty = c.v_ty;
+        let __k20152_ty = c.v_expr.ty;
         args[0] = __k20151_expr;
         let k = expect_ty(c, "write_stdout", "text", __k20152_ty, Ty::String, s0);
         let __k20153_val = k.val;
@@ -5511,7 +5466,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::String));
         let __k20154_expr = c.v_expr;
-        let __k20155_ty = c.v_ty;
+        let __k20155_ty = c.v_expr.ty;
         args[0] = __k20154_expr;
         let k = expect_ty(c, "file_exists", "path", __k20155_ty, Ty::String, s0);
         let __k20156_val = k.val;
@@ -5539,7 +5494,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::None);
         let __k20031_expr = c.v_expr;
-        let __k20032_ty = c.v_ty;
+        let __k20032_ty = c.v_expr.ty;
         args[0] = __k20031_expr;
         let t = __k20032_ty;
         match (t) {
@@ -5591,11 +5546,11 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s1 = args[1].span;
         c = expr(c, args[0], Option::Some(Ty::Bool));
         let __k20132_expr = c.v_expr;
-        let __k20133_ty = c.v_ty;
+        let __k20133_ty = c.v_expr.ty;
         args[0] = __k20132_expr;
         c = expr(c, args[1], Option::Some(Ty::String));
         let __k20134_expr = c.v_expr;
-        let __k20135_ty = c.v_ty;
+        let __k20135_ty = c.v_expr.ty;
         args[1] = __k20134_expr;
         let k0 = expect_ty(c, "assert", "condition", __k20133_ty, Ty::Bool, s0);
         let __k20136_val = k0.val;
@@ -5628,15 +5583,15 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s2 = args[2].span;
         c = expr(c, args[0], Option::None);
         let __k20138_expr = c.v_expr;
-        let __k20139_ty = c.v_ty;
+        let __k20139_ty = c.v_expr.ty;
         args[0] = __k20138_expr;
         c = expr(c, args[1], Option::Some(__k20139_ty));
         let __k20140_expr = c.v_expr;
-        let __k20141_ty = c.v_ty;
+        let __k20141_ty = c.v_expr.ty;
         args[1] = __k20140_expr;
         c = expr(c, args[2], Option::Some(Ty::String));
         let __k20142_expr = c.v_expr;
-        let __k20143_ty = c.v_ty;
+        let __k20143_ty = c.v_expr.ty;
         args[2] = __k20142_expr;
         var ok = true;
         if (!ty_is_error(__k20139_ty) && !ty_is_error(__k20141_ty) && __k20139_ty != __k20141_ty) {
@@ -5677,7 +5632,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::None);
         let __k20046_expr = c.v_expr;
-        let __k20047_ty = c.v_ty;
+        let __k20047_ty = c.v_expr.ty;
         args[0] = __k20046_expr;
         let k = expect_ty(c, "to_i64", "argument", __k20047_ty, Ty::String, s0);
         let __k20048_val = k.val;
@@ -5705,7 +5660,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::None);
         let __k20049_expr = c.v_expr;
-        let __k20050_ty = c.v_ty;
+        let __k20050_ty = c.v_expr.ty;
         args[0] = __k20049_expr;
         let k = expect_ty(c, "to_f64", "argument", __k20050_ty, Ty::String, s0);
         let __k20051_val = k.val;
@@ -5748,7 +5703,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::I64));
         let __k20157_expr = c.v_expr;
-        let __k20158_ty = c.v_ty;
+        let __k20158_ty = c.v_expr.ty;
         args[0] = __k20157_expr;
         let k = expect_ty(c, "sleep_ms", "milliseconds", __k20158_ty, Ty::I64, s0);
         let __k20159_val = k.val;
@@ -5776,7 +5731,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let s0 = args[0].span;
         c = expr(c, args[0], Option::Some(Ty::I64));
         let __k20160_expr = c.v_expr;
-        let __k20161_ty = c.v_ty;
+        let __k20161_ty = c.v_expr.ty;
         args[0] = __k20160_expr;
         let k = expect_ty(c, "exit_now", "code", __k20161_ty, Ty::I64, s0);
         let __k20162_val = k.val;
@@ -5806,7 +5761,7 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         c = mr.ck;
         c = expr(c, args[0], Option::None);
         let __k20092_expr = c.v_expr;
-        let __k20093_ty = c.v_ty;
+        let __k20093_ty = c.v_expr.ty;
         args[0] = __k20092_expr;
         match (__k20093_ty) {
             Ty::Vec(_) => {
@@ -5867,9 +5822,8 @@ fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
     c.scopes = Vec::new();
     c.scope_count = 0;
     c = ck_push_scope_map(c, params);
-    let br = block(c, f.body);
-    let __h100_block = br.block;
-    c = br.ck;
+    c = block(c, f.body);
+    let __h100_block = c.v_block;
     c.scopes = saved_scopes;
     c.scope_count = saved_scope_count;
     c.ret = saved_ret;

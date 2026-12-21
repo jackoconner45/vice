@@ -185,13 +185,27 @@ fn e_push_type(e_in: Emitter, ty: Ty) -> Emitter {
     return e;
 }
 fn str_hash(s: String) -> i64 {
-    var h = 0;
-    var i = 0;
     let n = len(s);
+    var h = n * 131 + 17;
+    if (n <= 64) {
+        var i = 0;
+        while (i<n) {
+            h = h * 131 + byte_at(s, i);
+            i = i + 1;
+        }
+        return h;
+    }
+    var i = 0;
+    while (i<32) {
+        h = h * 131 + byte_at(s, i);
+        i = i + 1;
+    }
+    i = n - 32;
     while (i<n) {
         h = h * 131 + byte_at(s, i);
         i = i + 1;
     }
+    h = h * 131 + byte_at(s, n / 2);
     return h;
 }
 fn strtab_find_h(e: Emitter, s: String, h: i64) -> i64 {
@@ -851,41 +865,6 @@ fn emit_program(e_in: Emitter) -> Emitter {
             si = si + 1;
         }
         push(ftids, tids);
-        let fblocks = f.blocks;
-        let nf_blocks = len(fblocks);
-        var bi = 0;
-        while (bi<nf_blocks) {
-            let b = fblocks[bi];
-            let insts = b.instructions;
-            let ninsts = len(insts);
-            var ii = 0;
-            while (ii<ninsts) {
-                let inst = insts[ii];
-                match (inst) {
-                    Inst::MakeClosure(mc) => {
-                        e = e_add_closure(e, mc.lambda_id, mc.lambda_name, mc.capture_tys);
-                        let cap_tys = mc.capture_tys;
-                        var ci = 0;
-                        while (ci<len(cap_tys)) {
-                            let r = e_register_ty(e, cap_tys[ci]);
-                            e = r.e;
-                            ci = ci + 1;
-                        }
-                    }
-                    Inst::Call(c) => {
-                        let cn = c.callee;
-                        let cl = len(cn);
-                        if ((cl == 12 && byte_at(cn, 0) == 119 && cn == "write_stdout") ||(cl == 9 && byte_at(cn, 0) == 114 && cn == "read_line") ||(cl == 11 && byte_at(cn, 0) == 102 && cn == "file_exists") ||(cl == 11 && byte_at(cn, 0) == 116 && cn == "time_now_ms") ||(cl == 8 && byte_at(cn, 0) == 115 && cn == "sleep_ms") ||(cl == 8 && byte_at(cn, 0) == 101 && cn == "exit_now")) {
-                            e.uses_extra = true;
-                        }
-                    }
-                    _ => {
-                    }
-                }
-                ii = ii + 1;
-            }
-            bi = bi + 1;
-        }
         fi = fi + 1;
     }
     var ofs_list: Vec<String> = Vec::new();
@@ -1445,6 +1424,14 @@ fn emit_inst(e_in: Emitter, inst: Inst) -> Emitter {
             e = emit_print(e, p.arg, p.ty, p.stderr);
         }
         Inst::MakeClosure(c) => {
+            e = e_add_closure(e, c.lambda_id, c.lambda_name, c.capture_tys);
+            let cap_tys = c.capture_tys;
+            var ci = 0;
+            while (ci<len(cap_tys)) {
+                let cr = e_register_ty(e, cap_tys[ci]);
+                e = cr.e;
+                ci = ci + 1;
+            }
             let size = 24 + 8 * len(c.captures);
             let ops = "vops_lambda_" + dec_str(e, c.lambda_id);
             let mlr2 = e_mangle_fn(e, c.lambda_name);
@@ -1815,13 +1802,16 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_get_env\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 9 && nb == 114 && callee == "read_line") {
+        e.uses_extra = true;
         let ops = "vops_t" + dec_str(e, dst_tid);
         return e_push_text(e, "leaq " + ops + "(%rip), %rdi;call vice_read_line\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 12 && nb == 119 && callee == "write_stdout") {
+        e.uses_extra = true;
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";call vice_write_stdout;.short 0xc031\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 11 && nb == 102 && callee == "file_exists") {
+        e.uses_extra = true;
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";call vice_file_exists\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 8 && nb == 105 && callee == "is_empty") {
@@ -1867,12 +1857,15 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";leaq " + ops + "(%rip), %rsi;call vice_str_to_f64\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 11 && nb == 116 && callee == "time_now_ms") {
+        e.uses_extra = true;
         return e_push_text(e, "call vice_time_now_ms\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 8 && nb == 115 && callee == "sleep_ms") {
+        e.uses_extra = true;
         return e_push_text(e, fgs[args[0] * 10 + 2] + ";call vice_sleep_ms;.short 0xc031\n" + fgs[dst * 10 + 1]);
     }
     if (nl == 8 && nb == 101 && callee == "exit_now") {
+        e.uses_extra = true;
         e = e_push_text(e, ".short 0xc031\n" + fgs[dst * 10 + 1]);
         e = e_push_text(e, fgs[args[0] * 10 + 2] + ";call exit@PLT\n");
         return e;
