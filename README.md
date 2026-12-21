@@ -27,12 +27,7 @@ Self-hosting is complete: stage0 builds stage1, stage1 builds stage2, stage2 bui
 Requires a Rust toolchain (only to build the frozen stage0 bootstrap once), GNU `as`, a `cc` linker driver (no C source is generated; `cc` only links the assembled object against libc), and the standard Linux tools `find`, `mkdir`, GNU `mktemp`, and `env` (temporary files use `TMPDIR` or `/tmp`, and the CLI uses `/dev/stdout` and `/dev/stderr`). The assembler and linker are invoked as fixed `as` and `cc` commands; `CC` is not read. Linux x86-64 only for now.
 
 ```sh
-# Bootstrap the Vice-written compiler using frozen stage0
-mkdir -p build
-cargo build --release --offline
-target/release/vice build stage1/src/main.vc -o build/vice
-
-# Use the self-hosted compiler day-to-day
+./dev build
 build/vice run hello.vc
 ```
 
@@ -53,18 +48,12 @@ use math::{sqrt};
 fn main() { print(sqrt(9.0)); }
 ```
 
-Verify the full bootstrap fixpoint (stage0 → stage1 → stage2 → stage3 byte-identical), conformance, and stage0/stage1 differential parity:
+## Development
 
-```sh
-bash scripts/bootstrap_gate.sh
-```
-
-Stage1 is the development line. The active compile-time budget and gate run against the bootstrapped stage1 compiler:
-
-```sh
-bash scripts/bootstrap_gate.sh
-bash scripts/compile_budget.sh --check
-```
+Use a [task worktree](docs/development/worktrees.md) for each change.
+Run `./dev check` for fast feedback and `./dev verify` for the same checks as CI
+from a clean checkout. For a shallow clone without the freeze tag, first run
+`bash scripts/fetch_stage0.sh`. See `./dev --help` for focused commands.
 
 The frozen Rust stage0's historical tests (`tests/lang.rs`, `tests/cli.rs`, `tests/golden.rs`) remain in the repository as the frozen oracle's test suite, but are not part of the active CI gate. Active coverage lives in `tests/golden/`, `scripts/conformance.sh`, and `scripts/differential_test.sh`, and runs against stage1.
 
@@ -114,12 +103,13 @@ docs/errors.md     error code registry (v0.1 through v0.6)
 docs/self-hosting.md  bootstrap chain, frozen stage0 rules, and gate commands
 examples/       v0.2 golden syntax sample + stdlib example projects (vice.toml + src/)
 stage1/         self-hosted Vice compiler (Vice source only; vice.toml + src/*.vc)
+dev             local build, test, formatting, benchmarking and verification commands
 scripts/install.sh  install stage1 compiler + bundled libs + PATH (~/.vice/{bin,libs})
 scripts/compile_budget.sh  compile-time budget gate for bootstrapped stage1 (CI)
 scripts/conformance.sh     golden/CLI/corpus conformance against one compiler binary
 scripts/differential_test.sh  stage0 vs stage1 parity check
 scripts/bootstrap_gate.sh  freeze check + stage0→stage1→stage2→stage3 fixpoint gate
-.github/workflows/ci.yml   CI: bootstrap fixpoint + stage1 conformance/differential + stage1 fmt check + stage1 compile-time budget on ubuntu-24.04
+.github/workflows/ci.yml   CI runs ./dev verify on ubuntu-24.04
 src/            frozen Rust stage0 compiler (tag stage0-freeze; offline bootstrap + semantic oracle)
   lexer.rs      source -> tokens
   loader.rs     project/module loader + multi-file diagnostic mapping

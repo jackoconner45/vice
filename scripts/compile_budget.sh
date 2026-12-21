@@ -16,7 +16,13 @@ now_ms() { echo $(( $(date +%s%N) / 1000000 )); }
 time_ms() {
   local start end
   start=$(now_ms)
-  "$@" >/dev/null 2>&1
+  "$@" >/dev/null || {
+    local status=$?
+    printf 'compile budget: command failed (%d):' "$status" >&2
+    printf ' %q' "$@" >&2
+    printf '\n' >&2
+    return "$status"
+  }
   end=$(now_ms)
   echo $(( end - start ))
 }
