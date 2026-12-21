@@ -1,0 +1,376 @@
+use ast::{Func, Item, Ty};
+use backend::{backend_build};
+use checker::{check_full, rsplit_dollar};
+use diag::{Diag, diag_new, diag_to_human, diag_to_json};
+use ir::{IrProgram};
+use loader::{LoadResult, SourceMap, load_project, source_combined, source_line_index, source_resolve};
+use lower::{TestEntry, lower, lower_tests};
+use manifest::{Manifest, manifest_details};
+use util::{path_dirname, path_join, split_lines, str_ends_with, str_starts_with};
+fn usage() {
+    eprint("usage: vice [--json] run [<file.vc>] [args...]");
+    eprint("       vice [--json] check [<file.vc>]");
+    eprint("       vice [--json] build [<file.vc>] [-o <output>]");
+    eprint("       vice [--json] test [<file.vc>]");
+    eprint("       vice fmt [--check] [<file.vc>]");
+    eprint("       vice --version");
+    eprint("with no <file.vc>, commands use the vice.toml entry; fmt formats the project src/*.vc");
+}
+fn print_diags(diags: Vec<Diag>, json: bool) {
+    var i = 0;
+    while (i<len(diags)) {
+        if (json) {
+            eprint(diag_to_json(diags[i]));
+        } else {
+            eprint(diag_to_human(diags[i]));
+        }
+        i = i + 1;
+    }
+}
+fn print_resolved(sm: SourceMap, diags: Vec<Diag>, json: bool) {
+    let resolved = source_resolve(sm, diags);
+    print_diags(resolved, json);
+}
+fn get_manifest() -> Option<Manifest> {
+    match (manifest_details(".")) {
+        Result::Ok(m) => {
+            return Option::Some(m);
+        }
+        Result::Err(e) => {
+            eprint("error: " + e);
+            return Option::None;
+        }
+    }
+}
+fn listing_files(src_dir: String) -> Vec<String> {
+    var args: Vec<String> = Vec::new();
+    push(args, src_dir);
+    push(args, "-maxdepth");
+    push(args, "1");
+    push(args, "-type");
+    push(args, "f");
+    push(args, "-name");
+    push(args, "*.vc");
+    var files: Vec<String> = Vec::new();
+    match (run_process("find", args)) {
+        Result::Ok(r) => {
+            let lines = split_lines(r.stdout);
+            var i = 0;
+            while (i<len(lines)) {
+                if (len(lines[i])> 0) {
+                    push(files, lines[i]);
+                }
+                i = i + 1;
+            }
+        }
+        Result::Err(_) => {
+        }
+    }
+    return files;
+}
+fn make_build_dir() -> String {
+    var flags: Vec<String> = Vec::new();
+    push(flags, "-d");
+    push(flags, "--tmpdir");
+    push(flags, "vice.XXXXXXXXXX");
+    match (run_process("mktemp", flags)) {
+        Result::Ok(r) => {
+            if (r.code == 0 && len(r.stdout)> 1 && str_ends_with(r.stdout, "\n")) {
+                let dir = slice(r.stdout, 0, len(r.stdout) - 1);
+                if (str_starts_with(dir, "/")) {
+                    return dir;
+                }
+                return "./" + dir;
+            }
+        }
+        Result::Err(_) => {
+        }
+    }
+    return "";
+}
+enum NativeTarget {
+    File(String),
+    Run(Vec<String>),
+}
+fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: bool) -> i64 {
+    let dir = make_build_dir();
+    if (len(dir) == 0) {
+        eprint("error: cannot create temporary build directory");
+        return 2;
+    }
+    let base = dir + "/program";
+    var exe = base;
+    match (target) {
+        NativeTarget::File(out) => {
+            exe = out;
+        }
+        NativeTarget::Run(_) => {
+        }
+    }
+    let br = backend_build(irp, source_combined(sm), exe, source_line_index(sm), base);
+    let asm_cleanup = remove_file(base + ".s");
+    let obj_cleanup = remove_file(base + ".o");
+    var code = 0;
+    if (!br.ok) {
+        eprint("error: " + br.err);
+        code = 2;
+    }
+    match (target) {
+        NativeTarget::Run(argv) => {
+            if (br.ok) {
+                code = run_child(exe, argv, json, true);
+            }
+            let exe_cleanup = remove_file(exe);
+        }
+        NativeTarget::File(_) => {
+        }
+    } // Linux remove(3) also removes empty directories.
+    match (remove_file(dir)) {
+        Result::Err(_) => {
+            eprint("error: cannot remove temporary build directory " + dir);
+            if (code == 0) {
+                return 2;
+            }
+        }
+        Result::Ok(_) => {
+        }
+    }
+    return code;
+}
+fn emit_captured(s: String, to_stderr: bool) {
+    if (len(s) == 0) {
+        return;
+    }
+    let l = len(s);
+    if (byte_at(s, l - 1) == 10) {
+        let out = slice(s, 0, l - 1);
+        if (to_stderr) {
+            eprint(out);
+        } else {
+            print(out);
+        }
+        return;
+    }
+    var dest = "/dev/stdout";
+    if (to_stderr) {
+        dest = "/dev/stderr";
+    }
+    match (write_file(dest, s)) {
+        Result::Ok(_) => {
+            return;
+        }
+        Result::Err(_) => {
+        }
+    }
+    if (to_stderr) {
+        eprint(s);
+    } else {
+        print(s);
+    }
+}
+fn replace_dollar(s: String) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(s)) {
+        if (byte_at(s, i) == 36) {
+            push(parts, "::");
+        } else {
+            push(parts, slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return join(parts, "");
+}
+fn load_entry(path: String, src: String, want_lines: bool) -> LoadResult {
+    var deps: Vec<String> = Vec::new();
+    var restrict_libs = false;
+    match (manifest_details(path_dirname(path))) {
+        Result::Ok(m) => {
+            deps = m.deps;
+            restrict_libs = true;
+        }
+        Result::Err(_) => {
+        }
+    }
+    return load_project(path, src, deps, restrict_libs, want_lines);
+}
+fn build_executable(path: String, src: String, target: NativeTarget, json: bool) -> i64 {
+    let lr = load_entry(path, src, true);
+    if (!lr.ok) {
+        print_diags(lr.diags, json);
+        return 1;
+    }
+    let sm = lr.project.sources;
+    let items = lr.project.program.items;
+    let cr = check_full(items, true, false);
+    print_resolved(sm, cr.diags, json);
+    if (!cr.ok) {
+        return 1;
+    }
+    return compile_native(lower(cr.items), sm, target, json);
+}
+fn run_tests(path: String, src: String, json: bool) -> i64 {
+    let lr = load_entry(path, src, true);
+    if (!lr.ok) {
+        print_diags(lr.diags, json);
+        return 1;
+    }
+    let sm = lr.project.sources;
+    let items = lr.project.program.items;
+    let cr = check_full(items, false, false);
+    print_resolved(sm, cr.diags, json);
+    if (!cr.ok) {
+        return 1;
+    }
+    var tests: Vec<TestEntry> = Vec::new();
+    var tdiags: Vec<Diag> = Vec::new();
+    var i = 0;
+    while (i<len(cr.items)) {
+        let it = cr.items[i];
+        match (it) {
+            Item::Func(f) => {
+                let local = rsplit_dollar(f.name);
+                if (str_starts_with(local, "test_")) {
+                    if (len(f.params)> 0 || f.ret != Ty::Unit) {
+                        push(tdiags, diag_new("E0106", "test function `" + local + "` must take no parameters and return `()`", f.span));
+                    } else {
+                        push(tests, TestEntry {
+                            callee: f.name, display: replace_dollar(f.name)
+                        });
+                    }
+                }
+            }
+            _ => {
+            }
+        }
+        i = i + 1;
+    }
+    if (len(tdiags)> 0) {
+        print_resolved(sm, tdiags, json);
+        return 1;
+    }
+    var noargs: Vec<String> = Vec::new();
+    return compile_native(lower_tests(cr.items, tests), sm, NativeTarget::Run(noargs), json);
+}
+fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> i64 {
+    var env_matches = false;
+    match (get_env("VICE_JSON")) {
+        Option::Some(v) => {
+            if (json && v == "1") {
+                env_matches = true;
+            }
+        }
+        Option::None => {
+            if (!json) {
+                env_matches = true;
+            }
+        }
+    }
+    if (env_matches) {
+        match (run_process(exe, prog_args)) {
+            Result::Ok(r) => {
+                emit_captured(r.stdout, false);
+                emit_captured(r.stderr, true);
+                return r.code;
+            }
+            Result::Err(e) => {
+                eprint("error: run compiled program: " + e);
+                return 2;
+            }
+        }
+    }
+    var eargs: Vec<String> = Vec::new();
+    if (json) {
+        push(eargs, "VICE_JSON=1");
+    } else {
+        push(eargs, "-u");
+        push(eargs, "VICE_JSON");
+    }
+    push(eargs, exe);
+    var i = 0;
+    while (i<len(prog_args)) {
+        push(eargs, prog_args[i]);
+        i = i + 1;
+    }
+    match (run_process("env", eargs)) {
+        Result::Ok(r) => {
+            emit_captured(r.stdout, false);
+            emit_captured(r.stderr, true);
+            return r.code;
+        }
+        Result::Err(e) => {
+            eprint("error: run compiled program: " + e);
+            return 2;
+        }
+    }
+}
+fn valid_project_name(name: String) -> bool {
+    if (len(name) == 0 || name == "." || name == "..") {
+        return false;
+    }
+    var i = 0;
+    while (i<len(name)) {
+        let c = byte_at(name, i);
+        if (!((c >= 48 && c <= 57) ||(c >= 65 && c <= 90) ||(c >= 97 && c <= 122) || c == 95 || c == 45)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+fn create_project(name: String) -> i64 {
+    if (!valid_project_name(name)) {
+        eprint("error: invalid project name `" + name + "` (use letters, digits, `_`, or `-`)");
+        return 2;
+    }
+    var margs: Vec<String> = Vec::new();
+    push(margs, name);
+    match (run_process("mkdir", margs)) {
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                eprint("error: cannot create directory `" + name + "`");
+                return 2;
+            }
+        }
+        Result::Err(e) => {
+            eprint("error: cannot create directory `" + name + "`: " + e);
+            return 2;
+        }
+    }
+    let src_dir = path_join(name, "src");
+    var sargs: Vec<String> = Vec::new();
+    push(sargs, src_dir);
+    match (run_process("mkdir", sargs)) {
+        Result::Ok(r) => {
+            if (r.code != 0) {
+                eprint("error: cannot create directory `" + src_dir + "`");
+                let ig = remove_file(name);
+                return 2;
+            }
+        }
+        Result::Err(e) => {
+            eprint("error: cannot create directory `" + src_dir + "`: " + e);
+            return 2;
+        }
+    }
+    let manifest = "name = \"" + name + "\"\nversion = \"0.1.0\"\n";
+    let main_src = "fn main() {\n    print(\"Hello, Vice!\");\n}\n";
+    match (write_file(path_join(name, "vice.toml"), manifest)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            eprint("error: cannot write vice.toml: " + e);
+            return 2;
+        }
+    }
+    match (write_file(path_join(src_dir, "main.vc"), main_src)) {
+        Result::Ok(_) => {
+        }
+        Result::Err(e) => {
+            eprint("error: cannot write src/main.vc: " + e);
+            return 2;
+        }
+    }
+    print("Created project `" + name + "`");
+    return 0;
+}
