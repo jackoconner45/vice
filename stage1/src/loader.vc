@@ -1,0 +1,1415 @@
+use ast::{AssignStmt, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UseDecl, VariantDef, WhileStmt, item_name};
+use diag::{Diag, FixIt, Label, LineIndex, Span, diag_new, line_col, line_index_new, resolve_diag};
+use lexer::{lex};
+use parser::{parse};
+use util::{path_basename, path_dirname, path_join, path_stem};
+struct FileSrc {
+    path: String,
+    src: String,
+    base: i64,
+    end: i64,
+    lines: Vec<i64>,
+    all_ascii: bool,
+}
+struct SrcParsed {
+    program: Program,
+    diags: Vec<Diag>,
+    lines: Vec<i64>,
+    all_ascii: bool,
+}
+struct SourceMap {
+    files: Vec<FileSrc>,
+}
+struct Project {
+    program: Program,
+    sources: SourceMap,
+}
+struct LoadResult {
+    ok: bool,
+    project: Project,
+    diags: Vec<Diag>,
+}
+fn empty_program() -> Program {
+    var items: Vec<Item> = Vec::new();
+    var uses: Vec<UseDecl> = Vec::new();
+    return Program {
+        items: items,
+        uses: uses
+    };
+}
+fn empty_source_map() -> SourceMap {
+    var files: Vec<FileSrc> = Vec::new();
+    return SourceMap {
+        files: files
+    };
+}
+fn empty_project() -> Project {
+    return Project {
+        program: empty_program(),
+        sources: empty_source_map()
+    };
+}
+fn parse_src(src: String, base: i64, want_lines: bool) -> SrcParsed {
+    let lr = lex(src, base, want_lines);
+    if (len(lr.diags) > 0) {
+        var prog = empty_program();
+        return SrcParsed {
+            program: prog,
+            diags: lr.diags,
+            lines: lr.lines,
+            all_ascii: lr.all_ascii,
+        };
+    }
+    let pr = parse(lr.tokens);
+    return SrcParsed {
+        program: pr.program,
+        diags: pr.diags,
+        lines: lr.lines,
+        all_ascii: lr.all_ascii,
+    };
+}
+fn diag_add_note(d: Diag, note: String) -> Diag {
+    var out = d;
+    var ns = out.notes;
+    out.notes = Vec::new();
+    push(ns, note);
+    out.notes = ns;
+    return out;
+}
+fn unshift_diag(d_in: Diag, base: i64) -> Diag {
+    if (base == 0) {
+        return d_in;
+    }
+    var d = d_in;
+    d.span = Span {
+        start: d.span.start - base,
+        end: d.span.end - base
+    };
+    var labs: Vec<Label> = Vec::new();
+    var i = 0;
+    while (i<len(d.labels)) {
+        var l = d.labels[i];
+        l.span = Span {
+            start: l.span.start - base, end: l.span.end - base
+        };
+        push(labs, l);
+        i = i + 1;
+    }
+    var fixs: Vec<FixIt> = Vec::new();
+    i = 0;
+    while (i<len(d.fixits)) {
+        var f = d.fixits[i];
+        f.span = Span {
+            start: f.span.start - base, end: f.span.end - base
+        };
+        push(fixs, f);
+        i = i + 1;
+    }
+    return Diag {
+        severity: d.severity, code: d.code, message: d.message, span: d.span, line: d.line, col: d.col, end_line: d.end_line, end_col: d.end_col, notes: d.notes, labels: labs, fixits: fixs,
+    };
+}
+fn resolve_local_diag(d_in: Diag, mi: i64, src: String, path: String, base: i64) -> Diag {
+    let d = unshift_diag(d_in, base);
+    let idx = line_index_new(src);
+    var out = resolve_diag(d, idx, src);
+    if (mi> 0) {
+        out = diag_add_note(out, "in module `" + path_basename(path) + "`");
+    }
+    return out;
+}
+fn vec_find_str(v: Vec<String>, s: String) -> i64 {
+    var i = 0;
+    while (i<len(v)) {
+        if (v[i] == s) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn source_resolve(sm: SourceMap, diags: Vec<Diag>) -> Vec<Diag> {
+    var out: Vec<Diag> = Vec::new();
+    if (len(diags) == 0) {
+        return out;
+    }
+    var indexes: Vec<LineIndex> = Vec::new();
+    var xi0 = 0;
+    while (xi0<len(sm.files)) {
+        push(indexes, line_index_new(sm.files[xi0].src));
+        xi0 = xi0 + 1;
+    }
+    let multi = len(sm.files)> 1;
+    var di = 0;
+    while (di<len(diags)) {
+        var d = diags[di];
+        var fi = 0;
+        var found = false;
+        var j = 0;
+        while (j<len(sm.files) && !found) {
+            let f = sm.files[j];
+            if (d.span.start >= f.base && d.span.start<f.end) {
+                fi = j;
+                found = true;
+            } else if (d.span.start >= f.base && d.span.start <= f.end && j + 1 == len(sm.files)) {
+                fi = j;
+            }
+            j = j + 1;
+        }
+        let f = sm.files[fi];
+        let slen = len(f.src);
+        var s = d.span.start - f.base;
+        if (s<0) {
+            s = 0;
+        }
+        if (s> slen) {
+            s = slen;
+        }
+        var e = d.span.end - f.base;
+        if (e<0) {
+            e = 0;
+        }
+        if (e> slen) {
+            e = slen;
+        }
+        let lc = line_col(indexes[fi], f.src, s);
+        let ec = line_col(indexes[fi], f.src, e);
+        var labels: Vec<Label> = Vec::new();
+        var li = 0;
+        while (li<len(d.labels)) {
+            var l = d.labels[li];
+            var ls = l.span.start - f.base;
+            if (ls<0) {
+                ls = 0;
+            }
+            if (ls> slen) {
+                ls = slen;
+            }
+            var le = l.span.end - f.base;
+            if (le<0) {
+                le = 0;
+            }
+            if (le> slen) {
+                le = slen;
+            }
+            let ll = line_col(indexes[fi], f.src, ls);
+            let l2 = line_col(indexes[fi], f.src, le);
+            l.line = ll.line;
+            l.col = ll.col;
+            l.end_line = l2.line;
+            l.end_col = l2.col;
+            push(labels, l);
+            li = li + 1;
+        }
+        var fixits: Vec<FixIt> = Vec::new();
+        var xi = 0;
+        while (xi<len(d.fixits)) {
+            var fx = d.fixits[xi];
+            var fs = fx.span.start - f.base;
+            if (fs<0) {
+                fs = 0;
+            }
+            if (fs> slen) {
+                fs = slen;
+            }
+            var fe = fx.span.end - f.base;
+            if (fe<0) {
+                fe = 0;
+            }
+            if (fe> slen) {
+                fe = slen;
+            }
+            let fl = line_col(indexes[fi], f.src, fs);
+            let f2 = line_col(indexes[fi], f.src, fe);
+            fx.line = fl.line;
+            fx.col = fl.col;
+            fx.end_line = f2.line;
+            fx.end_col = f2.col;
+            push(fixits, fx);
+            xi = xi + 1;
+        }
+        var nd = Diag {
+            severity: d.severity, code: d.code, message: d.message, span: d.span, line: lc.line, col: lc.col, end_line: ec.line, end_col: ec.col, notes: d.notes, labels: labels, fixits: fixits,
+        };
+        if (multi && fi> 0) {
+            nd = diag_add_note(nd, "in module `" + path_basename(f.path) + "`");
+        }
+        push(out, nd);
+        di = di + 1;
+    }
+    return out;
+} // --- Binding map and name mangling ------------------------------------------
+struct BindTable {
+    keys: Vec<String>, vals: Vec<String>, buckets: Vec<i64>, cap: i64, emp_s: Vec<String>, emp_i: Vec<i64>,
+}
+fn bind_hash(s: String) -> i64 {
+    let n = len(s);
+    var h = n * 131 + 17;
+    if (n> 0) {
+        h = h * 131 + byte_at(s, 0);
+        h = h * 131 + byte_at(s, n - 1);
+    }
+    if (n> 2) {
+        h = h * 131 + byte_at(s, n / 2);
+    }
+    if (n> 4) {
+        h = h * 131 + byte_at(s, 2);
+        h = h * 131 + byte_at(s, n - 3);
+    }
+    if (n> 8) {
+        h = h * 131 + byte_at(s, 4);
+        h = h * 131 + byte_at(s, n - 5);
+    }
+    return h;
+}
+fn bind_new(cap: i64) -> BindTable {
+    var ks: Vec<String> = Vec::new();
+    var vs: Vec<String> = Vec::new();
+    var bs: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<cap) {
+        push(bs, 0);
+        i = i + 1;
+    }
+    return BindTable {
+        keys: ks, vals: vs, buckets: bs, cap: cap, emp_s: Vec::new(), emp_i: Vec::new(),
+    };
+}
+fn bind_find(b: BindTable, k: String) -> i64 {
+    let cap = b.cap;
+    if (cap == 0) {
+        return- 1;
+    }
+    let buckets = b.buckets;
+    let keys = b.keys;
+    var pos = bind_hash(k) % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn bind_has(b: BindTable, k: String) -> bool {
+    return bind_find(b, k) >= 0;
+}
+fn bind_lookup_or(b: BindTable, k: String, d: String) -> String {
+    let idx = bind_find(b, k);
+    if (idx >= 0) {
+        let vals = b.vals;
+        return vals[idx];
+    }
+    return d;
+}
+fn bind_add(b_in: BindTable, k: String, v: String) -> BindTable {
+    var b = b_in;
+    let cap = b.cap;
+    let h = bind_hash(k);
+    var keys = b.keys;
+    var vals = b.vals;
+    var buckets = b.buckets;
+    b.keys = b.emp_s;
+    b.vals = b.emp_s;
+    b.buckets = b.emp_i;
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    var placed = false;
+    while (!placed) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            let idx = len(keys);
+            push(keys, k);
+            push(vals, v);
+            buckets[pos] = idx + 1;
+            placed = true;
+        } else {
+            let idx = slot - 1;
+            if (keys[idx] == k) {
+                vals[idx] = v;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= cap) {
+                    pos = 0;
+                }
+            }
+        }
+    }
+    b.keys = keys;
+    b.vals = vals;
+    b.buckets = buckets;
+    return b;
+}
+fn rewrite_path(path: Vec<String>, bindings: BindTable, kind: i64) -> Vec<String> {
+    if (len(path) == 0) {
+        var out: Vec<String> = Vec::new();
+        return out;
+    }
+    let first = path[0];
+    if (kind == 1 &&(first == "Vec" || first == "Map")) {
+        return path;
+    }
+    if (kind == 0 &&(first == "Option" || first == "Result")) {
+        return path;
+    }
+    let nm = bind_lookup_or(bindings, first, first);
+    if (nm == first) {
+        return path;
+    }
+    var out = path;
+    out[0] = nm;
+    return out;
+}
+fn ty_leaf(ty: Ty) -> bool {
+    match (ty) {
+        Ty::I64 => {
+            return true;
+        }
+        Ty::F64 => {
+            return true;
+        }
+        Ty::Bool => {
+            return true;
+        }
+        Ty::String => {
+            return true;
+        }
+        Ty::Unit => {
+            return true;
+        }
+        Ty::Error => {
+            return true;
+        }
+        Ty::Var(_) => {
+            return true;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn rewrite_ty(ty: Ty, bindings: BindTable) -> Ty {
+    match (ty) {
+        Ty::I64 => {
+            return Ty::I64;
+        }
+        Ty::F64 => {
+            return Ty::F64;
+        }
+        Ty::Bool => {
+            return Ty::Bool;
+        }
+        Ty::String => {
+            return Ty::String;
+        }
+        Ty::Unit => {
+            return Ty::Unit;
+        }
+        Ty::Error => {
+            return Ty::Error;
+        }
+        Ty::Var(n) => {
+            return Ty::Var(n);
+        }
+        Ty::Named(name, args) => {
+            let nm = bind_lookup_or(bindings, name, name);
+            if (nm == name) {
+                if (len(args) == 0) {
+                    return ty;
+                }
+                var all_leaf = true;
+                var li = 0;
+                while (li<len(args)) {
+                    if (!ty_leaf(args[li])) {
+                        all_leaf = false;
+                    }
+                    li = li + 1;
+                }
+                if (all_leaf) {
+                    return ty;
+                }
+            }
+            var na: Vec<Ty> = Vec::with_capacity(len(args));
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            return Ty::Named(nm, na);
+        }
+        Ty::Struct(n, args) => {
+            if (len(args) == 0) {
+                return ty;
+            }
+            var na: Vec<Ty> = Vec::with_capacity(len(args));
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            return Ty::Struct(n, na);
+        }
+        Ty::Enum(n, args) => {
+            if (len(args) == 0) {
+                return ty;
+            }
+            var na: Vec<Ty> = Vec::with_capacity(len(args));
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            return Ty::Enum(n, na);
+        }
+        Ty::Array(t, n) => {
+            if (ty_leaf(t)) {
+                return ty;
+            }
+            return Ty::Array(rewrite_ty(t, bindings), n);
+        }
+        Ty::Vec(t) => {
+            if (ty_leaf(t)) {
+                return ty;
+            }
+            return Ty::Vec(rewrite_ty(t, bindings));
+        }
+        Ty::Map(k, v) => {
+            if (ty_leaf(k) && ty_leaf(v)) {
+                return ty;
+            }
+            let nk = rewrite_ty(k, bindings);
+            let nv = rewrite_ty(v, bindings);
+            return Ty::Map(nk, nv);
+        }
+        Ty::Fn(args, ret) => {
+            var na: Vec<Ty> = Vec::with_capacity(len(args));
+            var i = 0;
+            while (i<len(args)) {
+                push(na, rewrite_ty(args[i], bindings));
+                i = i + 1;
+            }
+            let nr = rewrite_ty(ret, bindings);
+            return Ty::Fn(na, nr);
+        }
+    }
+}
+fn rewrite_expr(e: Expr, bindings: BindTable, base: i64) -> Expr {
+    let k = e.kind;
+    let ety = e.ty;
+    let sp = e.span;
+    match (k) {
+        ExprKind::Int(v) => {
+            return e;
+        }
+        ExprKind::Float(v) => {
+            return e;
+        }
+        ExprKind::Bool(v) => {
+            return e;
+        }
+        ExprKind::Str(v) => {
+            return e;
+        }
+        ExprKind::Var(v) => {
+            return e;
+        }
+        ExprKind::Path(path) => {
+            if (len(path) == 0) {
+                return e;
+            }
+            let np = rewrite_path(path, bindings, 0);
+            if (np[0] == path[0]) {
+                return e;
+            }
+            return Expr {
+                kind: ExprKind::Path(np), span: sp, ty: ety
+            };
+        }
+        ExprKind::Unary(op, a) => {
+            let na = rewrite_expr(a, bindings, base);
+            return Expr {
+                kind: ExprKind::Unary(op, na), span: sp, ty: ety
+            };
+        }
+        ExprKind::Binary(op, a, b) => {
+            let na = rewrite_expr(a, bindings, base);
+            let nb = rewrite_expr(b, bindings, base);
+            return Expr {
+                kind: ExprKind::Binary(op, na, nb), span: sp, ty: ety
+            };
+        }
+        ExprKind::Call(c) => {
+            var path = c.path;
+            if (len(path) == 1) {
+                let f0 = path[0];
+                let cn = bind_lookup_or(bindings, f0, f0);
+                if (cn != f0) {
+                    path[0] = cn;
+                }
+            } else if (len(path) >= 2) {
+                path = rewrite_path(path, bindings, 1);
+            }
+            var args: Vec<Expr> = Vec::with_capacity(len(c.args));
+            var i = 0;
+            while (i<len(c.args)) {
+                push(args, rewrite_expr(c.args[i], bindings, base));
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::Call(CallExpr {
+                    path: path, args: args
+                }), span: sp, ty: ety,
+            };
+        }
+        ExprKind::Field(f) => {
+            let nb = rewrite_expr(f.base, bindings, base);
+            return Expr {
+                kind: ExprKind::Field(FieldExpr {
+                    base: nb, field: f.field
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::Index(ix) => {
+            let nb = rewrite_expr(ix.base, bindings, base);
+            let ni = rewrite_expr(ix.index, bindings, base);
+            return Expr {
+                kind: ExprKind::Index(IndexExpr {
+                    base: nb, index: ni
+                }), span: sp, ty: ety
+            };
+        }
+        ExprKind::Try(a) => {
+            let na = rewrite_expr(a, bindings, base);
+            return Expr {
+                kind: ExprKind::Try(na), span: sp, ty: ety
+            };
+        }
+        ExprKind::StructLit(sl) => {
+            var nm = bind_lookup_or(bindings, sl.name, sl.name);
+            if (nm == sl.name) {
+                let p = bind_lookup_or(bindings, "$", "");
+                if (len(p)> 0) {
+                    nm = p + sl.name;
+                }
+            }
+            var fields: Vec<FieldInit> = Vec::with_capacity(len(sl.fields));
+            var i = 0;
+            while (i<len(sl.fields)) {
+                let f = sl.fields[i];
+                let nv = rewrite_expr(f.value, bindings, base);
+                push(fields, FieldInit {
+                    name: f.name, value: nv, span: f.span
+                });
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::StructLit(StructLit {
+                    name: nm, fields: fields
+                }), span: sp, ty: ety,
+            };
+        }
+        ExprKind::ArrayLit(elems) => {
+            var ne: Vec<Expr> = Vec::with_capacity(len(elems));
+            var i = 0;
+            while (i<len(elems)) {
+                push(ne, rewrite_expr(elems[i], bindings, base));
+                i = i + 1;
+            }
+            return Expr {
+                kind: ExprKind::ArrayLit(ne), span: sp, ty: ety
+            };
+        }
+        ExprKind::ArrayRepeat(a, n) => {
+            let na = rewrite_expr(a, bindings, base);
+            return Expr {
+                kind: ExprKind::ArrayRepeat(na, n), span: sp, ty: ety
+            };
+        }
+        ExprKind::Closure(cl) => {
+            var params: Vec<Param> = Vec::with_capacity(len(cl.params));
+            var i = 0;
+            while (i<len(cl.params)) {
+                let p = cl.params[i];
+                push(params, Param {
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                });
+                i = i + 1;
+            }
+            let nret = rewrite_ty(cl.ret, bindings);
+            var caps: Vec<Capture> = Vec::with_capacity(len(cl.captures));
+            i = 0;
+            while (i<len(cl.captures)) {
+                let c = cl.captures[i];
+                push(caps, Capture {
+                    name: c.name, ty: rewrite_ty(c.ty, bindings)
+                });
+                i = i + 1;
+            }
+            let nbody = rewrite_block(cl.body, bindings, base);
+            return Expr {
+                kind: ExprKind::Closure(ClosureExpr {
+                    params: params, ret: nret, body: nbody, captures: caps
+                }), span: sp, ty: ety,
+            };
+        }
+    }
+}
+fn rewrite_pattern(p: Pattern, bindings: BindTable, base: i64) -> Pattern {
+    match (p) {
+        Pattern::Wild(s) => {
+            return Pattern::Wild(s);
+        }
+        Pattern::Binding(n, s) => {
+            return Pattern::Binding(n, s);
+        }
+        Pattern::Int(v, s) => {
+            return Pattern::Int(v, s);
+        }
+        Pattern::Float(v, s) => {
+            return Pattern::Float(v, s);
+        }
+        Pattern::Bool(v, s) => {
+            return Pattern::Bool(v, s);
+        }
+        Pattern::Str(v, s) => {
+            return Pattern::Str(v, s);
+        }
+        Pattern::Enum(ep) => {
+            var path = ep.enum_path;
+            if (len(path)> 0) {
+                let f0 = path[0];
+                let cn = bind_lookup_or(bindings, f0, f0);
+                if (cn != f0) {
+                    path[0] = cn;
+                }
+            }
+            var subs: Vec<Pattern> = Vec::with_capacity(len(ep.subs));
+            var i = 0;
+            while (i<len(ep.subs)) {
+                push(subs, rewrite_pattern(ep.subs[i], bindings, base));
+                i = i + 1;
+            }
+            return Pattern::Enum(EnumPattern {
+                enum_path: path, variant: ep.variant, subs: subs, span: ep.span,
+            });
+        }
+    }
+}
+fn rewrite_stmt(s: Stmt, bindings: BindTable, base: i64) -> Stmt {
+    match (s) {
+        Stmt::Let(st) => {
+            var ty_ann: Option<Ty> = Option::None;
+            match (st.ty_ann) {
+                Option::Some(t) => {
+                    ty_ann = Option::Some(rewrite_ty(t, bindings));
+                }
+                Option::None => {
+                }
+            }
+            let init = rewrite_expr(st.init, bindings, base);
+            return Stmt::Let(LetStmt {
+                name: st.name, mutable: st.mutable, ty_ann: ty_ann, init: init, span: st.span,
+            });
+        }
+        Stmt::Assign(st) => {
+            let target = rewrite_expr(st.target, bindings, base);
+            let value = rewrite_expr(st.value, bindings, base);
+            return Stmt::Assign(AssignStmt {
+                target: target, value: value, span: st.span
+            });
+        }
+        Stmt::If(st) => {
+            let cond = rewrite_expr(st.cond, bindings, base);
+            let thenb = rewrite_block(st.then, bindings, base);
+            var els: Option<Block> = Option::None;
+            match (st.els) {
+                Option::Some(b) => {
+                    els = Option::Some(rewrite_block(b, bindings, base));
+                }
+                Option::None => {
+                }
+            }
+            return Stmt::If(IfStmt {
+                cond: cond, then: thenb, els: els, span: st.span
+            });
+        }
+        Stmt::While(st) => {
+            let cond = rewrite_expr(st.cond, bindings, base);
+            let body = rewrite_block(st.body, bindings, base);
+            return Stmt::While(WhileStmt {
+                cond: cond, body: body, span: st.span
+            });
+        }
+        Stmt::Match(st) => {
+            let scrutinee = rewrite_expr(st.scrutinee, bindings, base);
+            var arms: Vec<MatchArm> = Vec::with_capacity(len(st.arms));
+            var i = 0;
+            while (i<len(st.arms)) {
+                let a = st.arms[i];
+                let pat = rewrite_pattern(a.pattern, bindings, base);
+                let body = rewrite_block(a.body, bindings, base);
+                push(arms, MatchArm {
+                    pattern: pat, body: body, span: a.span
+                });
+                i = i + 1;
+            }
+            return Stmt::Match(MatchStmt {
+                scrutinee: scrutinee, arms: arms, span: st.span
+            });
+        }
+        Stmt::Return(st) => {
+            var value: Option<Expr> = Option::None;
+            match (st.value) {
+                Option::Some(v) => {
+                    value = Option::Some(rewrite_expr(v, bindings, base));
+                }
+                Option::None => {
+                }
+            }
+            return Stmt::Return(ReturnStmt {
+                value: value, span: st.span
+            });
+        }
+        Stmt::Expr(e) => {
+            return Stmt::Expr(rewrite_expr(e, bindings, base));
+        }
+    }
+}
+fn rewrite_block(b: Block, bindings: BindTable, base: i64) -> Block {
+    var stmts: Vec<Stmt> = Vec::with_capacity(len(b.stmts));
+    var i = 0;
+    while (i<len(b.stmts)) {
+        push(stmts, rewrite_stmt(b.stmts[i], bindings, base));
+        i = i + 1;
+    }
+    return Block {
+        stmts: stmts
+    };
+}
+fn rewrite_tps(tps: Vec<TypeParam>, bindings: BindTable, base: i64) -> Vec<TypeParam> {
+    var out: Vec<TypeParam> = Vec::with_capacity(len(tps));
+    var i = 0;
+    while (i<len(tps)) {
+        let tp = tps[i];
+        var nb: Vec<String> = Vec::new();
+        var bi = 0;
+        while (bi<len(tp.bounds)) {
+            let bnm = tp.bounds[bi];
+            push(nb, bind_lookup_or(bindings, bnm, bnm));
+            bi = bi + 1;
+        }
+        push(out, TypeParam {
+            name: tp.name, bounds: nb, span: tp.span
+        });
+        i = i + 1;
+    }
+    return out;
+}
+fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Item {
+    match (it) {
+        Item::Func(f) => {
+            let ntps = rewrite_tps(f.type_params, bindings, base);
+            var params: Vec<Param> = Vec::with_capacity(len(f.params));
+            var i = 0;
+            while (i<len(f.params)) {
+                let p = f.params[i];
+                push(params, Param {
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                });
+                i = i + 1;
+            }
+            let nret = rewrite_ty(f.ret, bindings);
+            let nbody = rewrite_block(f.body, bindings, base);
+            return Item::Func(Func {
+                name: prefix + f.name, type_params: ntps, params: params, ret: nret, body: nbody, span: f.span,
+            });
+        }
+        Item::Struct(s) => {
+            let ntps = rewrite_tps(s.type_params, bindings, base);
+            var fields: Vec<Field> = Vec::with_capacity(len(s.fields));
+            var i = 0;
+            while (i<len(s.fields)) {
+                let f = s.fields[i];
+                push(fields, Field {
+                    name: f.name, ty: rewrite_ty(f.ty, bindings), span: f.span
+                });
+                i = i + 1;
+            }
+            return Item::Struct(StructDef {
+                name: prefix + s.name, type_params: ntps, fields: fields, span: s.span,
+            });
+        }
+        Item::Enum(e) => {
+            let ntps = rewrite_tps(e.type_params, bindings, base);
+            var variants: Vec<VariantDef> = Vec::with_capacity(len(e.variants));
+            var i = 0;
+            while (i<len(e.variants)) {
+                let v = e.variants[i];
+                var nf: Vec<Ty> = Vec::with_capacity(len(v.fields));
+                var fi = 0;
+                while (fi<len(v.fields)) {
+                    push(nf, rewrite_ty(v.fields[fi], bindings));
+                    fi = fi + 1;
+                }
+                push(variants, VariantDef {
+                    name: v.name, fields: nf, span: v.span
+                });
+                i = i + 1;
+            }
+            return Item::Enum(EnumDef {
+                name: prefix + e.name, type_params: ntps, variants: variants, span: e.span,
+            });
+        }
+        Item::Trait(t) => {
+            var methods: Vec<TraitMethod> = Vec::with_capacity(len(t.methods));
+            var i = 0;
+            while (i<len(t.methods)) {
+                let m = t.methods[i];
+                var params: Vec<Param> = Vec::with_capacity(len(m.params));
+                var pi = 0;
+                while (pi<len(m.params)) {
+                    let p = m.params[pi];
+                    push(params, Param {
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                    });
+                    pi = pi + 1;
+                }
+                let nret = rewrite_ty(m.ret, bindings);
+                push(methods, TraitMethod {
+                    name: m.name, params: params, ret: nret, span: m.span
+                });
+                i = i + 1;
+            }
+            return Item::Trait(TraitDef {
+                name: prefix + t.name, methods: methods, span: t.span
+            });
+        }
+        Item::Impl(im) => {
+            let ntrait = bind_lookup_or(bindings, im.trait_name, im.trait_name);
+            let ntarget = rewrite_ty(im.target_ty, bindings);
+            var methods: Vec<Func> = Vec::with_capacity(len(im.methods));
+            var i = 0;
+            while (i<len(im.methods)) {
+                let f = im.methods[i];
+                var params: Vec<Param> = Vec::with_capacity(len(f.params));
+                var pi = 0;
+                while (pi<len(f.params)) {
+                    let p = f.params[pi];
+                    push(params, Param {
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                    });
+                    pi = pi + 1;
+                }
+                let nret = rewrite_ty(f.ret, bindings);
+                let nbody = rewrite_block(f.body, bindings, base);
+                push(methods, Func {
+                    name: f.name, type_params: f.type_params, params: params, ret: nret, body: nbody, span: f.span,
+                });
+                i = i + 1;
+            }
+            return Item::Impl(ImplDef {
+                trait_name: ntrait, target_ty: ntarget, methods: methods, span: im.span
+            });
+        }
+    }
+}
+fn rewrite_program(prog: Program, bindings: BindTable, prefix: String, base: i64) -> Program {
+    if (base == 0 && len(prefix) == 0 && len(prog.uses) == 0) {
+        return prog;
+    }
+    var uses: Vec<UseDecl> = Vec::with_capacity(len(prog.uses));
+    var ui = 0;
+    while (ui<len(prog.uses)) {
+        let u = prog.uses[ui];
+        push(uses, UseDecl {
+            module: u.module, names: u.names, span: u.span
+        });
+        ui = ui + 1;
+    }
+    var items: Vec<Item> = Vec::with_capacity(len(prog.items));
+    var i = 0;
+    while (i<len(prog.items)) {
+        push(items, rewrite_item(prog.items[i], bindings, prefix, base));
+        i = i + 1;
+    }
+    return Program {
+        items: items, uses: uses
+    };
+}
+fn source_combined(sm: SourceMap) -> String {
+    if (len(sm.files) == 1) {
+        let f0 = sm.files[0];
+        if (f0.base == 0) {
+            return f0.src;
+        }
+    }
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(sm.files)) {
+        let f = sm.files[i];
+        var built = 0;
+        var j = 0;
+        while (j<len(parts)) {
+            built = built + len(parts[j]);
+            j = j + 1;
+        }
+        var pad = f.base - built;
+        while (pad> 0) {
+            push(parts, "\n");
+            pad = pad - 1;
+        }
+        push(parts, f.src);
+        built = built + len(f.src);
+        while (built<f.end) {
+            push(parts, "\n");
+            built = built + 1;
+        }
+        i = i + 1;
+    }
+    return join(parts, "");
+}
+fn source_line_index(sm: SourceMap) -> LineIndex {
+    if (len(sm.files) == 1) {
+        let f0 = sm.files[0];
+        if (f0.base == 0) {
+            return LineIndex {
+                starts: f0.lines, all_ascii: f0.all_ascii
+            };
+        }
+    }
+    var starts: Vec<i64> = Vec::new();
+    var all_ascii = true;
+    var i = 0;
+    while (i<len(sm.files)) {
+        let f = sm.files[i];
+        let ls = f.lines;
+        var j = 0;
+        if (i> 0) {
+            j = 1;
+        }
+        while (j<len(ls)) {
+            push(starts, f.base + ls[j]);
+            j = j + 1;
+        }
+        push(starts, f.end);
+        if (!f.all_ascii) {
+            all_ascii = false;
+        }
+        i = i + 1;
+    }
+    return LineIndex {
+        starts: starts, all_ascii: all_ascii
+    };
+}
+fn libs_root() -> String {
+    match (get_env("VICE_LIBS")) {
+        Option::Some(v) => {
+            if (len(v)> 0) {
+                return v;
+            }
+        }
+        Option::None => {
+        }
+    }
+    match (get_env("HOME")) {
+        Option::Some(h) => {
+            if (len(h)> 0) {
+                return path_join(h, ".vice/libs");
+            }
+        }
+        Option::None => {
+        }
+    }
+    return "";
+}
+fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_libs: bool, want_lines: bool) -> LoadResult {
+    let dir = path_dirname(entry);
+    let entry_name = path_stem(entry);
+    let er = parse_src(entry_src, 0, want_lines);
+    if (len(er.diags)> 0) {
+        var diags: Vec<Diag> = Vec::new();
+        let idx = line_index_new(entry_src);
+        var di = 0;
+        while (di<len(er.diags)) {
+            push(diags, resolve_diag(er.diags[di], idx, entry_src));
+            di = di + 1;
+        }
+        return LoadResult {
+            ok: false, project: empty_project(), diags: diags
+        };
+    }
+    if (len(er.program.uses) == 0 && len(deps) == 0) {
+        var files0: Vec<FileSrc> = Vec::new();
+        var ascii0 = false;
+        if (er.all_ascii) {
+            ascii0 = true;
+        }
+        push(files0, FileSrc {
+            path: entry, src: entry_src, base: 0, end: len(entry_src) + 1, lines: er.lines, all_ascii: ascii0,
+        });
+        let prog0 = er.program;
+        return LoadResult {
+            ok: true, project: Project {
+                program: Program {
+                    items: prog0.items, uses: Vec::new()
+                }, sources: SourceMap {
+                    files: files0
+                },
+            }, diags: Vec::new()
+        };
+    }
+    let libs_dir = libs_root();
+    var names: Vec<String> = Vec::new();
+    var paths: Vec<String> = Vec::new();
+    var srcs: Vec<String> = Vec::new();
+    var progs: Vec<Program> = Vec::new();
+    var prefixes: Vec<String> = Vec::new();
+    var states: Vec<i64> = Vec::new();
+    var next_ui: Vec<i64> = Vec::new();
+    var bases: Vec<i64> = Vec::new();
+    var ends: Vec<i64> = Vec::new();
+    var lines: Vec<Vec<i64>> = Vec::new();
+    var asciis: Vec<i64> = Vec::new();
+    var er_ascii = 0;
+    if (er.all_ascii) {
+        er_ascii = 1;
+    }
+    push(names, entry_name);
+    push(paths, entry);
+    push(srcs, entry_src);
+    push(progs, er.program);
+    push(prefixes, "");
+    push(states, 0);
+    push(next_ui, 0);
+    push(bases, 0);
+    push(ends, 0);
+    push(lines, er.lines);
+    push(asciis, er_ascii);
+    var cur_base = len(entry_src) + 1;
+    var stack: Vec<i64> = Vec::new();
+    push(stack, 0);
+    var diags: Vec<Diag> = Vec::new();
+    var failed = false;
+    if (restrict_libs) {
+        let idx = line_index_new(entry_src);
+        var di = 0;
+        while (di<len(deps)) {
+            let dep = deps[di];
+            var dep_path = "~/.vice/libs/" + dep + ".vc";
+            if (len(libs_dir)> 0) {
+                dep_path = path_join(libs_dir, dep + ".vc");
+            }
+            var dep_ok = false;
+            if (len(libs_dir)> 0) {
+                match (read_file(dep_path)) {
+                    Result::Ok(_) => {
+                        dep_ok = true;
+                    }
+                    Result::Err(_) => {
+                    }
+                }
+            }
+            if (!dep_ok) {
+                let d = diag_new("E0125", "dependency `" + dep + "` not found (looked for " + dep_path + ")", Span {
+                    start: 0, end: 0
+                });
+                var rd = resolve_diag(d, idx, entry_src);
+                if (len(diags)<20) {
+                    push(diags, rd);
+                }
+                failed = true;
+            }
+            di = di + 1;
+        }
+    }
+    while (len(stack)> 0) {
+        let mi = stack[len(stack) - 1];
+        let uses = progs[mi].uses;
+        let ui = next_ui[mi];
+        if (ui >= len(uses)) {
+            states[mi] = 1;
+            let ignored = pop(stack);
+        } else {
+            next_ui[mi] = ui + 1;
+            let u = uses[ui];
+            if (u.module == names[mi]) {
+                let d = diag_new("E0121", "import cycle: module `" + u.module + "` imports itself", u.span);
+                let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                if (len(diags)<20) {
+                    push(diags, rd);
+                }
+                failed = true;
+            } else {
+                let ti = vec_find_str(names, u.module);
+                if (ti >= 0) {
+                    if (states[ti] == 0) {
+                        let d = diag_new("E0121", "import cycle involving module `" + u.module + "`", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        failed = true;
+                    }
+                } else {
+                    let local_path = path_join(dir, u.module + ".vc");
+                    var mpath = local_path;
+                    var msrc = "";
+                    var found = false;
+                    match (read_file(local_path)) {
+                        Result::Ok(s0) => {
+                            msrc = s0;
+                            found = true;
+                        }
+                        Result::Err(_) => {
+                        }
+                    }
+                    var declared_ok = true;
+                    if (!found && restrict_libs && vec_find_str(deps, u.module)<0) {
+                        declared_ok = false;
+                        let d = diag_new("E0124", "module `" + u.module + "` is not declared in vice.toml `[deps]`", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        failed = true;
+                    }
+                    if (!found && declared_ok && len(libs_dir)> 0) {
+                        let lp = path_join(libs_dir, u.module + ".vc");
+                        match (read_file(lp)) {
+                            Result::Ok(s0) => {
+                                mpath = lp;
+                                msrc = s0;
+                                found = true;
+                            }
+                            Result::Err(_) => {
+                            }
+                        }
+                    }
+                    if (found) {
+                        let nb = cur_base;
+                        let mr = parse_src(msrc, nb, want_lines);
+                        if (len(mr.diags)> 0) {
+                            let idx = line_index_new(msrc);
+                            var mdi = 0;
+                            while (mdi<len(mr.diags)) {
+                                var d = unshift_diag(mr.diags[mdi], nb);
+                                d = resolve_diag(d, idx, msrc);
+                                d = diag_add_note(d, "in module `" + u.module + "`");
+                                if (len(diags)<20) {
+                                    push(diags, d);
+                                }
+                                mdi = mdi + 1;
+                            }
+                            failed = true;
+                        } else {
+                            let idx = len(names);
+                            let ne = nb + len(msrc) + 1;
+                            push(names, u.module);
+                            push(paths, mpath);
+                            push(srcs, msrc);
+                            push(progs, mr.program);
+                            push(prefixes, u.module + "$");
+                            push(states, 0);
+                            push(next_ui, 0);
+                            push(bases, nb);
+                            push(ends, ne);
+                            cur_base = ne;
+                            push(lines, mr.lines);
+                            var mr_ascii = 0;
+                            if (mr.all_ascii) {
+                                mr_ascii = 1;
+                            }
+                            push(asciis, mr_ascii);
+                            push(stack, idx);
+                        }
+                    } else if (declared_ok) {
+                        let d = diag_new("E0120", "cannot find module `" + u.module + "` (looked for " + local_path + ")", u.span);
+                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                        if (len(diags)<20) {
+                            push(diags, rd);
+                        }
+                        failed = true;
+                    }
+                }
+            }
+        }
+    }
+    if (failed || len(diags)> 0) {
+        return LoadResult {
+            ok: false, project: empty_project(), diags: diags
+        };
+    } // Assign combined-source base offsets in module load order.
+    var base = 0;
+    var bi = 0;
+    while (bi<len(names)) {
+        bases[bi] = base;
+        base = base + len(srcs[bi]) + 1;
+        ends[bi] = base;
+        bi = bi + 1;
+    } // Build exported-name sets lazily for modules targeted by imports.
+    var new_items: Vec<Item> = Vec::new();
+    if (len(names) == 1 && len(progs[0].uses) == 0) {
+        var items0 = progs[0].items;
+        var x0 = 0;
+        while (x0<len(items0)) {
+            push(new_items, items0[x0]);
+            x0 = x0 + 1;
+        }
+    } else {
+        var export_maps: Vec<BindTable> = Vec::new();
+        var export_done: Vec<i64> = Vec::new();
+        var emi = 0;
+        while (emi<len(names)) {
+            push(export_maps, bind_new(1));
+            push(export_done, 0);
+            emi = emi + 1;
+        } // Build per-module bindings.
+        var all_bindings: Vec<BindTable> = Vec::new();
+        var bfail = false;
+        var mi = 0;
+        while (mi<len(names)) {
+            var est = len(progs[mi].items) + 2;
+            let uses0 = progs[mi].uses;
+            var uc = 0;
+            while (uc<len(uses0)) {
+                est = est + len(uses0[uc].names);
+                uc = uc + 1;
+            }
+            var bcap = 16;
+            while (bcap<est * 2) {
+                bcap = bcap * 2;
+            }
+            var b = bind_new(bcap);
+            let prefix0 = prefixes[mi];
+            let items = progs[mi].items;
+            var ii = 0;
+            while (ii<len(items)) {
+                let it = items[ii];
+                match (it) {
+                    Item::Impl(_) => {
+                    }
+                    _ => {
+                        let nm = item_name(it);
+                        b = bind_add(b, nm, prefix0 + nm);
+                    }
+                }
+                ii = ii + 1;
+            }
+            var ui2 = 0;
+            while (ui2<len(uses0)) {
+                let u = uses0[ui2];
+                let ti = vec_find_str(names, u.module);
+                if (ti >= 0 && ti != mi) {
+                    let target_prefix = prefixes[ti];
+                    if (export_done[ti] == 0) {
+                        let eitems = progs[ti].items;
+                        var ecap = 16;
+                        while (ecap<len(eitems) * 2 + 2) {
+                            ecap = ecap * 2;
+                        }
+                        var em = bind_new(ecap);
+                        var eii = 0;
+                        while (eii<len(eitems)) {
+                            let eit = eitems[eii];
+                            match (eit) {
+                                Item::Impl(_) => {
+                                }
+                                _ => {
+                                    em = bind_add(em, item_name(eit), "");
+                                }
+                            }
+                            eii = eii + 1;
+                        }
+                        export_maps[ti] = em;
+                        export_done[ti] = 1;
+                    }
+                    let emap = export_maps[ti];
+                    var ni = 0;
+                    while (ni<len(u.names)) {
+                        let name = u.names[ni];
+                        let found_export = bind_has(emap, name);
+                        if (!found_export) {
+                            let d = diag_new("E0123", "module `" + u.module + "` has no item `" + name + "`", u.span);
+                            let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                            if (len(diags)<20) {
+                                push(diags, rd);
+                            }
+                            bfail = true;
+                        } else if (bind_has(b, name)) {
+                            let d = diag_new("E0122", "import `" + name + "` collides with an existing name", u.span);
+                            let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                            if (len(diags)<20) {
+                                push(diags, rd);
+                            }
+                            bfail = true;
+                        } else {
+                            b = bind_add(b, name, target_prefix + name);
+                        }
+                        ni = ni + 1;
+                    }
+                }
+                ui2 = ui2 + 1;
+            }
+            b = bind_add(b, "$", prefix0);
+            push(all_bindings, b);
+            mi = mi + 1;
+        }
+        if (bfail || len(diags)> 0) {
+            return LoadResult {
+                ok: false, project: empty_project(), diags: diags
+            };
+        } // Rewrite all modules in load order and concatenate items.
+        var ri = 0;
+        while (ri<len(names)) {
+            let prog_i = progs[ri];
+            var rp_items = prog_i.items;
+            if (len(prefixes[ri])> 0 || len(prog_i.uses)> 0) {
+                rp_items = rewrite_program(prog_i, all_bindings[ri], prefixes[ri], bases[ri]).items;
+            }
+            var x = 0;
+            while (x<len(rp_items)) {
+                push(new_items, rp_items[x]);
+                x = x + 1;
+            }
+            ri = ri + 1;
+        }
+    }
+    var files: Vec<FileSrc> = Vec::new();
+    var fi = 0;
+    while (fi<len(names)) {
+        var fa = false;
+        if (asciis[fi] != 0) {
+            fa = true;
+        }
+        push(files, FileSrc {
+            path: paths[fi], src: srcs[fi], base: bases[fi], end: ends[fi], lines: lines[fi], all_ascii: fa,
+        });
+        fi = fi + 1;
+    }
+    let project = Project {
+        program: Program {
+            items: new_items, uses: Vec::new()
+        }, sources: SourceMap {
+            files: files
+        },
+    };
+    return LoadResult {
+        ok: true, project: project, diags: Vec::new()
+    };
+} // Vice stage1 compiler CLI.
