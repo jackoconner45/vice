@@ -1,0 +1,590 @@
+use diag::{Diag, Span, diag_new};
+struct Token {
+    start: i64,
+    end: i64,
+    ival: i64,
+    sval: String,
+    tag: i64,
+}
+struct LexResult {
+    tokens: Vec<Token>,
+    diags: Vec<Diag>,
+    lines: Vec<i64>,
+    all_ascii: bool,
+}
+fn tok_describe(tag: i64, name: String) -> String {
+    if (tag == 4) {
+        return "identifier `" + name + "`";
+    }
+    let table = "integer\nfloat\nstring\nidentifier\n`fn`\n`let`\n`var`\n`if`\n`else`\n`while`\n`return`\n`true`\n`false`\n`struct`\n`enum`\n`match`\n`use`\n`trait`\n`impl`\n`for`\n`pub`\n`(`\n`)`\n`{`\n`}`\n`[`\n`]`\n`,`\n`:`\n`::`\n`;`\n`->`\n`=>`\n`.`\n`?`\n`+`\n`-`\n`*`\n`/`\n`%`\n`=`\n`==`\n`!=`\n`<`\n`<=`\n`>`\n`>=`\n`&&`\n`||`\n`!`\nend of file";
+    var i = 0;
+    var start = 0;
+    var cur = 1;
+    while (i<len(table) && cur<tag) {
+        if (byte_at(table, i) == 10) {
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    var end = start;
+    while (end<len(table) && byte_at(table, end) != 10) {
+        end = end + 1;
+    }
+    return slice(table, start, end);
+}
+fn utf8_len(b: i64) -> i64 {
+    if (b >= 240) {
+        return 4;
+    }
+    if (b >= 224) {
+        return 3;
+    }
+    if (b >= 192) {
+        return 2;
+    }
+    return 1;
+}
+fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
+    let n = len(src);
+    var i = 0;
+    var cap_est = n / 4 + 1;
+    var out: Vec<Token> = Vec::with_capacity(cap_est);
+    var empty_s = "";
+    var diags: Vec<Diag> = Vec::new();
+    var lines: Vec<i64> = Vec::new();
+    if (want_lines) {
+        lines = Vec::with_capacity(n / 32 + 16);
+        push(lines, 0);
+    }
+    var ascii = true;
+    var ndiags = 0;
+    var stop = false;
+    var ctab: Vec<i64> = Vec::with_capacity(256);
+    var ci = 0;
+    while (ci<256) {
+        push(ctab, 0);
+        ci = ci + 1;
+    }
+    ctab[32] = 1;
+    ctab[9] = 1;
+    ctab[13] = 1;
+    ctab[10] = 1;
+    ci = 65;
+    while (ci <= 90) {
+        ctab[ci] = 2;
+        ci = ci + 1;
+    }
+    ci = 97;
+    while (ci <= 122) {
+        ctab[ci] = 2;
+        ci = ci + 1;
+    }
+    ctab[95] = 2;
+    ci = 48;
+    while (ci <= 57) {
+        ctab[ci] = 3;
+        ci = ci + 1;
+    }
+    ctab[34] = 4;
+    ctab[47] = 5;
+    ctab[40] = 22;
+    ctab[41] = 23;
+    ctab[123] = 24;
+    ctab[125] = 25;
+    ctab[91] = 26;
+    ctab[93] = 27;
+    ctab[44] = 28;
+    ctab[59] = 31;
+    ctab[46] = 34;
+    ctab[63] = 35;
+    ctab[43] = 36;
+    ctab[42] = 38;
+    ctab[37] = 40;
+    ctab[45] =- 37;
+    ctab[61] =- 41;
+    ctab[33] =- 50;
+    ctab[60] =- 44;
+    ctab[62] =- 46;
+    ctab[58] =- 29;
+    ctab[38] =- 1;
+    ctab[124] =- 1;
+    while (i<n && ndiags<20 && !stop) {
+        let b = byte_at(src, i);
+        let cls = ctab[b];
+        if (cls == 1) {
+            if (!want_lines) {
+                i = i + 1;
+                while (i<n && ctab[byte_at(src, i)] == 1) {
+                    i = i + 1;
+                }
+            } else {
+                if (b == 10) {
+                    push(lines, i + 1);
+                }
+                i = i + 1;
+                var ws = true;
+                while (i<n && ws) {
+                    let w = byte_at(src, i);
+                    if (w == 32) {
+                        i = i + 1;
+                    } else if (ctab[w] == 1) {
+                        if (w == 10) {
+                            push(lines, i + 1);
+                        }
+                        i = i + 1;
+                    } else {
+                        ws = false;
+                    }
+                }
+            }
+        } else if (cls == 2) {
+            let start = i;
+            var kcode = b;
+            i = i + 1;
+            var cont = true;
+            while (i<n && cont) {
+                let c = byte_at(src, i);
+                let cc = ctab[c];
+                if (cc == 2 || cc == 3) {
+                    if (i - start<6) {
+                        kcode = kcode * 128 + c;
+                    }
+                    i = i + 1;
+                } else {
+                    cont = false;
+                }
+            }
+            var kwi = 0;
+            let klen = i - start;
+            if (klen >= 2 && klen <= 6) {
+                if (klen == 2) {
+                    if (kcode == 13166) {
+                        kwi = 5;
+                    }
+                    if (kcode == 13542) {
+                        kwi = 8;
+                    }
+                } else if (klen == 3) {
+                    if (kcode == 1782516) {
+                        kwi = 6;
+                    }
+                    if (kcode == 1945842) {
+                        kwi = 7;
+                    }
+                    if (kcode == 1931749) {
+                        kwi = 17;
+                    }
+                    if (kcode == 1685490) {
+                        kwi = 20;
+                    }
+                    if (kcode == 1850082) {
+                        kwi = 21;
+                    }
+                } else if (klen == 4) {
+                    if (kcode == 213596645) {
+                        kwi = 9;
+                    }
+                    if (kcode == 245152485) {
+                        kwi = 12;
+                    }
+                    if (kcode == 213629677) {
+                        kwi = 15;
+                    }
+                    if (kcode == 222001260) {
+                        kwi = 19;
+                    }
+                } else if (klen == 5) {
+                    if (kcode == 32163657317) {
+                        kwi = 10;
+                    }
+                    if (kcode == 27585624549) {
+                        kwi = 13;
+                    }
+                    if (kcode == 29464801768) {
+                        kwi = 16;
+                    }
+                    if (kcode == 31379191028) {
+                        kwi = 18;
+                    }
+                } else {
+                    if (kcode == 3944367356270) {
+                        kwi = 11;
+                    }
+                    if (kcode == 3982749430260) {
+                        kwi = 14;
+                    }
+                }
+            }
+            if (kwi == 0) {
+                let text = slice(src, start, i);
+                push(out, Token {
+                    start: base + start, end: base + i, ival: 0, sval: text, tag: 4
+                });
+            } else {
+                push(out, Token {
+                    start: base + start, end: base + i, ival: 0, sval: empty_s, tag: kwi
+                });
+            }
+        } else if (cls == 3) {
+            let start = i;
+            var num = b - 48;
+            var overflow = false;
+            var dnext =- 1;
+            i = i + 1;
+            var dcont = true;
+            while (i<n && dcont) {
+                let c = byte_at(src, i);
+                if (c >= 48 && c <= 57) {
+                    if (!overflow) {
+                        let d = c - 48;
+                        if (num> 922337203685477580 ||(num == 922337203685477580 && d> 7)) {
+                            overflow = true;
+                        } else {
+                            num = num * 10 + d;
+                        }
+                    }
+                    i = i + 1;
+                } else {
+                    dnext = c;
+                    dcont = false;
+                }
+            }
+            var is_float = false;
+            if (i + 1<n && dnext == 46) {
+                let c2 = byte_at(src, i + 1);
+                if (c2 >= 48 && c2 <= 57) {
+                    is_float = true;
+                    i = i + 1;
+                    var fcont = true;
+                    while (i<n && fcont) {
+                        let c3 = byte_at(src, i);
+                        if (c3 >= 48 && c3 <= 57) {
+                            i = i + 1;
+                        } else {
+                            fcont = false;
+                        }
+                    }
+                }
+            }
+            if (is_float) {
+                let text = slice(src, start, i);
+                match (to_f64(text)) {
+                    Option::Some(v) => {
+                        push(out, Token {
+                            start: base + start, end: base + i, ival: 0, sval: text, tag: 2
+                        });
+                    }
+                    Option::None => {
+                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", Span {
+                            start: base + start, end: base + i
+                        }));
+                        ndiags = ndiags + 1;
+                    }
+                }
+            } else {
+                if (!overflow) {
+                    push(out, Token {
+                        start: base + start, end: base + i, ival: num, sval: empty_s, tag: 1
+                    });
+                } else {
+                    let text = slice(src, start, i);
+                    push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", Span {
+                        start: base + start, end: base + i
+                    }));
+                    ndiags = ndiags + 1;
+                }
+            }
+        } else if (cls == 5) {
+            var is_comment = false;
+            if (i + 1<n) {
+                let nx = byte_at(src, i + 1);
+                if (nx == 47) {
+                    i = i + 2;
+                    if (!want_lines) {
+                        while (i<n && byte_at(src, i) != 10) {
+                            i = i + 1;
+                        }
+                    } else {
+                        var lcont = true;
+                        while (i<n && lcont) {
+                            let lc = byte_at(src, i);
+                            if (lc == 10) {
+                                lcont = false;
+                            } else {
+                                if (lc >= 128) {
+                                    ascii = false;
+                                }
+                                i = i + 1;
+                            }
+                        }
+                    }
+                    is_comment = true;
+                } else if (nx == 42) {
+                    let start = i;
+                    i = i + 2;
+                    var closed = false;
+                    if (!want_lines) {
+                        while (i + 1<n && !closed) {
+                            if (byte_at(src, i) == 42 && byte_at(src, i + 1) == 47) {
+                                i = i + 2;
+                                closed = true;
+                            } else {
+                                i = i + 1;
+                            }
+                        }
+                    } else {
+                        while (i + 1<n && !closed) {
+                            let bc = byte_at(src, i);
+                            if (bc == 10) {
+                                push(lines, i + 1);
+                            } else if (bc >= 128) {
+                                ascii = false;
+                            }
+                            if (bc == 42 && byte_at(src, i + 1) == 47) {
+                                i = i + 2;
+                                closed = true;
+                            } else {
+                                i = i + 1;
+                            }
+                        }
+                    }
+                    if (!closed) {
+                        push(diags, diag_new("E0002", "unterminated block comment", Span {
+                            start: base + start, end: base + len(src)
+                        }));
+                        ndiags = ndiags + 1;
+                        stop = true;
+                    }
+                    is_comment = true;
+                }
+            }
+            if (!is_comment) {
+                push(out, Token {
+                    start: base + i, end: base + i + 1, ival: 0, sval: empty_s, tag: 39
+                });
+                i = i + 1;
+            }
+        } else if (cls == 4) {
+            let start = i;
+            i = i + 1;
+            var parts: Vec<String> = Vec::new();
+            var chunk_start = i;
+            var closed = false;
+            var errored = false;
+            var scanning = true;
+            while (i<n && scanning) {
+                let c = byte_at(src, i);
+                if (c == 34) {
+                    if (i> chunk_start) {
+                        push(parts, slice(src, chunk_start, i));
+                    }
+                    i = i + 1;
+                    closed = true;
+                    scanning = false;
+                } else if (c == 10) {
+                    push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", Span {
+                        start: base + start, end: base + i
+                    }));
+                    ndiags = ndiags + 1;
+                    errored = true;
+                    scanning = false;
+                } else if (c == 92) {
+                    if (i + 1 >= n) {
+                        scanning = false;
+                    } else {
+                        let esc = byte_at(src, i + 1);
+                        if (esc == 110) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\n");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 116) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\t");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 114) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\r");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 92) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\\");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 34) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, "\"");
+                            i = i + 2;
+                            chunk_start = i;
+                        } else if (esc == 48) {
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            push(parts, from_byte(0));
+                            i = i + 2;
+                            chunk_start = i;
+                        } else {
+                            if (want_lines && byte_at(src, i + 1) >= 128) {
+                                ascii = false;
+                            }
+                            if (i> chunk_start) {
+                                push(parts, slice(src, chunk_start, i));
+                            }
+                            let ch = slice(src, i + 1, i + 1 + utf8_len(byte_at(src, i + 1)));
+                            push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", Span {
+                                start: base + i, end: base + i + 2
+                            }));
+                            ndiags = ndiags + 1;
+                            i = i + 2;
+                            chunk_start = i;
+                        }
+                    }
+                } else if (c<128) {
+                    i = i + 1;
+                } else if (c >= 240) {
+                    if (want_lines) {
+                        ascii = false;
+                    }
+                    i = i + 4;
+                } else if (c >= 224) {
+                    if (want_lines) {
+                        ascii = false;
+                    }
+                    i = i + 3;
+                } else if (c >= 192) {
+                    if (want_lines) {
+                        ascii = false;
+                    }
+                    i = i + 2;
+                } else {
+                    i = i + 1;
+                }
+            }
+            if (!errored) {
+                if (!closed) {
+                    push(diags, diag_new("E0004", "unterminated string literal", Span {
+                        start: base + start, end: base + n
+                    }));
+                    ndiags = ndiags + 1;
+                } else {
+                    var text_s = "";
+                    if (len(parts) == 0) {
+                        text_s = slice(src, start + 1, i - 1);
+                    } else {
+                        text_s = join(parts, "");
+                    }
+                    push(out, Token {
+                        start: base + start, end: base + i, ival: 0, sval: text_s, tag: 3
+                    });
+                }
+            }
+        } else {
+            let start = i;
+            var ptag = 0;
+            if (cls<0) {
+                var b2 =- 1;
+                if (i + 1<n) {
+                    b2 = byte_at(src, i + 1);
+                }
+                if (b == 61) {
+                    if (b2 == 61) {
+                        ptag = 42;
+                        i = i + 2;
+                    } else if (b2 == 62) {
+                        ptag = 33;
+                        i = i + 2;
+                    } else {
+                        ptag = 41;
+                        i = i + 1;
+                    }
+                } else if (b == 45) {
+                    if (b2 == 62) {
+                        ptag = 32;
+                        i = i + 2;
+                    } else {
+                        ptag = 37;
+                        i = i + 1;
+                    }
+                } else if (b == 60) {
+                    if (b2 == 61) {
+                        ptag = 45;
+                        i = i + 2;
+                    } else {
+                        ptag = 44;
+                        i = i + 1;
+                    }
+                } else if (b == 62) {
+                    if (b2 == 61) {
+                        ptag = 47;
+                        i = i + 2;
+                    } else {
+                        ptag = 46;
+                        i = i + 1;
+                    }
+                } else if (b == 58) {
+                    if (b2 == 58) {
+                        ptag = 30;
+                        i = i + 2;
+                    } else {
+                        ptag = 29;
+                        i = i + 1;
+                    }
+                } else if (b == 33) {
+                    if (b2 == 61) {
+                        ptag = 43;
+                        i = i + 2;
+                    } else {
+                        ptag = 50;
+                        i = i + 1;
+                    }
+                } else if (b == 38) {
+                    if (b2 == 38) {
+                        ptag = 48;
+                        i = i + 2;
+                    }
+                } else if (b == 124) {
+                    if (b2 == 124) {
+                        ptag = 49;
+                        i = i + 2;
+                    }
+                }
+            } else if (cls >= 22) {
+                ptag = cls;
+                i = i + 1;
+            }
+            if (ptag> 0) {
+                push(out, Token {
+                    start: base + start, end: base + i, ival: 0, sval: empty_s, tag: ptag
+                });
+            } else {
+                let clen = utf8_len(b);
+                let ch = slice(src, i, i + clen);
+                push(diags, diag_new("E0001", "unexpected character `" + ch + "`", Span {
+                    start: base + i, end: base + i + clen
+                }));
+                ndiags = ndiags + 1;
+                i = i + clen;
+            }
+        }
+    }
+    push(out, Token {
+        start: base + len(src), end: base + len(src), ival: 0, sval: empty_s, tag: 51
+    });
+    return LexResult {
+        tokens: out, diags: diags, lines: lines, all_ascii: ascii
+    };
+} // Project/module loader: parses entry + imports, builds bindings, mangles names,
+// and shifts spans into combined source offsets.
