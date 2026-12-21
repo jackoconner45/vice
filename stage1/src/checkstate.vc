@@ -1,0 +1,637 @@
+use ast::{Block, EnumDef, Expr, Func, Stmt, StructDef, TraitDef, Ty, TypeParam};
+use diag::{Diag, Span};
+fn mono_kind_debug(k: i64) -> String {
+    if (k == 0) {
+        return "Func";
+    }
+    if (k == 1) {
+        return "Struct";
+    }
+    return "Enum";
+}
+struct Sig {
+    params: Vec<Ty>,
+    ret: Ty,
+}
+struct VarInfo {
+    ty: Ty,
+    mutable: bool,
+}
+struct NameTy {
+    name: String,
+    ty: Ty,
+}
+struct StructInfo {
+    fields: Vec<NameTy>,
+    fmap: Map<String, Ty>,
+}
+struct VariantInfo {
+    name: String,
+    fields: Vec<Ty>,
+}
+struct EnumInfo {
+    variants: Vec<VariantInfo>,
+}
+struct MonoRevInfo {
+    kind: i64,
+    base: String,
+    args: Vec<Ty>,
+}
+struct PendingBound {
+    tps: Vec<TypeParam>,
+    args: Vec<Ty>,
+    span: Span,
+}
+struct Checker {
+    require_main: bool,
+    diags: Vec<Diag>,
+    diag_count: i64,
+    sig_keys: Vec<String>,
+    sig_vals: Vec<Sig>,
+    sig_hashes: Vec<i64>,
+    sig_buckets: Vec<i64>,
+    structs: Map<String, StructInfo>,
+    enums: Map<String, EnumInfo>,
+    generic_funcs: Map<String, Func>,
+    generic_structs: Map<String, StructDef>,
+    generic_enums: Map<String, EnumDef>,
+    trait_defs: Map<String, TraitDef>,
+    impls_keys: Map<String, i64>,
+    impls_methods: Map<String, String>,
+    pending_bounds: Vec<PendingBound>,
+    mono_cache: Map<String, String>,
+    mono_rev: Map<String, MonoRevInfo>,
+    mono_total: i64,
+    mono_per_def: Map<String, i64>,
+    un_keys: Vec<String>,
+    un_hashes: Vec<i64>,
+    un_buckets: Vec<i64>,
+    raw_keys: Vec<String>,
+    raw_vals: Vec<Func>,
+    raw_hashes: Vec<i64>,
+    raw_buckets: Vec<i64>,
+    concrete_order: Vec<String>,
+    q_keys: Vec<String>,
+    q_hashes: Vec<i64>,
+    q_buckets: Vec<i64>,
+    pending_funcs: Vec<Func>,
+    pending_head: i64,
+    out_structs: Vec<StructDef>,
+    out_enums: Vec<EnumDef>,
+    out_funcs: Vec<Func>,
+    ret: Ty,
+    scopes: Vec<Map<String, VarInfo>>,
+    scope_count: i64,
+    v_expr: Expr,
+    v_stmt: Stmt,
+    v_block: Block,
+    empty_diags: Vec<Diag>,
+    empty_strs: Vec<String>,
+    empty_i64s: Vec<i64>,
+    empty_sigs: Vec<Sig>,
+    empty_funcs: Vec<Func>,
+    empty_bounds: Vec<PendingBound>,
+    empty_structs: Vec<StructDef>,
+    empty_enums: Vec<EnumDef>,
+    empty_scopes: Vec<Map<String, VarInfo>>,
+}
+struct TyRes {
+    ck: Checker,
+    ty: Ty,
+}
+struct StrRes {
+    ck: Checker,
+    val: String,
+}
+struct BoolRes {
+    ck: Checker,
+    val: bool,
+}
+struct SigRes {
+    ck: Checker,
+    has: bool,
+    sig: Sig,
+}
+struct OptTy {
+    has: bool,
+    ty: Ty,
+}
+struct OptArgs {
+    has: bool,
+    args: Vec<Ty>,
+}
+fn ck_key_hash(s: String) -> i64 {
+    let n = len(s);
+    var h = n * 131 + 17;
+    if (n > 0) {
+        h = h * 131 + byte_at(s, 0);
+        h = h * 131 + byte_at(s, n - 1);
+    }
+    if (n > 2) {
+        h = h * 131 + byte_at(s, n / 2);
+    }
+    if (n > 4) {
+        h = h * 131 + byte_at(s, 2);
+        h = h * 131 + byte_at(s, n - 3);
+    }
+    if (n > 8) {
+        h = h * 131 + byte_at(s, 4);
+        h = h * 131 + byte_at(s, n - 5);
+    }
+    return h;
+}
+fn ck_buckets_new(cap: i64) -> Vec<i64> {
+    var b: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<cap) {
+        push(b, 0);
+        i = i + 1;
+    }
+    return b;
+}
+fn ck_hash_pos(h: i64, cap: i64) -> i64 {
+    var pos = h % cap;
+    if (pos<0) {
+        pos = pos + cap;
+    }
+    return pos;
+}
+fn sig_find(c: Checker, k: String) -> i64 {
+    let buckets = c.sig_buckets;
+    let keys = c.sig_keys;
+    let cap = len(buckets);
+    var pos = ck_hash_pos(ck_key_hash(k), cap);
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn sig_get(c: Checker, k: String) -> Option<Sig> {
+    let idx = sig_find(c, k);
+    if (idx >= 0) {
+        return Option::Some(c.sig_vals[idx]);
+    }
+    return Option::None;
+}
+fn sig_grow(c_in: Checker) -> Checker {
+    var c = c_in;
+    let new_cap = len(c.sig_buckets) * 2;
+    var nb = ck_buckets_new(new_cap);
+    let hashes = c.sig_hashes;
+    var i = 0;
+    while (i<len(hashes)) {
+        var pos = ck_hash_pos(hashes[i], new_cap);
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    c.sig_buckets = nb;
+    return c;
+}
+fn raw_find(c: Checker, k: String) -> i64 {
+    let buckets = c.raw_buckets;
+    let keys = c.raw_keys;
+    let cap = len(buckets);
+    var pos = ck_hash_pos(ck_key_hash(k), cap);
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn raw_get(c: Checker, k: String) -> Option<Func> {
+    let idx = raw_find(c, k);
+    if (idx >= 0) {
+        return Option::Some(c.raw_vals[idx]);
+    }
+    return Option::None;
+}
+fn raw_grow(c_in: Checker) -> Checker {
+    var c = c_in;
+    let new_cap = len(c.raw_buckets) * 2;
+    var nb = ck_buckets_new(new_cap);
+    let hashes = c.raw_hashes;
+    var i = 0;
+    while (i<len(hashes)) {
+        var pos = ck_hash_pos(hashes[i], new_cap);
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    c.raw_buckets = nb;
+    return c;
+}
+fn un_find(c: Checker, k: String) -> i64 {
+    let buckets = c.un_buckets;
+    let keys = c.un_keys;
+    let cap = len(buckets);
+    var pos = ck_hash_pos(ck_key_hash(k), cap);
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn un_has(c: Checker, k: String) -> bool {
+    return un_find(c, k) >= 0;
+}
+fn un_grow(c_in: Checker) -> Checker {
+    var c = c_in;
+    let new_cap = len(c.un_buckets) * 2;
+    var nb = ck_buckets_new(new_cap);
+    let hashes = c.un_hashes;
+    var i = 0;
+    while (i<len(hashes)) {
+        var pos = ck_hash_pos(hashes[i], new_cap);
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    c.un_buckets = nb;
+    return c;
+}
+fn q_find(c: Checker, k: String) -> i64 {
+    let buckets = c.q_buckets;
+    let keys = c.q_keys;
+    let cap = len(buckets);
+    var pos = ck_hash_pos(ck_key_hash(k), cap);
+    var steps = 0;
+    while (steps<cap) {
+        let slot = buckets[pos];
+        if (slot == 0) {
+            return- 1;
+        }
+        let idx = slot - 1;
+        if (keys[idx] == k) {
+            return idx;
+        }
+        pos = pos + 1;
+        if (pos >= cap) {
+            pos = 0;
+        }
+        steps = steps + 1;
+    }
+    return- 1;
+}
+fn q_has(c: Checker, k: String) -> bool {
+    return q_find(c, k) >= 0;
+}
+fn q_grow(c_in: Checker) -> Checker {
+    var c = c_in;
+    let new_cap = len(c.q_buckets) * 2;
+    var nb = ck_buckets_new(new_cap);
+    let hashes = c.q_hashes;
+    var i = 0;
+    while (i<len(hashes)) {
+        var pos = ck_hash_pos(hashes[i], new_cap);
+        var placed = false;
+        while (!placed) {
+            if (nb[pos] == 0) {
+                nb[pos] = i + 1;
+                placed = true;
+            } else {
+                pos = pos + 1;
+                if (pos >= new_cap) {
+                    pos = 0;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    c.q_buckets = nb;
+    return c;
+}
+fn empty_sig() -> Sig {
+    var ps: Vec<Ty> = Vec::new();
+    return Sig {
+        params: ps, ret: Ty::Unit
+    };
+}
+fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {
+    var c = ck_in;
+    if (c.diag_count<20) {
+        var ds = c.diags;
+        c.diags = c.empty_diags;
+        push(ds, d);
+        c.diags = ds;
+        c.diag_count = c.diag_count + 1;
+    }
+    return c;
+}
+fn ck_set_sig(ck_in: Checker, k: String, v: Sig) -> Checker {
+    var c = ck_in;
+    let found = sig_find(c, k);
+    if (found >= 0) {
+        var vals = c.sig_vals;
+        c.sig_vals = c.empty_sigs;
+        vals[found] = v;
+        c.sig_vals = vals;
+        return c;
+    }
+    if (len(c.sig_keys) * 2 >= len(c.sig_buckets)) {
+        c = sig_grow(c);
+    }
+    let idx = len(c.sig_keys);
+    let h = ck_key_hash(k);
+    var keys = c.sig_keys;
+    c.sig_keys = c.empty_strs;
+    push(keys, k);
+    c.sig_keys = keys;
+    var vals = c.sig_vals;
+    c.sig_vals = c.empty_sigs;
+    push(vals, v);
+    c.sig_vals = vals;
+    var hs = c.sig_hashes;
+    c.sig_hashes = c.empty_i64s;
+    push(hs, h);
+    c.sig_hashes = hs;
+    var bs = c.sig_buckets;
+    c.sig_buckets = c.empty_i64s;
+    let cap = len(bs);
+    var pos = ck_hash_pos(h, cap);
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    c.sig_buckets = bs;
+    return c;
+}
+fn struct_info(fields: Vec<NameTy>) -> StructInfo {
+    var fm: Map<String, Ty> = Map::new();
+    var i = 0;
+    while (i<len(fields)) {
+        let f = fields[i];
+        insert(fm, f.name, f.ty);
+        i = i + 1;
+    }
+    return StructInfo {
+        fields: fields, fmap: fm
+    };
+}
+fn ck_set_struct(ck_in: Checker, k: String, v: StructInfo) -> Checker {
+    var c = ck_in;
+    var m = c.structs;
+    c.structs = Map::new();
+    insert(m, k, v);
+    c.structs = m;
+    return c;
+}
+fn ck_set_enum(ck_in: Checker, k: String, v: EnumInfo) -> Checker {
+    var c = ck_in;
+    var m = c.enums;
+    c.enums = Map::new();
+    insert(m, k, v);
+    c.enums = m;
+    return c;
+}
+fn ck_set_mono_cache(ck_in: Checker, k: String, v: String) -> Checker {
+    var c = ck_in;
+    var m = c.mono_cache;
+    c.mono_cache = Map::new();
+    insert(m, k, v);
+    c.mono_cache = m;
+    return c;
+}
+fn ck_set_mono_rev(ck_in: Checker, k: String, v: MonoRevInfo) -> Checker {
+    var c = ck_in;
+    var m = c.mono_rev;
+    c.mono_rev = Map::new();
+    insert(m, k, v);
+    c.mono_rev = m;
+    return c;
+}
+fn ck_set_mono_per_def(ck_in: Checker, k: String, v: i64) -> Checker {
+    var c = ck_in;
+    var m = c.mono_per_def;
+    c.mono_per_def = Map::new();
+    insert(m, k, v);
+    c.mono_per_def = m;
+    return c;
+}
+fn ck_set_used_name(ck_in: Checker, k: String) -> Checker {
+    var c = ck_in;
+    if (un_has(c, k)) {
+        return c;
+    }
+    if (len(c.un_keys) * 2 >= len(c.un_buckets)) {
+        c = un_grow(c);
+    }
+    let idx = len(c.un_keys);
+    let h = ck_key_hash(k);
+    var keys = c.un_keys;
+    c.un_keys = c.empty_strs;
+    push(keys, k);
+    c.un_keys = keys;
+    var hs = c.un_hashes;
+    c.un_hashes = c.empty_i64s;
+    push(hs, h);
+    c.un_hashes = hs;
+    var bs = c.un_buckets;
+    c.un_buckets = c.empty_i64s;
+    let cap = len(bs);
+    var pos = ck_hash_pos(h, cap);
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    c.un_buckets = bs;
+    return c;
+}
+fn ck_set_concrete_raw(ck_in: Checker, k: String, v: Func) -> Checker {
+    var c = ck_in;
+    let found = raw_find(c, k);
+    if (found >= 0) {
+        var vals = c.raw_vals;
+        c.raw_vals = c.empty_funcs;
+        vals[found] = v;
+        c.raw_vals = vals;
+        return c;
+    }
+    if (len(c.raw_keys) * 2 >= len(c.raw_buckets)) {
+        c = raw_grow(c);
+    }
+    let idx = len(c.raw_keys);
+    let h = ck_key_hash(k);
+    var keys = c.raw_keys;
+    c.raw_keys = c.empty_strs;
+    push(keys, k);
+    c.raw_keys = keys;
+    var vals = c.raw_vals;
+    c.raw_vals = c.empty_funcs;
+    push(vals, v);
+    c.raw_vals = vals;
+    var hs = c.raw_hashes;
+    c.raw_hashes = c.empty_i64s;
+    push(hs, h);
+    c.raw_hashes = hs;
+    var bs = c.raw_buckets;
+    c.raw_buckets = c.empty_i64s;
+    let cap = len(bs);
+    var pos = ck_hash_pos(h, cap);
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    c.raw_buckets = bs;
+    return c;
+}
+fn ck_set_queued(ck_in: Checker, k: String) -> Checker {
+    var c = ck_in;
+    if (q_has(c, k)) {
+        return c;
+    }
+    if (len(c.q_keys) * 2 >= len(c.q_buckets)) {
+        c = q_grow(c);
+    }
+    let idx = len(c.q_keys);
+    let h = ck_key_hash(k);
+    var keys = c.q_keys;
+    c.q_keys = c.empty_strs;
+    push(keys, k);
+    c.q_keys = keys;
+    var hs = c.q_hashes;
+    c.q_hashes = c.empty_i64s;
+    push(hs, h);
+    c.q_hashes = hs;
+    var bs = c.q_buckets;
+    c.q_buckets = c.empty_i64s;
+    let cap = len(bs);
+    var pos = ck_hash_pos(h, cap);
+    var placed = false;
+    while (!placed) {
+        if (bs[pos] == 0) {
+            bs[pos] = idx + 1;
+            placed = true;
+        } else {
+            pos = pos + 1;
+            if (pos >= cap) {
+                pos = 0;
+            }
+        }
+    }
+    c.q_buckets = bs;
+    return c;
+}
+fn ck_push_bound(ck_in: Checker, b: PendingBound) -> Checker {
+    var c = ck_in;
+    var v = c.pending_bounds;
+    c.pending_bounds = c.empty_bounds;
+    push(v, b);
+    c.pending_bounds = v;
+    return c;
+}
+fn ck_push_pending_func(ck_in: Checker, f: Func) -> Checker {
+    var c = ck_in;
+    var v = c.pending_funcs;
+    c.pending_funcs = c.empty_funcs;
+    push(v, f);
+    c.pending_funcs = v;
+    return c;
+}
+fn ck_push_out_struct(ck_in: Checker, s: StructDef) -> Checker {
+    var c = ck_in;
+    var v = c.out_structs;
+    c.out_structs = c.empty_structs;
+    push(v, s);
+    c.out_structs = v;
+    return c;
+}
+fn ck_push_out_enum(ck_in: Checker, e: EnumDef) -> Checker {
+    var c = ck_in;
+    var v = c.out_enums;
+    c.out_enums = c.empty_enums;
+    push(v, e);
+    c.out_enums = v;
+    return c;
+}
