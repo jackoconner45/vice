@@ -14703,123 +14703,132 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
         ends[bi] = base;
         bi = bi + 1;
     } // Build exported-name sets lazily for modules targeted by imports.
-    var export_maps: Vec<BindTable> = Vec::new();
-    var export_done: Vec<i64> = Vec::new();
-    var emi = 0;
-    while (emi<len(names)) {
-        push(export_maps, bind_new(1));
-        push(export_done, 0);
-        emi = emi + 1;
-    } // Build per-module bindings.
-    var all_bindings: Vec<BindTable> = Vec::new();
-    var bfail = false;
-    var mi = 0;
-    while (mi<len(names)) {
-        var est = len(progs[mi].items) + 2;
-        let uses = progs[mi].uses;
-        var uc = 0;
-        while (uc<len(uses)) {
-            est = est + len(uses[uc].names);
-            uc = uc + 1;
-        }
-        var bcap = 16;
-        while (bcap<est * 2) {
-            bcap = bcap * 2;
-        }
-        var b = bind_new(bcap);
-        let prefix = prefixes[mi];
-        let items = progs[mi].items;
-        var ii = 0;
-        while (ii<len(items)) {
-            let it = items[ii];
-            match (it) {
-                Item::Impl(_) => {
-                }
-                _ => {
-                    let nm = item_name(it);
-                    b = bind_add(b, nm, prefix + nm);
-                }
-            }
-            ii = ii + 1;
-        }
-        var ui2 = 0;
-        while (ui2<len(uses)) {
-            let u = uses[ui2];
-            let ti = vec_find_str(names, u.module);
-            if (ti >= 0 && ti != mi) {
-                let target_prefix = prefixes[ti];
-                if (export_done[ti] == 0) {
-                    let eitems = progs[ti].items;
-                    var ecap = 16;
-                    while (ecap<len(eitems) * 2 + 2) {
-                        ecap = ecap * 2;
-                    }
-                    var em = bind_new(ecap);
-                    var eii = 0;
-                    while (eii<len(eitems)) {
-                        let eit = eitems[eii];
-                        match (eit) {
-                            Item::Impl(_) => {
-                            }
-                            _ => {
-                                em = bind_add(em, item_name(eit), "");
-                            }
-                        }
-                        eii = eii + 1;
-                    }
-                    export_maps[ti] = em;
-                    export_done[ti] = 1;
-                }
-                let emap = export_maps[ti];
-                var ni = 0;
-                while (ni<len(u.names)) {
-                    let name = u.names[ni];
-                    let found_export = bind_has(emap, name);
-                    if (!found_export) {
-                        let d = diag_new("E0123", "module `" + u.module + "` has no item `" + name + "`", u.span);
-                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
-                        if (len(diags)<20) {
-                            push(diags, rd);
-                        }
-                        bfail = true;
-                    } else if (bind_has(b, name)) {
-                        let d = diag_new("E0122", "import `" + name + "` collides with an existing name", u.span);
-                        let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
-                        if (len(diags)<20) {
-                            push(diags, rd);
-                        }
-                        bfail = true;
-                    } else {
-                        b = bind_add(b, name, target_prefix + name);
-                    }
-                    ni = ni + 1;
-                }
-            }
-            ui2 = ui2 + 1;
-        }
-        b = bind_add(b, "$", prefix);
-        push(all_bindings, b);
-        mi = mi + 1;
-    }
-    if (bfail || len(diags)> 0) {
-        return LoadResult {
-            ok: false, project: empty_project(), diags: diags
-        };
-    } // Rewrite all modules in load order and concatenate items.
     var new_items: Vec<Item> = Vec::new();
-    var ri = 0;
-    while (ri<len(names)) {
-        let prog_i = progs[ri];
-        var rp_items = prog_i.items;
-        if (len(prefixes[ri])> 0 || len(prog_i.uses)> 0) {
-            rp_items = rewrite_program(prog_i, all_bindings[ri], prefixes[ri], bases[ri]).items;
+    if (len(names) == 1 && len(progs[0].uses) == 0) {
+        var items0 = progs[0].items;
+        var x0 = 0;
+        while (x0<len(items0)) {
+            push(new_items, items0[x0]);
+            x0 = x0 + 1;
         }
-        var x = 0;
-        while (x<len(rp_items)) {
-            push(new_items, rp_items[x]);
-            x = x + 1;
+    } else {
+        var export_maps: Vec<BindTable> = Vec::new();
+        var export_done: Vec<i64> = Vec::new();
+        var emi = 0;
+        while (emi<len(names)) {
+            push(export_maps, bind_new(1));
+            push(export_done, 0);
+            emi = emi + 1;
+        } // Build per-module bindings.
+        var all_bindings: Vec<BindTable> = Vec::new();
+        var bfail = false;
+        var mi = 0;
+        while (mi<len(names)) {
+            var est = len(progs[mi].items) + 2;
+            let uses0 = progs[mi].uses;
+            var uc = 0;
+            while (uc<len(uses0)) {
+                est = est + len(uses0[uc].names);
+                uc = uc + 1;
+            }
+            var bcap = 16;
+            while (bcap<est * 2) {
+                bcap = bcap * 2;
+            }
+            var b = bind_new(bcap);
+            let prefix0 = prefixes[mi];
+            let items = progs[mi].items;
+            var ii = 0;
+            while (ii<len(items)) {
+                let it = items[ii];
+                match (it) {
+                    Item::Impl(_) => {
+                    }
+                    _ => {
+                        let nm = item_name(it);
+                        b = bind_add(b, nm, prefix0 + nm);
+                    }
+                }
+                ii = ii + 1;
+            }
+            var ui2 = 0;
+            while (ui2<len(uses0)) {
+                let u = uses0[ui2];
+                let ti = vec_find_str(names, u.module);
+                if (ti >= 0 && ti != mi) {
+                    let target_prefix = prefixes[ti];
+                    if (export_done[ti] == 0) {
+                        let eitems = progs[ti].items;
+                        var ecap = 16;
+                        while (ecap<len(eitems) * 2 + 2) {
+                            ecap = ecap * 2;
+                        }
+                        var em = bind_new(ecap);
+                        var eii = 0;
+                        while (eii<len(eitems)) {
+                            let eit = eitems[eii];
+                            match (eit) {
+                                Item::Impl(_) => {
+                                }
+                                _ => {
+                                    em = bind_add(em, item_name(eit), "");
+                                }
+                            }
+                            eii = eii + 1;
+                        }
+                        export_maps[ti] = em;
+                        export_done[ti] = 1;
+                    }
+                    let emap = export_maps[ti];
+                    var ni = 0;
+                    while (ni<len(u.names)) {
+                        let name = u.names[ni];
+                        let found_export = bind_has(emap, name);
+                        if (!found_export) {
+                            let d = diag_new("E0123", "module `" + u.module + "` has no item `" + name + "`", u.span);
+                            let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                            if (len(diags)<20) {
+                                push(diags, rd);
+                            }
+                            bfail = true;
+                        } else if (bind_has(b, name)) {
+                            let d = diag_new("E0122", "import `" + name + "` collides with an existing name", u.span);
+                            let rd = resolve_local_diag(d, mi, srcs[mi], paths[mi], bases[mi]);
+                            if (len(diags)<20) {
+                                push(diags, rd);
+                            }
+                            bfail = true;
+                        } else {
+                            b = bind_add(b, name, target_prefix + name);
+                        }
+                        ni = ni + 1;
+                    }
+                }
+                ui2 = ui2 + 1;
+            }
+            b = bind_add(b, "$", prefix0);
+            push(all_bindings, b);
+            mi = mi + 1;
         }
-        ri = ri + 1;
+        if (bfail || len(diags)> 0) {
+            return LoadResult {
+                ok: false, project: empty_project(), diags: diags
+            };
+        } // Rewrite all modules in load order and concatenate items.
+        var ri = 0;
+        while (ri<len(names)) {
+            let prog_i = progs[ri];
+            var rp_items = prog_i.items;
+            if (len(prefixes[ri])> 0 || len(prog_i.uses)> 0) {
+                rp_items = rewrite_program(prog_i, all_bindings[ri], prefixes[ri], bases[ri]).items;
+            }
+            var x = 0;
+            while (x<len(rp_items)) {
+                push(new_items, rp_items[x]);
+                x = x + 1;
+            }
+            ri = ri + 1;
+        }
     }
     var files: Vec<FileSrc> = Vec::new();
     var fi = 0;
