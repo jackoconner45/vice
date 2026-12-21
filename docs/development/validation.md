@@ -24,4 +24,5 @@ correctness checks and comparable before/after timings. Releases need full
 verification, runtime benchmarks and an install smoke test.
 
 `bash scripts/check_docs.sh` checks local Markdown links and requires a freshly
-built `build/vice`. Runnable examples are covered by the conformance suite.
+built `build/vice`; it also checks standalone Vice programs in the README.
+The conformance suite runs the bundled examples.
