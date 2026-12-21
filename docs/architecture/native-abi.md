@@ -1,7 +1,7 @@
 # Native calling convention, layouts and ownership
 
-The [x86-64 emitter](../../stage1/src/x86_64.vc), [emitter helpers](../../stage1/src/emitter.vc)
-and [runtime](../../stage1/src/runtime.vc) share one convention. All
+The [x86-64 emitter](../../compiler/src/x86_64.vc), [emitter helpers](../../compiler/src/emitter.vc)
+and [runtime](../../compiler/src/runtime.vc) share one convention. All
 instruction sources are readable GNU assembly strings; data directives
 (`.quad`, `.skip`) describe data, not encoded instructions. See
 [the architecture guide](compiler.md) for the compiler pipeline and
@@ -76,7 +76,7 @@ managed reference. The ownership pass makes every path balance references:
 - Branch joins and loop back edges require identical ownership state on all
   incoming paths. Early returns must release every live owned slot (except
   the transferred return value). `VICE_VERIFY_IR=1` enables the
-  [verifier](../../stage1/src/verify.vc) that checks these invariants before
+  [verifier](../../compiler/src/verify.vc) that checks these invariants before
   emission; its self-tests cover malformed IR, repeated arguments, joins,
   loops, closures, mutation and early returns.
 - Source-level writes use value semantics: unique receivers mutate in place,
@@ -93,5 +93,5 @@ Generated assembly is checked through native execution in
 programs and the [runtime benchmarks](../../bench/results/RESULTS.md);
 the bootstrap gate also runs the same compiled programs with the verifier
 enabled. [The source check](../../scripts/check_asm.py) rejects encoded
-instruction templates in `stage1/src` so runtime sources stay readable.
+instruction templates in `compiler/src` so runtime sources stay readable.
 There is no separate assembly-generation step to test.

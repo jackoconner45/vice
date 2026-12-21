@@ -10,15 +10,15 @@ a program and executing it. The final command intentionally fails with
 `E0601`.
 
 ```sh
-build/vice --json check tests/golden/check_ok/div_zero.vc
-build/vice --json run tests/golden/check_ok/div_zero.vc
+build/vice --json check tests/runtime/check_ok/div_zero.vc
+build/vice --json run tests/runtime/check_ok/div_zero.vc
 ```
 
 For a suspected stage1 regression on shared syntax, run the same case through
 `target/release/vice` and compare the exit status, stdout and stderr. Check
 the [compiler phases](../architecture/compiler.md) before choosing a fix.
-Add the smallest reproducer to [the suite](../../tests/COVERAGE.md). Use
-`tests/golden/pass/` for expected output, `errors/` for compile failures and
+Add the smallest reproducer to [the suite](../../tests/compiler/COVERAGE.md). Use
+`tests/language/pass/` for expected output, `errors/` for compile failures and
 `check_ok/` for runtime failures.
 
 ## Measure a change
@@ -39,7 +39,7 @@ perf permissions allow it. Keep raw samples in this checkout.
 
 ```sh
 mkdir -p build/profiles
-perf record -o build/profiles/perf.data -- build/vice build stage1/src/main.vc -o build/profiled-vice
+perf record -o build/profiles/perf.data -- build/vice build compiler/src/main.vc -o build/profiled-vice
 perf report -i build/profiles/perf.data
 ```
 

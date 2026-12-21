@@ -14,13 +14,13 @@ Direct medians of 7 runs after one warmup, using `build/vice` built by
 
 | Workload | Command | Median | Range |
 |---|---|---:|---:|
-| Self check | `vice check stage1/src/main.vc` | 99.9 ms | 98.8-100.4 ms |
-| Self build | `vice build stage1/src/main.vc -o OUT` | 513.9 ms | 510.8-527.8 ms |
-| Corpus check | `vice check corpus/main.vc` | 19.0 ms | 18.5-19.6 ms |
-| Corpus build | `vice build corpus/main.vc -o OUT` | 57.4 ms | 56.5-58.6 ms |
+| Self check | `vice check compiler/src/main.vc` | 99.9 ms | 98.8-100.4 ms |
+| Self build | `vice build compiler/src/main.vc -o OUT` | 513.9 ms | 510.8-527.8 ms |
+| Corpus check | `vice check bench/corpus/main.vc` | 19.0 ms | 18.5-19.6 ms |
+| Corpus build | `vice build bench/corpus/main.vc -o OUT` | 57.4 ms | 56.5-58.6 ms |
 | Hello check | `vice check hello.vc` | 1.00 ms | 0.96-1.15 ms |
 | Hello build | `vice build hello.vc -o OUT` | 35.9 ms | 35.6-36.3 ms |
-| Golden tests | `vice test tests/golden/test_suite.vc` | 39.0 ms | 37.7-39.3 ms |
+| Golden tests | `vice test tests/compiler/test_suite.vc` | 39.0 ms | 37.7-39.3 ms |
 
 The 5-run budget gate passes (`./dev bench compiler`): self check 106 ms
 (ceiling 500), self build 523 ms (5000), hello check 7 ms (25), hello build

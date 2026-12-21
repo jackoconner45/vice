@@ -29,8 +29,8 @@ These are proposed engineering priorities without release dates.
 
 ## Open decisions
 
-- Which language subset must always compile on frozen stage0? How should
-  stage1-only features be verified as the language evolves?
+- The frozen-stage0 compiler subset and stage1-only testing policy are
+  [recorded in the self-hosting guide](docs/development/self-hosting.md#compiler-source-subset-and-stage1-only-features).
 - How should modules, visibility, dependency versions and separate compilation
   scale to larger projects?
 - How should Vice expose resources, concurrency and foreign code while

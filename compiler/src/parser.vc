@@ -2336,4 +2336,4 @@ fn parse(toks: Vec<Token>) -> ParseResult {
             items: items, uses: uses
         }, diags: p.diags
     };
-} // Type utilities, substitutions, FNV hashing, and divergence/free-variable helpers.
+}

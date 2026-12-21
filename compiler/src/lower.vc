@@ -1541,4 +1541,4 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
     };
     run_ir_verifier(ir);
     return ir;
-} // Byte-oriented lexer for the Vice stage1 compiler.
+}

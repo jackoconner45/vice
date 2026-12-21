@@ -48,7 +48,7 @@ if [[ ! -x "$stage0" ]]; then
   echo "compile budget: stage0 binary not executable: $stage0" >&2
   exit 2
 fi
-"$stage0" build stage1/src/main.vc -o "$tmp/vice"
+"$stage0" build compiler/src/main.vc -o "$tmp/vice"
 bin="$tmp/vice"
 if [[ ! -x "$bin" ]]; then
   echo "compile budget: stage1 bootstrap failed" >&2
@@ -75,13 +75,13 @@ echo "compile budget (stage1, $(uname -sr), $(nproc) cores, $(rustc --version | 
 
 self_check_runs=()
 for _ in 1 2 3 4 5; do
-  self_check_runs+=("$(time_ms "$bin" check stage1/src/main.vc)")
+  self_check_runs+=("$(time_ms "$bin" check compiler/src/main.vc)")
 done
 report "stage1 self check (median 5)" "$(median "${self_check_runs[@]}")" 500
 
 self_build_runs=()
 for _ in 1 2 3 4 5; do
-  self_build_runs+=("$(time_ms "$bin" build stage1/src/main.vc -o "$tmp/self-bin")")
+  self_build_runs+=("$(time_ms "$bin" build compiler/src/main.vc -o "$tmp/self-bin")")
 done
 report "stage1 self build (median 5)" "$(median "${self_build_runs[@]}")" 5000
 
@@ -103,22 +103,22 @@ for _ in 1 2 3 4 5; do
 done
 report "vice build hello.vc (median 5)" "$(median "${build_runs[@]}")" 150
 
-if [[ -f corpus/main.vc ]]; then
+if [[ -f bench/corpus/main.vc ]]; then
   ccheck_runs=()
   for _ in 1 2 3 4 5; do
-    ccheck_runs+=("$(time_ms "$bin" check corpus/main.vc)")
+    ccheck_runs+=("$(time_ms "$bin" check bench/corpus/main.vc)")
   done
   report "vice check corpus (median 5)" "$(median "${ccheck_runs[@]}")" 250
   cbuild_runs=()
   for _ in 1 2 3 4 5; do
-    cbuild_runs+=("$(time_ms "$bin" build corpus/main.vc -o "$tmp/corpus-bin")")
+    cbuild_runs+=("$(time_ms "$bin" build bench/corpus/main.vc -o "$tmp/corpus-bin")")
   done
   report "vice build corpus (median 5)" "$(median "${cbuild_runs[@]}")" 1000
 fi
 
 t_runs=()
 for _ in 1 2 3 4 5; do
-  t_runs+=("$(time_ms "$bin" test tests/golden/test_suite.vc)")
+  t_runs+=("$(time_ms "$bin" test tests/compiler/test_suite.vc)")
 done
 report "vice test golden suite (median 5)" "$(median "${t_runs[@]}")" 2000
 

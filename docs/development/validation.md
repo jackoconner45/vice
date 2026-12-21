@@ -36,8 +36,10 @@ If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
   formatting. Run full verification for compiler changes.
 - For ownership and backend changes, add native regression cases and run
   runtime benchmarks. Compare optimizations against the same baseline inputs.
+- Compiler module imports and reachability are checked by
+  `python3 tools/compiler_deps.py` inside the bootstrap gate.
 - Set `VICE_VERIFY_IR=1` on `build`, `run` or `test` to verify lowered IR
-  during development. `build/vice test stage1/src/main.vc` runs the verifier
+  during development. `build/vice test compiler/src/main.vc` runs the verifier
   self-tests; `./dev bootstrap` enables the verifier for the stage1 self-build,
   conformance and differential runs. Normal builds do not run it.
 - Before a release, run full verification, runtime benchmarks and an install

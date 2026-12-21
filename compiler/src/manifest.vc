@@ -160,4 +160,4 @@ fn manifest_details(start: String) -> Result<Manifest, String> {
         count = count + 1;
     }
     return Result::Err("no vice.toml manifest found");
-} // Recursive-descent parser for the Vice stage1 compiler.
+}

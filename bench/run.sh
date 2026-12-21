@@ -10,7 +10,7 @@ if [[ -n "${VICE:-}" ]]; then
 else
   cargo build --release --offline --quiet
   mkdir -p build
-  target/release/vice build stage1/src/main.vc -o build/vice
+  target/release/vice build compiler/src/main.vc -o build/vice
   VICE=build/vice
 fi
 tmp=$(mktemp -d)

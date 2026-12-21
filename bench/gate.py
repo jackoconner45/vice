@@ -65,7 +65,7 @@ def main():
         (ROOT / "build").mkdir(exist_ok=True)
         vice = str(ROOT / "build" / "vice")
         subprocess.run(
-            [str(ROOT / "target/release/vice"), "build", str(ROOT / "stage1/src/main.vc"), "-o", vice],
+            [str(ROOT / "target/release/vice"), "build", str(ROOT / "compiler/src/main.vc"), "-o", vice],
             cwd=ROOT,
             check=True,
         )

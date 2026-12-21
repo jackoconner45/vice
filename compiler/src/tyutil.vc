@@ -938,4 +938,4 @@ fn free_block(b: Block, bound: Vec<String>, out: Vec<FreeVar>) -> FreeBlockRes {
     return FreeBlockRes {
         bound: bnd, out: o
     };
-} // Small string/path helpers for the Vice stage1 compiler.
+}

@@ -4599,4 +4599,4 @@ fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOu
     return CheckOutput {
         ok: true, items: out_items, diags: c.diags
     };
-} // Diagnostics, spans, and line/column resolution for the Vice stage1 compiler.
+}

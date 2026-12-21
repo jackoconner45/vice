@@ -31,18 +31,18 @@ build_from_source() {
     cd "$root"
     cargo build --release --offline --quiet
     mkdir -p build
-    target/release/vice build stage1/src/main.vc -o build/vice
+    target/release/vice build compiler/src/main.vc -o build/vice
   )
 }
 
 bin_src="${VICE_BIN:-}"
 libs_src=""
 
-# Local checkout mode: script lives next to ../libs and ../stage1.
+# Local checkout mode: script lives next to ../libs and ../compiler.
 script_path="${BASH_SOURCE[0]:-}"
 if [[ -n "$script_path" && -f "$script_path" ]]; then
   local_root="$(cd "$(dirname "$script_path")/.." && pwd)"
-  if [[ -f "$local_root/libs/math.vc" && -f "$local_root/stage1/src/main.vc" ]]; then
+  if [[ -f "$local_root/libs/math.vc" && -f "$local_root/compiler/src/main.vc" ]]; then
     libs_src="$local_root/libs"
     if [[ -z "$bin_src" ]]; then
       if [[ -x "$local_root/build/vice" ]]; then
@@ -80,7 +80,7 @@ if [[ -z "$bin_src" || -z "$libs_src" ]]; then
       mkdir -p "$tmp/source"
       tar -xzf "$tmp/source.tar.gz" -C "$tmp/source"
       src_root="$(find "$tmp/source" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-      if [[ -z "$src_root" || ! -f "$src_root/stage1/src/main.vc" ]]; then
+      if [[ -z "$src_root" || ! -f "$src_root/compiler/src/main.vc" ]]; then
         echo "install: downloaded archive did not contain a Vice source tree" >&2
         exit 2
       fi

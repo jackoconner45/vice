@@ -1412,4 +1412,4 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
     return LoadResult {
         ok: true, project: project, diags: Vec::new()
     };
-} // Vice stage1 compiler CLI.
+}

@@ -1,10 +1,10 @@
 # Self-hosting and the stage0 freeze
 
-[Stage1](../../stage1/src/main.vc) is the active compiler entry, with its
-implementation split across flat modules in [stage1/src/](../../stage1/src/).
+[Stage1](../../compiler/src/main.vc) is the active compiler entry, with its
+implementation split across flat modules in [compiler/src/](../../compiler/src/).
 The modules are loaded as sibling `.vc` files from the entry directory. The
 [frozen Rust compiler](../../src/) builds it offline and provides a
-comparison for the shared language subset. Make compiler changes in stage1.
+comparison for the shared language subset. Make compiler changes in compiler/.
 
 ## Build from a checkout
 
@@ -50,6 +50,23 @@ includes its process ID. Stage1 reads that name from its own binary and
 emits it in an assembly `.file` directive. Independent bootstraps can differ
 in ELF metadata. The tests compare selected behaviors. They do not prove
 correctness for every program.
+
+## Compiler source subset and stage1-only features
+
+The compiler source under `compiler/src/` must stay within the language
+subset accepted by frozen stage0 so the offline bootstrap and the
+byte-identical fixpoint remain valid. Tests for shared language behavior
+run in [conformance](../../scripts/conformance.sh) and the
+[stage0/stage1 differential suite](../../scripts/differential_test.sh).
+
+Language features supported only by the active compiler must not appear in
+`compiler/src/` until the maintainer approves a baseline update under
+[Changing the baseline](#changing-the-baseline). Test stage1-only language
+features with the active compiler in `tests/language/` or
+`tests/regression/`; do not add them to the stage0 differential suite.
+If a feature is needed in compiler source, either keep an equivalent
+frozen-stage0 subset or propose a baseline change with failing evidence
+and parity tests before using it.
 
 ## Changing the baseline
 

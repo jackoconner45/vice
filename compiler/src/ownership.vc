@@ -778,4 +778,4 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
         bi = bi + 1;
     }
     return f;
-} // --- Lowering from typed AST to IR -----------------------------------------
+}

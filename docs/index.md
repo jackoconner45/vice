@@ -14,7 +14,7 @@ for release boundaries and the [roadmap](../ROADMAP.md) for proposed work.
 
 | Question | Implementation | Evidence |
 |---|---|---|
-| What syntax is accepted? | [Parser](../stage1/src/parser.vc) and [checker](../stage1/src/checker.vc) | [Valid programs](../tests/golden/pass/) and [errors](../tests/golden/errors/) |
+| What syntax is accepted? | [Parser](../compiler/src/parser.vc) and [checker](../compiler/src/checker.vc) | [Valid programs](../tests/language/pass/) and [errors](../tests/diagnostics/errors/) |
 | Where does native code come from? | [Compiler architecture](architecture/compiler.md) and [native ABI](architecture/native-abi.md) | [Bootstrap chain](development/self-hosting.md) |
 | What does a library function do? | [Library sources](../libs/) | [Library tests](../tests/stdlib/test_suite.vc) |
 | What does compilation cost? | [Validation](development/validation.md) | [Compiler and bootstrap baseline](../bench/results/COMPILER.md) |

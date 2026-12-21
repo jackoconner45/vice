@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject encoded instruction templates in stage1 compiler sources."""
+"""Reject encoded instruction templates in compiler sources."""
 import re
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ PATTERN = re.compile(r'\.(?:ascii|short|long|byte)\b')
 
 def main():
     bad = []
-    for path in sorted(Path('stage1/src').glob('*.vc')):
+    for path in sorted(Path('compiler/src').glob('*.vc')):
         text = path.read_text()
         for match in PATTERN.finditer(text):
             line = text.count('\n', 0, match.start()) + 1

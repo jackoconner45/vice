@@ -304,4 +304,4 @@ fn dummy_expr() -> Expr {
             start: 0, end: 0
         }, ty: Ty::Unit
     };
-} // Stage1 x86-64 native backend: IR -> assembly, assemble with `as`, link with `cc`.
+}

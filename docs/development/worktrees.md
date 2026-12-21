@@ -81,4 +81,4 @@ merge ID. Review and test the result, then integrate the rollback like any
 other task. This preserves later history. Resolve any dependencies on the
 reverted behavior before merging.
 
-Run `bash tests/worktrees.sh` to exercise the helper in a disposable repository.
+Run `bash tests/integration/worktrees.sh` to exercise the helper in a disposable repository.

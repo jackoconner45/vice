@@ -1,7 +1,7 @@
 # Stage1 compiler
 
 The active compiler is a set of flat modules in
-[stage1/src/](../../stage1/src/), with [main.vc](../../stage1/src/main.vc) as
+[compiler/src/](../../compiler/src/), with [main.vc](../../compiler/src/main.vc) as
 the entry wrapper. The modules group the frontend (`loader`, `lexer`,
 `parser`, `ast`, `diag`, `format`), checking (`checker`, `checkstate`,
 `generics`, `traits`, `tyutil`), typed IR and analysis (`ir`, `liveness`,
@@ -42,8 +42,8 @@ and statically selected implementation methods. Reachability here follows
 references in checked bodies, independent of which branches run at runtime.
 An unused body can contain a type error that goes undiagnosed. Parsing,
 import resolution and declaration errors can still fail the project.
-See [test roots](../../tests/golden/cli/reach_test.vc) and
-[dead functions](../../tests/golden/cli/dead_roots.vc).
+See [test roots](../../tests/compiler/cli/reach_test.vc) and
+[dead functions](../../tests/compiler/cli/dead_roots.vc).
 
 `Ty` is a recursive value. `resolve_ty` in `generics` resolves source names
 and substitutes type arguments. The checker uses argument and expected types
@@ -90,15 +90,15 @@ to check block, slot and instruction types plus path-sensitive ownership
 after lowering. The `verify` module runs all blocks to a fixed point and
 rejects invalid slot or type references, repeated consuming operands,
 state mismatch at joins and loop back edges, leaked owned slots and bad
-returns. Self-tests in `stage1/src/verify.vc` cover malformed IR, duplicate
+returns. Self-tests in `compiler/src/verify.vc` cover malformed IR, duplicate
 arguments, branch joins, loops, closures, mutation and early returns. The
 [bootstrap gate](../../scripts/bootstrap_gate.sh) enables the verifier for
 the stage1 self-build, conformance and differential runs. A missing
 duplication or misplaced drop can still escape golden tests in normal
 compilation. Check repeated operands, loops, early exits and nested writes
 in native execution. Start with the
-[aggregate and early return fixture](../../tests/golden/pass/v03_owned_aggregate_cow.vc)
-and [coverage map](../../tests/COVERAGE.md).
+[aggregate and early return fixture](../../tests/language/pass/v03_owned_aggregate_cow.vc)
+and [coverage map](../../tests/compiler/COVERAGE.md).
 
 ## Native output and runtime
 
