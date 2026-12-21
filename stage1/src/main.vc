@@ -252,11 +252,6 @@ enum ExprKind {
 struct Expr {
     kind: ExprKind, span: Span, ty: Ty,
 }
-fn expr_new(kind: ExprKind, span: Span) -> Expr {
-    return Expr {
-        kind: kind, span: span, ty: Ty::Unit
-    };
-}
 struct Func {
     name: String, type_params: Vec<TypeParam>, params: Vec<Param>, ret: Ty, body: Block, span: Span,
 }
@@ -305,7 +300,9 @@ fn empty_block() -> Block {
 }
 fn dummy_expr() -> Expr {
     return Expr {
-        kind: ExprKind::Int(0), span: span_new(0, 0), ty: Ty::Unit
+        kind: ExprKind::Int(0), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::Unit
     };
 } // Stage1 x86-64 native backend: IR -> assembly, assemble with `as`, link with `cc`.
 struct ClosureInfo {
@@ -4761,7 +4758,9 @@ fn dummy_struct_tmpl() -> StructDef {
     var tps: Vec<TypeParam> = Vec::new();
     var fs: Vec<Field> = Vec::new();
     return StructDef {
-        name: "", type_params: tps, fields: fs, span: span_new(0, 0)
+        name: "", type_params: tps, fields: fs, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn instantiate_enum(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -> StrRes {
@@ -4859,7 +4858,9 @@ fn dummy_enum_tmpl() -> EnumDef {
     var tps: Vec<TypeParam> = Vec::new();
     var vs: Vec<VariantDef> = Vec::new();
     return EnumDef {
-        name: "", type_params: tps, variants: vs, span: span_new(0, 0)
+        name: "", type_params: tps, variants: vs, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn instantiate_func(ck_in: Checker, base: String, args: Vec<Ty>, span: Span) -> StrRes {
@@ -4928,7 +4929,9 @@ fn dummy_func_tmpl() -> Func {
     var tps: Vec<TypeParam> = Vec::new();
     var params: Vec<Param> = Vec::new();
     return Func {
-        name: "", type_params: tps, params: params, ret: Ty::Unit, body: empty_block(), span: span_new(0, 0)
+        name: "", type_params: tps, params: params, ret: Ty::Unit, body: empty_block(), span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn reach_concrete(ck_in: Checker, name: String, span: Span) -> SigRes {
@@ -5301,12 +5304,16 @@ fn pat_enum_sub_at(p: Pattern, idx: i64) -> OptPattern {
                 };
             }
             return OptPattern {
-                has: false, pat: Pattern::Wild(span_new(0, 0))
+                has: false, pat: Pattern::Wild(Span {
+                    start: 0, end: 0
+                })
             };
         }
         _ => {
             return OptPattern {
-                has: false, pat: Pattern::Wild(span_new(0, 0))
+                has: false, pat: Pattern::Wild(Span {
+                    start: 0, end: 0
+                })
             };
         }
     }
@@ -6643,13 +6650,17 @@ fn check_trait_call(ck_in: Checker, trait_name: String, method: String, path_in:
 fn dummy_trait_tmpl() -> TraitDef {
     var ms: Vec<TraitMethod> = Vec::new();
     return TraitDef {
-        name: "", methods: ms, span: span_new(0, 0)
+        name: "", methods: ms, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_trait_method() -> TraitMethod {
     var ps: Vec<Param> = Vec::new();
     return TraitMethod {
-        name: "", params: ps, ret: Ty::Unit, span: span_new(0, 0)
+        name: "", params: ps, ret: Ty::Unit, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
@@ -6997,7 +7008,9 @@ fn check_enum_constructor(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Exp
 fn dummy_variant() -> VariantDef {
     var fs: Vec<Ty> = Vec::new();
     return VariantDef {
-        name: "", fields: fs, span: span_new(0, 0)
+        name: "", fields: fs, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn check_generic_call(ck_in: Checker, name: String, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
@@ -9080,7 +9093,9 @@ fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOu
                 }
             }
             Option::None => {
-                c = ck_push_diag(c, diag_new("E0102", "no `main` function found", span_new(0, 0)));
+                c = ck_push_diag(c, diag_new("E0102", "no `main` function found", Span {
+                    start: 0, end: 0
+                }));
             }
         }
     } else {
@@ -9169,11 +9184,6 @@ fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOu
 } // Diagnostics, spans, and line/column resolution for the Vice stage1 compiler.
 struct Span {
     start: i64, end: i64,
-}
-fn span_new(start: i64, end: i64) -> Span {
-    return Span {
-        start: start, end: end
-    };
 }
 struct LineCol {
     line: i64, col: i64,
@@ -12010,7 +12020,9 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> Lowere
     var iidx = 0;
     var iety = Ty::Unit;
     var ivec = false;
-    var isp = span_new(0, 0);
+    var isp = Span {
+        start: 0, end: 0
+    };
     match (step) {
         Step::Field(sf) => {
             is_field = true;
@@ -12886,11 +12898,15 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         let call = Expr {
             kind: ExprKind::Call(CallExpr {
                 path: path1, args: noargs
-            }), span: span_new(0, 0), ty: Ty::Unit
+            }), span: Span {
+                start: 0, end: 0
+            }, ty: Ty::Unit
         };
         push(stmts, Stmt::Expr(call));
         let msg = Expr {
-            kind: ExprKind::Str("ok " + te.display), span: span_new(0, 0), ty: Ty::String
+            kind: ExprKind::Str("ok " + te.display), span: Span {
+                start: 0, end: 0
+            }, ty: Ty::String
         };
         var path2: Vec<String> = Vec::new();
         push(path2, "print");
@@ -12899,13 +12915,17 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         let pr = Expr {
             kind: ExprKind::Call(CallExpr {
                 path: path2, args: args2
-            }), span: span_new(0, 0), ty: Ty::Unit
+            }), span: Span {
+                start: 0, end: 0
+            }, ty: Ty::Unit
         };
         push(stmts, Stmt::Expr(pr));
         ti = ti + 1;
     }
     let summary = Expr {
-        kind: ExprKind::Str(to_string(len(tests)) + " tests passed"), span: span_new(0, 0), ty: Ty::String
+        kind: ExprKind::Str(to_string(len(tests)) + " tests passed"), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::String
     };
     var path3: Vec<String> = Vec::new();
     push(path3, "print");
@@ -12914,7 +12934,9 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
     let pr2 = Expr {
         kind: ExprKind::Call(CallExpr {
             path: path3, args: args3
-        }), span: span_new(0, 0), ty: Ty::Unit
+        }), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::Unit
     };
     push(stmts, Stmt::Expr(pr2));
     var empty_tp: Vec<TypeParam> = Vec::new();
@@ -12922,7 +12944,9 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
     let harness = Func {
         name: "main", type_params: empty_tp, params: empty_params, ret: Ty::Unit, body: Block {
             stmts: stmts
-        }, span: span_new(0, 0),
+        }, span: Span {
+            start: 0, end: 0
+        },
     };
     let rf2 = lower_func(harness, ctx, lambda_counter, lambdas);
     lambdas = rf2.lambdas;
@@ -13207,7 +13231,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                         });
                     }
                     Option::None => {
-                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span_new(base + start, base + i)));
+                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", Span {
+                            start: base + start, end: base + i
+                        }));
                         ndiags = ndiags + 1;
                     }
                 }
@@ -13218,7 +13244,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                     });
                 } else {
                     let text = slice(src, start, i);
-                    push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(base + start, base + i)));
+                    push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", Span {
+                        start: base + start, end: base + i
+                    }));
                     ndiags = ndiags + 1;
                 }
             }
@@ -13277,7 +13305,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                         }
                     }
                     if (!closed) {
-                        push(diags, diag_new("E0002", "unterminated block comment", span_new(base + start, base + len(src))));
+                        push(diags, diag_new("E0002", "unterminated block comment", Span {
+                            start: base + start, end: base + len(src)
+                        }));
                         ndiags = ndiags + 1;
                         stop = true;
                     }
@@ -13308,7 +13338,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                     closed = true;
                     scanning = false;
                 } else if (c == 10) {
-                    push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", span_new(base + start, base + i)));
+                    push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", Span {
+                        start: base + start, end: base + i
+                    }));
                     ndiags = ndiags + 1;
                     errored = true;
                     scanning = false;
@@ -13367,7 +13399,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                                 push(parts, slice(src, chunk_start, i));
                             }
                             let ch = slice(src, i + 1, i + 1 + utf8_len(byte_at(src, i + 1)));
-                            push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", span_new(base + i, base + i + 2)));
+                            push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", Span {
+                                start: base + i, end: base + i + 2
+                            }));
                             ndiags = ndiags + 1;
                             i = i + 2;
                             chunk_start = i;
@@ -13396,7 +13430,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
             }
             if (!errored) {
                 if (!closed) {
-                    push(diags, diag_new("E0004", "unterminated string literal", span_new(base + start, base + n)));
+                    push(diags, diag_new("E0004", "unterminated string literal", Span {
+                        start: base + start, end: base + n
+                    }));
                     ndiags = ndiags + 1;
                 } else {
                     var text_s = "";
@@ -13491,7 +13527,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
             } else {
                 let clen = utf8_len(b);
                 let ch = slice(src, i, i + clen);
-                push(diags, diag_new("E0001", "unexpected character `" + ch + "`", span_new(base + i, base + i + clen)));
+                push(diags, diag_new("E0001", "unexpected character `" + ch + "`", Span {
+                    start: base + i, end: base + i + clen
+                }));
                 ndiags = ndiags + 1;
                 i = i + clen;
             }
@@ -13564,12 +13602,16 @@ fn unshift_diag(d_in: Diag, base: i64) -> Diag {
         return d_in;
     }
     var d = d_in;
-    d.span = span_new(d.span.start - base, d.span.end - base);
+    d.span = Span {
+        start: d.span.start - base, end: d.span.end - base
+    };
     var labs: Vec<Label> = Vec::new();
     var i = 0;
     while (i<len(d.labels)) {
         var l = d.labels[i];
-        l.span = span_new(l.span.start - base, l.span.end - base);
+        l.span = Span {
+            start: l.span.start - base, end: l.span.end - base
+        };
         push(labs, l);
         i = i + 1;
     }
@@ -13577,7 +13619,9 @@ fn unshift_diag(d_in: Diag, base: i64) -> Diag {
     i = 0;
     while (i<len(d.fixits)) {
         var f = d.fixits[i];
-        f.span = span_new(f.span.start - base, f.span.end - base);
+        f.span = Span {
+            start: f.span.start - base, end: f.span.end - base
+        };
         push(fixs, f);
         i = i + 1;
     }
@@ -14588,7 +14632,9 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
                 }
             }
             if (!dep_ok) {
-                let d = diag_new("E0125", "dependency `" + dep + "` not found (looked for " + dep_path + ")", span_new(0, 0));
+                let d = diag_new("E0125", "dependency `" + dep + "` not found (looked for " + dep_path + ")", Span {
+                    start: 0, end: 0
+                });
                 var rd = resolve_diag(d, idx, entry_src);
                 if (len(diags)<20) {
                     push(diags, rd);
@@ -15764,40 +15810,52 @@ enum TopItem {
 fn dummy_use() -> UseDecl {
     var names: Vec<String> = Vec::new();
     return UseDecl {
-        module: "", names: names, span: span_new(0, 0)
+        module: "", names: names, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_func() -> Func {
     var tps: Vec<TypeParam> = Vec::new();
     var params: Vec<Param> = Vec::new();
     return Func {
-        name: "", type_params: tps, params: params, ret: Ty::Unit, body: empty_block(), span: span_new(0, 0)
+        name: "", type_params: tps, params: params, ret: Ty::Unit, body: empty_block(), span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_struct() -> StructDef {
     var tps: Vec<TypeParam> = Vec::new();
     var fields: Vec<Field> = Vec::new();
     return StructDef {
-        name: "", type_params: tps, fields: fields, span: span_new(0, 0)
+        name: "", type_params: tps, fields: fields, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_enum() -> EnumDef {
     var tps: Vec<TypeParam> = Vec::new();
     var variants: Vec<VariantDef> = Vec::new();
     return EnumDef {
-        name: "", type_params: tps, variants: variants, span: span_new(0, 0)
+        name: "", type_params: tps, variants: variants, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_trait() -> TraitDef {
     var methods: Vec<TraitMethod> = Vec::new();
     return TraitDef {
-        name: "", methods: methods, span: span_new(0, 0)
+        name: "", methods: methods, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_impl() -> ImplDef {
     var methods: Vec<Func> = Vec::new();
     return ImplDef {
-        trait_name: "", target_ty: Ty::Unit, methods: methods, span: span_new(0, 0)
+        trait_name: "", target_ty: Ty::Unit, methods: methods, span: Span {
+            start: 0, end: 0
+        }
     };
 }
 fn dummy_item() -> Item {
@@ -15809,7 +15867,9 @@ fn dummy_token() -> Token {
     };
 }
 fn dummy_pattern() -> Pattern {
-    return Pattern::Wild(span_new(0, 0));
+    return Pattern::Wild(Span {
+        start: 0, end: 0
+    });
 }
 fn dummy_stmt() -> Stmt {
     return Stmt::Expr(dummy_expr());
@@ -15818,7 +15878,9 @@ fn parser_new(toks: Vec<Token>) -> Parser {
     var tps: Vec<String> = Vec::new();
     var ds: Vec<Diag> = Vec::new();
     return Parser {
-        ntoks: len(toks), pos: 0, cur: toks[0].tag, diags: ds, failed: false, err: diag_new("E0010", "", span_new(0, 0)), type_params: tps, v_expr: dummy_expr(), v_stmt: dummy_stmt(), v_block: empty_block(),
+        ntoks: len(toks), pos: 0, cur: toks[0].tag, diags: ds, failed: false, err: diag_new("E0010", "", Span {
+            start: 0, end: 0
+        }), type_params: tps, v_expr: dummy_expr(), v_stmt: dummy_stmt(), v_block: empty_block(),
     };
 }
 fn p_peek(p: Parser, toks: Vec<Token>) -> Token {
@@ -15850,7 +15912,9 @@ fn p_cur_desc(p: Parser, toks: Vec<Token>) -> String {
 }
 fn p_err_now(p: Parser, toks: Vec<Token>, msg: String) -> Diag {
     let tk = toks[p.pos];
-    return diag_new("E0010", msg, span_new(tk.start, tk.end));
+    return diag_new("E0010", msg, Span {
+        start: tk.start, end: tk.end
+    });
 }
 fn p_fail_expr(p_in: Parser, d: Diag) -> Parser {
     var p = p_set_fail(p_in, d);
@@ -15970,10 +16034,14 @@ fn p_expect(p_in: Parser, toks: Vec<Token>, tag: i64, what: String) -> PToken {
     }
     let tok = p_peek(p_in, toks);
     let cur_tag = p_in.cur;
-    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(cur_tag, tok.sval), span_new(tok.start, tok.end));
+    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(cur_tag, tok.sval), Span {
+        start: tok.start, end: tok.end
+    });
     if (tag == 31) {
         let pos = tok.start;
-        d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
+        d = diag_with_fixit(d, fixit_new(Span {
+            start: pos, end: pos
+        }, ";", "insert `;`"));
     }
     return PToken {
         p: p_set_fail(p_in, d), val: dummy_token()
@@ -15985,10 +16053,14 @@ fn p_require(p_in: Parser, toks: Vec<Token>, tag: i64, what: String) -> Parser {
     }
     let tok = p_peek(p_in, toks);
     let cur_tag = p_in.cur;
-    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(cur_tag, tok.sval), span_new(tok.start, tok.end));
+    var d = diag_new("E0010", "expected " + what + ", found " + tok_describe(cur_tag, tok.sval), Span {
+        start: tok.start, end: tok.end
+    });
     if (tag == 31) {
         let pos = tok.start;
-        d = diag_with_fixit(d, fixit_new(span_new(pos, pos), ";", "insert `;`"));
+        d = diag_with_fixit(d, fixit_new(Span {
+            start: pos, end: pos
+        }, ";", "insert `;`"));
     }
     return p_set_fail(p_in, d);
 }
@@ -15996,13 +16068,17 @@ fn p_expect_ident(p_in: Parser, toks: Vec<Token>, what: String) -> PIdentSpan {
     if (p_in.cur != 4) {
         let d = p_err_now(p_in, toks, "expected " + what + ", found " + p_cur_desc(p_in, toks));
         return PIdentSpan {
-            p: p_set_fail(p_in, d), val: "", span: span_new(0, 0)
+            p: p_set_fail(p_in, d), val: "", span: Span {
+                start: 0, end: 0
+            }
         };
     }
     let pos = p_in.pos;
     let tk = toks[pos];
     return PIdentSpan {
-        p: p_skip(p_in, toks), val: tk.sval, span: span_new(tk.start, tk.end)
+        p: p_skip(p_in, toks), val: tk.sval, span: Span {
+            start: tk.start, end: tk.end
+        }
     };
 }
 fn parse_use(p_in: Parser, toks: Vec<Token>) -> PUse {
@@ -16074,7 +16150,9 @@ fn parse_use(p_in: Parser, toks: Vec<Token>) -> PUse {
     }
     return PUse {
         p: p, val: UseDecl {
-            module: __k20000_val, names: names, span: span_new(__h0_val.start, __h0_val.end)
+            module: __k20000_val, names: names, span: Span {
+                start: __h0_val.start, end: __h0_val.end
+            }
         }
     };
 }
@@ -16270,7 +16348,9 @@ fn parse_fn_decl(p_in: Parser, toks: Vec<Token>) -> PFunc {
     }
     return PFunc {
         p: p, val: Func {
-            name: __k20005_val, type_params: __k20006_val, params: __k20007_val, ret: ret, body: __k20009_val, span: span_new(__h3_val.start, __h3_val.end)
+            name: __k20005_val, type_params: __k20006_val, params: __k20007_val, ret: ret, body: __k20009_val, span: Span {
+                start: __h3_val.start, end: __h3_val.end
+            }
         },
     };
 }
@@ -16345,7 +16425,9 @@ fn parse_trait_decl(p_in: Parser, toks: Vec<Token>) -> PTrait {
             };
         }
         push(methods, TraitMethod {
-            name: __k20012_val, params: __k20013_val, ret: ret, span: span_new(__k20011_val.start, __k20011_val.end)
+            name: __k20012_val, params: __k20013_val, ret: ret, span: Span {
+                start: __k20011_val.start, end: __k20011_val.end
+            }
         });
     }
     p = p_require(p, toks, 25, "`}` after trait methods");
@@ -16356,7 +16438,9 @@ fn parse_trait_decl(p_in: Parser, toks: Vec<Token>) -> PTrait {
     }
     return PTrait {
         p: p, val: TraitDef {
-            name: __k20010_val, methods: methods, span: span_new(__h4_val.start, __h4_val.end)
+            name: __k20010_val, methods: methods, span: Span {
+                start: __h4_val.start, end: __h4_val.end
+            }
         }
     };
 }
@@ -16419,7 +16503,9 @@ fn parse_impl_decl(p_in: Parser, toks: Vec<Token>) -> PImpl {
     }
     return PImpl {
         p: p, val: ImplDef {
-            trait_name: join(__k20015_val, "::"), target_ty: __k20016_val, methods: methods, span: span_new(__h5_val.start, __h5_val.end)
+            trait_name: join(__k20015_val, "::"), target_ty: __k20016_val, methods: methods, span: Span {
+                start: __h5_val.start, end: __h5_val.end
+            }
         },
     };
 }
@@ -16432,7 +16518,9 @@ fn parse_path(p_in: Parser, toks: Vec<Token>, what: String) -> PPath {
     if (p.failed) {
         var empty: Vec<String> = Vec::new();
         return PPath {
-            p: p, val: empty, span: span_new(0, 0)
+            p: p, val: empty, span: Span {
+                start: 0, end: 0
+            }
         };
     }
     var path: Vec<String> = Vec::new();
@@ -16544,13 +16632,17 @@ fn parse_type(p_in: Parser, toks: Vec<Token>) -> PTy {
             got_int = true;
         }
         if (!got_int) {
-            let d = diag_new("E0111", "array length must be a non-negative integer literal", span_new(tk.start, tk.end));
+            let d = diag_new("E0111", "array length must be a non-negative integer literal", Span {
+                start: tk.start, end: tk.end
+            });
             return PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
         }
         if (lenv<0) {
-            let d = diag_new("E0111", "array length must be non-negative", span_new(tk.start, tk.end));
+            let d = diag_new("E0111", "array length must be non-negative", Span {
+                start: tk.start, end: tk.end
+            });
             return PTy {
                 p: p_set_fail(p, d), val: Ty::Unit
             };
@@ -16567,11 +16659,15 @@ fn parse_type(p_in: Parser, toks: Vec<Token>) -> PTy {
     }
     var path_len = 1;
     var name = "";
-    var pspan = span_new(0, 0);
+    var pspan = Span {
+        start: 0, end: 0
+    };
     if (p.cur == 4 && toks[p.pos + 1].tag != 30) {
         let tk = toks[p.pos];
         name = tk.sval;
-        pspan = span_new(tk.start, tk.end);
+        pspan = Span {
+            start: tk.start, end: tk.end
+        };
         p = p_skip(p, toks);
     } else {
         let pr = parse_path(p, toks, "a type");
@@ -16771,7 +16867,9 @@ fn parse_struct_decl(p_in: Parser, toks: Vec<Token>) -> PStruct {
     }
     return PStruct {
         p: p, val: StructDef {
-            name: __k20021_val, type_params: __k20022_val, fields: fields, span: span_new(__h11_val.start, __h11_val.end)
+            name: __k20021_val, type_params: __k20022_val, fields: fields, span: Span {
+                start: __h11_val.start, end: __h11_val.end
+            }
         },
     };
 }
@@ -16886,7 +16984,9 @@ fn parse_enum_decl(p_in: Parser, toks: Vec<Token>) -> PEnum {
     }
     return PEnum {
         p: p, val: EnumDef {
-            name: __k20026_val, type_params: __k20027_val, variants: variants, span: span_new(__h12_val.start, __h12_val.end)
+            name: __k20026_val, type_params: __k20027_val, variants: variants, span: Span {
+                start: __h12_val.start, end: __h12_val.end
+            }
         },
     };
 }
@@ -17051,7 +17151,9 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
             return p;
         }
         p.v_stmt = Stmt::If(IfStmt {
-            cond: __k20034_val, then: __k20035_val, els: __k20036_val, span: span_new(__h17_val.start, __h17_val.end)
+            cond: __k20034_val, then: __k20035_val, els: __k20036_val, span: Span {
+                start: __h17_val.start, end: __h17_val.end
+            }
         });
         return p;
     }
@@ -17082,7 +17184,9 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
             return p;
         }
         p.v_stmt = Stmt::While(WhileStmt {
-            cond: __k20037_val, body: __k20038_val, span: span_new(__h18_val.start, __h18_val.end)
+            cond: __k20037_val, body: __k20038_val, span: Span {
+                start: __h18_val.start, end: __h18_val.end
+            }
         });
         return p;
     }
@@ -17169,7 +17273,9 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
             return p;
         }
         p.v_stmt = Stmt::Match(MatchStmt {
-            scrutinee: __k20039_val, arms: arms, span: span_new(__h19_val.start, __h19_val.end)
+            scrutinee: __k20039_val, arms: arms, span: Span {
+                start: __h19_val.start, end: __h19_val.end
+            }
         });
         return p;
     }
@@ -17193,7 +17299,9 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
             return p;
         }
         p.v_stmt = Stmt::Return(ReturnStmt {
-            value: value, span: span_new(__h20_val.start, __h20_val.end)
+            value: value, span: Span {
+                start: __h20_val.start, end: __h20_val.end
+            }
         });
         return p;
     }
@@ -17219,7 +17327,9 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
             return p;
         }
         p.v_stmt = Stmt::Assign(AssignStmt {
-            target: __h21_val, value: __k20047_val, span: span_new(__k20046_val.start, __k20046_val.end)
+            target: __h21_val, value: __k20047_val, span: Span {
+                start: __k20046_val.start, end: __k20046_val.end
+            }
         });
         return p;
     }
@@ -17235,7 +17345,9 @@ fn parse_pattern(p_in: Parser, toks: Vec<Token>) -> PPat {
     var p = p_in;
     let t = toks[p.pos];
     let tag = p.cur;
-    let sp = span_new(t.start, t.end);
+    let sp = Span {
+        start: t.start, end: t.end
+    };
     if (tag == 4) {
         let name = t.sval;
         p = p_skip(p, toks);
@@ -17349,27 +17461,6 @@ fn parse_pattern(p_in: Parser, toks: Vec<Token>) -> PPat {
         };
     }
 }
-fn bin_prec_of(tag: i64) -> i64 {
-    if (tag<36 || tag> 49 || tag == 41) {
-        return 0;
-    }
-    if (tag == 48) {
-        return 2;
-    }
-    if (tag == 49) {
-        return 1;
-    }
-    if (tag == 42 || tag == 43) {
-        return 3;
-    }
-    if (tag == 44 || tag == 45 || tag == 46 || tag == 47) {
-        return 4;
-    }
-    if (tag == 36 || tag == 37) {
-        return 5;
-    }
-    return 6;
-}
 fn parse_bin_expr(p_in: Parser, toks: Vec<Token>, min_prec: i64) -> Parser {
     var p = p_in;
     if (p.cur == 37 || p.cur == 50) {
@@ -17384,7 +17475,22 @@ fn parse_bin_expr(p_in: Parser, toks: Vec<Token>, min_prec: i64) -> Parser {
     var looping = true;
     while (looping) {
         let btag = p.cur;
-        let bprec = bin_prec_of(btag);
+        var bprec = 0;
+        if (btag >= 36 && btag <= 49 && btag != 41) {
+            if (btag == 48) {
+                bprec = 2;
+            } else if (btag == 49) {
+                bprec = 1;
+            } else if (btag == 42 || btag == 43) {
+                bprec = 3;
+            } else if (btag >= 44 && btag <= 47) {
+                bprec = 4;
+            } else if (btag == 36 || btag == 37) {
+                bprec = 5;
+            } else {
+                bprec = 6;
+            }
+        }
         if (bprec == 0 || bprec<min_prec) {
             looping = false;
         } else {
@@ -17422,7 +17528,11 @@ fn parse_bin_expr(p_in: Parser, toks: Vec<Token>, min_prec: i64) -> Parser {
             if (p.failed) {
                 return p_empty_expr(p);
             }
-            lhs = expr_new(ExprKind::Binary(bop, lhs, __k20049_val), span_new(__k20048_val.start, __k20048_val.end));
+            lhs = Expr {
+                kind: ExprKind::Binary(bop, lhs, __k20049_val), span: Span {
+                    start: __k20048_val.start, end: __k20048_val.end
+                }, ty: Ty::Unit
+            };
         }
     }
     p.v_expr = lhs;
@@ -17439,8 +17549,12 @@ fn parse_unary(p_in: Parser, toks: Vec<Token>) -> Parser {
         if (p.failed) {
             return p_empty_expr(p);
         }
-        let sp = span_new(__h25_val.start, __k20050_val.span.end);
-        p.v_expr = expr_new(ExprKind::Unary(UnOp::Neg, __k20050_val), sp);
+        let sp = Span {
+            start: __h25_val.start, end: __k20050_val.span.end
+        };
+        p.v_expr = Expr {
+            kind: ExprKind::Unary(UnOp::Neg, __k20050_val), span: sp, ty: Ty::Unit
+        };
         return p;
     }
     if ((p.cur == 50)) {
@@ -17452,8 +17566,12 @@ fn parse_unary(p_in: Parser, toks: Vec<Token>) -> Parser {
         if (p.failed) {
             return p_empty_expr(p);
         }
-        let sp = span_new(__h26_val.start, __k20051_val.span.end);
-        p.v_expr = expr_new(ExprKind::Unary(UnOp::Not, __k20051_val), sp);
+        let sp = Span {
+            start: __h26_val.start, end: __k20051_val.span.end
+        };
+        p.v_expr = Expr {
+            kind: ExprKind::Unary(UnOp::Not, __k20051_val), span: sp, ty: Ty::Unit
+        };
         return p;
     }
     return parse_postfix(p, toks);
@@ -17473,8 +17591,12 @@ fn parse_postfix(p_in: Parser, toks: Vec<Token>) -> Parser {
         if ((p.cur == 35)) {
             let tr = p_bump(p, toks);
             p = tr.p;
-            let sp = span_new(e.span.start, tr.val.end);
-            e = expr_new(ExprKind::Try(e), sp);
+            let sp = Span {
+                start: e.span.start, end: tr.val.end
+            };
+            e = Expr {
+                kind: ExprKind::Try(e), span: sp, ty: Ty::Unit
+            };
         } else if ((p.cur == 34)) {
             p = p_skip(p, toks);
             let fr = p_expect_ident(p, toks, "field name");
@@ -17484,10 +17606,14 @@ fn parse_postfix(p_in: Parser, toks: Vec<Token>) -> Parser {
             if (p.failed) {
                 return p_empty_expr(p);
             }
-            let sp = span_new(e.span.start, __k20053_span.end);
-            e = expr_new(ExprKind::Field(FieldExpr {
-                base: e, field: __k20054_val
-            }), sp);
+            let sp = Span {
+                start: e.span.start, end: __k20053_span.end
+            };
+            e = Expr {
+                kind: ExprKind::Field(FieldExpr {
+                    base: e, field: __k20054_val
+                }), span: sp, ty: Ty::Unit
+            };
         } else if ((p.cur == 26)) {
             p = p_skip(p, toks);
             p = parse_bin_expr(p, toks, 1);
@@ -17501,10 +17627,14 @@ fn parse_postfix(p_in: Parser, toks: Vec<Token>) -> Parser {
             if (p.failed) {
                 return p_empty_expr(p);
             }
-            let sp = span_new(e.span.start, __k20056_val.end);
-            e = expr_new(ExprKind::Index(IndexExpr {
-                base: e, index: __k20055_val
-            }), sp);
+            let sp = Span {
+                start: e.span.start, end: __k20056_val.end
+            };
+            e = Expr {
+                kind: ExprKind::Index(IndexExpr {
+                    base: e, index: __k20055_val
+                }), span: sp, ty: Ty::Unit
+            };
         } else {
             looping = false;
         }
@@ -17519,13 +17649,19 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
     if (tag == 4) {
         let next_tag = toks[p.pos + 1].tag;
         if (next_tag != 30 && next_tag != 24 && next_tag != 22) {
-            let pspan = span_new(t.start, t.end);
+            let pspan = Span {
+                start: t.start, end: t.end
+            };
             let nm = t.sval;
             p = p_skip(p, toks);
-            p.v_expr = expr_new(ExprKind::Var(nm), pspan);
+            p.v_expr = Expr {
+                kind: ExprKind::Var(nm), span: pspan, ty: Ty::Unit
+            };
             return p;
         }
-        var pspan = span_new(t.start, t.end);
+        var pspan = Span {
+            start: t.start, end: t.end
+        };
         var path: Vec<String> = Vec::new();
         if (next_tag == 30) {
             let par = parse_path(p, toks, "identifier");
@@ -17576,10 +17712,14 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
             if (p.failed) {
                 return p_empty_expr(p);
             }
-            let end = span_new(pspan.start, __k20062_val.end);
-            p.v_expr = expr_new(ExprKind::StructLit(StructLit {
-                name: path[0], fields: fields
-            }), end);
+            let end = Span {
+                start: pspan.start, end: __k20062_val.end
+            };
+            p.v_expr = Expr {
+                kind: ExprKind::StructLit(StructLit {
+                    name: path[0], fields: fields
+                }), span: end, ty: Ty::Unit
+            };
             return p;
         }
         if ((p.cur == 22)) {
@@ -17605,23 +17745,35 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
             if (p.failed) {
                 return p_empty_expr(p);
             }
-            let call_span = span_new(pspan.start, __k20064_val.end);
-            p.v_expr = expr_new(ExprKind::Call(CallExpr {
-                path: path, args: args
-            }), call_span);
+            let call_span = Span {
+                start: pspan.start, end: __k20064_val.end
+            };
+            p.v_expr = Expr {
+                kind: ExprKind::Call(CallExpr {
+                    path: path, args: args
+                }), span: call_span, ty: Ty::Unit
+            };
             return p;
         }
         if (len(path) == 1) {
-            p.v_expr = expr_new(ExprKind::Var(path[0]), pspan);
+            p.v_expr = Expr {
+                kind: ExprKind::Var(path[0]), span: pspan, ty: Ty::Unit
+            };
             return p;
         }
-        p.v_expr = expr_new(ExprKind::Path(path), pspan);
+        p.v_expr = Expr {
+            kind: ExprKind::Path(path), span: pspan, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 1) {
         let v = t.ival;
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         p = p_skip(p, toks);
-        p.v_expr = expr_new(ExprKind::Int(v), span);
+        p.v_expr = Expr {
+            kind: ExprKind::Int(v), span: span, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 22) {
         p = p_skip(p, toks);
@@ -17638,28 +17790,46 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
         return p;
     } else if (tag == 3) {
         let s = t.sval;
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         p = p_skip(p, toks);
-        p.v_expr = expr_new(ExprKind::Str(s), span);
+        p.v_expr = Expr {
+            kind: ExprKind::Str(s), span: span, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 12) {
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         p = p_skip(p, toks);
-        p.v_expr = expr_new(ExprKind::Bool(true), span);
+        p.v_expr = Expr {
+            kind: ExprKind::Bool(true), span: span, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 13) {
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         p = p_skip(p, toks);
-        p.v_expr = expr_new(ExprKind::Bool(false), span);
+        p.v_expr = Expr {
+            kind: ExprKind::Bool(false), span: span, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 26) {
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         p = p_skip(p, toks);
         if ((p.cur == 27)) {
             let close = p_bump(p, toks);
             p = close.p;
             var empty: Vec<Expr> = Vec::new();
-            p.v_expr = expr_new(ExprKind::ArrayLit(empty), span_new(span.start, close.val.end));
+            p.v_expr = Expr {
+                kind: ExprKind::ArrayLit(empty), span: Span {
+                    start: span.start, end: close.val.end
+                }, ty: Ty::Unit
+            };
             return p;
         }
         p = parse_bin_expr(p, toks, 1);
@@ -17679,11 +17849,15 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
                 got_int = true;
             }
             if (!got_int) {
-                let d = diag_new("E0010", "array repeat count must be an integer literal", span_new(tk.start, tk.end));
+                let d = diag_new("E0010", "array repeat count must be an integer literal", Span {
+                    start: tk.start, end: tk.end
+                });
                 return p_fail_expr(p, d);
             }
             if (count<0) {
-                let d = diag_new("E0010", "array repeat count must be non-negative", span_new(tk.start, tk.end));
+                let d = diag_new("E0010", "array repeat count must be non-negative", Span {
+                    start: tk.start, end: tk.end
+                });
                 return p_fail_expr(p, d);
             }
             let close = p_expect(p, toks, 27, "`]` after array repeat");
@@ -17692,7 +17866,11 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
             if (p.failed) {
                 return p_empty_expr(p);
             }
-            p.v_expr = expr_new(ExprKind::ArrayRepeat(__h32_val, count), span_new(span.start, __k20066_val.end));
+            p.v_expr = Expr {
+                kind: ExprKind::ArrayRepeat(__h32_val, count), span: Span {
+                    start: span.start, end: __k20066_val.end
+                }, ty: Ty::Unit
+            };
             return p;
         }
         var elems: Vec<Expr> = Vec::new();
@@ -17717,10 +17895,16 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
         if (p.failed) {
             return p_empty_expr(p);
         }
-        p.v_expr = expr_new(ExprKind::ArrayLit(elems), span_new(span.start, __k20068_val.end));
+        p.v_expr = Expr {
+            kind: ExprKind::ArrayLit(elems), span: Span {
+                start: span.start, end: __k20068_val.end
+            }, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 5) {
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         p = p_skip(p, toks);
         let pr = parse_params(p, toks);
         let __h28_val = pr.val;
@@ -17745,16 +17929,22 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
             return p_empty_expr(p);
         }
         var caps: Vec<Capture> = Vec::new();
-        p.v_expr = expr_new(ExprKind::Closure(ClosureExpr {
-            params: __h28_val, ret: ret, body: __k20058_val, captures: caps
-        }), span);
+        p.v_expr = Expr {
+            kind: ExprKind::Closure(ClosureExpr {
+                params: __h28_val, ret: ret, body: __k20058_val, captures: caps
+            }), span: span, ty: Ty::Unit
+        };
         return p;
     } else if (tag == 2) {
-        let span = span_new(t.start, t.end);
+        let span = Span {
+            start: t.start, end: t.end
+        };
         match (to_f64(t.sval)) {
             Option::Some(v) => {
                 p = p_skip(p, toks);
-                p.v_expr = expr_new(ExprKind::Float(v), span);
+                p.v_expr = Expr {
+                    kind: ExprKind::Float(v), span: span, ty: Ty::Unit
+                };
                 return p;
             }
             Option::None => {
