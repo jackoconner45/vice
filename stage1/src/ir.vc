@@ -1,5 +1,4 @@
 use ast::{BinOp, Block, CallExpr, Capture, Expr, ExprKind, Field, Func, Item, Param, Pattern, Stmt, StructLit, Ty, TypeParam, UnOp};
-use checker::{block};
 use diag::{Span};
 use tyutil::{is_builtin_fn, is_mutating_builtin};
 struct IrVariant {
