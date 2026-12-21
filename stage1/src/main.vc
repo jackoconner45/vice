@@ -14502,7 +14502,6 @@ fn libs_root() -> String {
 }
 fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_libs: bool, want_lines: bool) -> LoadResult {
     let dir = path_dirname(entry);
-    let libs_dir = libs_root();
     let entry_name = path_stem(entry);
     let er = parse_src(entry_src, 0, want_lines);
     if (len(er.diags)> 0) {
@@ -14517,6 +14516,27 @@ fn load_project(entry: String, entry_src: String, deps: Vec<String>, restrict_li
             ok: false, project: empty_project(), diags: diags
         };
     }
+    if (len(er.program.uses) == 0 && len(deps) == 0) {
+        var files0: Vec<FileSrc> = Vec::new();
+        var ascii0 = false;
+        if (er.all_ascii) {
+            ascii0 = true;
+        }
+        push(files0, FileSrc {
+            path: entry, src: entry_src, base: 0, end: len(entry_src) + 1, lines: er.lines, all_ascii: ascii0,
+        });
+        let prog0 = er.program;
+        return LoadResult {
+            ok: true, project: Project {
+                program: Program {
+                    items: prog0.items, uses: Vec::new()
+                }, sources: SourceMap {
+                    files: files0
+                },
+            }, diags: Vec::new()
+        };
+    }
+    let libs_dir = libs_root();
     var names: Vec<String> = Vec::new();
     var paths: Vec<String> = Vec::new();
     var srcs: Vec<String> = Vec::new();
