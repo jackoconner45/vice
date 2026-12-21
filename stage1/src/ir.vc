@@ -405,20 +405,6 @@ fn set_has(s: Vec<i64>, x: i64) -> bool {
     }
     return false;
 }
-fn set_index(s: Vec<i64>, x: i64) -> i64 {
-    var i = 0;
-    while (i<len(s)) {
-        let v = s[i];
-        if (v == x) {
-            return i;
-        }
-        if (v> x) {
-            return- 1;
-        }
-        i = i + 1;
-    }
-    return- 1;
-}
 fn set_add(s: Vec<i64>, x: i64) -> Vec<i64> {
     let n = len(s);
     var i = 0;
@@ -430,6 +416,9 @@ fn set_add(s: Vec<i64>, x: i64) -> Vec<i64> {
     }
     var out = s;
     push(out, x);
+    if (i == n) {
+        return out;
+    }
     var j = n;
     while (j> i) {
         out[j] = out[j - 1];
@@ -439,19 +428,27 @@ fn set_add(s: Vec<i64>, x: i64) -> Vec<i64> {
     return out;
 }
 fn set_remove(s: Vec<i64>, x: i64) -> Vec<i64> {
-    let idx = set_index(s, x);
-    if (idx<0) {
-        return s;
-    }
-    var out = s;
-    let n = len(out);
-    var i = idx;
-    while (i + 1<n) {
-        out[i] = out[i + 1];
+    let n = len(s);
+    var i = 0;
+    while (i<n && s[i]<x) {
         i = i + 1;
     }
-    let ignored = pop(out);
-    return out;
+    if (i >= n || s[i] != x) {
+        return s;
+    }
+    if (i == n - 1) {
+        var out = s;
+        let ignored = pop(out);
+        return out;
+    }
+    var out2 = s;
+    var j = i;
+    while (j + 1<n) {
+        out2[j] = out2[j + 1];
+        j = j + 1;
+    }
+    let ignored2 = pop(out2);
+    return out2;
 }
 fn set_union(a: Vec<i64>, b: Vec<i64>) -> Vec<i64> {
     if (a == b) {
@@ -506,19 +503,22 @@ fn sort_i64(v: Vec<i64>) -> Vec<i64> {
 struct Liveness {
     live_in: Vec<Vec<i64>>, live_out: Vec<Vec<i64>>,
 }
-fn live_add_owned(f: IrFunc, slot: i64, live: Vec<i64>) -> Vec<i64> {
+fn live_add_owned(owned: Vec<i64>, slot: i64, live: Vec<i64>) -> Vec<i64> {
     var out = live;
-    if (f.owned[slot] != 0) {
+    if (owned[slot] != 0) {
         out = set_add(out, slot);
     }
     return out;
 }
-fn live_add_list(f: IrFunc, slots: Vec<i64>, live_in: Vec<i64>) -> Vec<i64> {
+fn live_add_list(owned: Vec<i64>, slots: Vec<i64>, live_in: Vec<i64>) -> Vec<i64> {
     var live = live_in;
     let n = len(slots);
     var i = 0;
     while (i<n) {
-        live = live_add_owned(f, slots[i], live);
+        let sl = slots[i];
+        if (owned[sl] != 0) {
+            live = set_add(live, sl);
+        }
         i = i + 1;
     }
     return live;
@@ -527,6 +527,16 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
     var live = live_in;
     let owned = f.owned;
     match (inst) {
+        Inst::ConstInt(_) => {
+        }
+        Inst::ConstFloat(_) => {
+        }
+        Inst::ConstBool(_) => {
+        }
+        Inst::ConstUnit(_) => {
+        }
+        Inst::Drop(_) => {
+        }
         Inst::ConstStr(c) => {
             if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
@@ -565,7 +575,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
-            live = live_add_list(f, c.args, live);
+            live = live_add_list(owned, c.args, live);
         }
         Inst::MutCall(c) => {
             if (owned[c.recv_out] != 0) {
@@ -574,36 +584,36 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
-            live = live_add_owned(f, c.recv_in, live);
-            live = live_add_list(f, c.args, live);
+            live = live_add_owned(owned, c.recv_in, live);
+            live = live_add_list(owned, c.args, live);
         }
         Inst::Print(p) => {
-            live = live_add_owned(f, p.arg, live);
+            live = live_add_owned(owned, p.arg, live);
         }
         Inst::LoadTag(c) => {
-            live = live_add_owned(f, c.obj, live);
+            live = live_add_owned(owned, c.obj, live);
         }
         Inst::LoadField(c) => {
             if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
-            live = live_add_owned(f, c.obj, live);
+            live = live_add_owned(owned, c.obj, live);
         }
         Inst::LoadIndex(c) => {
             if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
-            live = live_add_owned(f, c.obj, live);
+            live = live_add_owned(owned, c.obj, live);
         }
         Inst::StoreField(c) => {
             live = set_remove(live, c.dst);
-            live = live_add_owned(f, c.obj, live);
-            live = live_add_owned(f, c.value, live);
+            live = live_add_owned(owned, c.obj, live);
+            live = live_add_owned(owned, c.value, live);
         }
         Inst::StoreIndex(c) => {
             live = set_remove(live, c.dst);
-            live = live_add_owned(f, c.obj, live);
-            live = live_add_owned(f, c.value, live);
+            live = live_add_owned(owned, c.obj, live);
+            live = live_add_owned(owned, c.value, live);
         }
         Inst::MakeClosure(c) => {
             live = set_remove(live, c.dst);
@@ -619,24 +629,24 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             if (owned[c.dst] != 0) {
                 live = set_remove(live, c.dst);
             }
-            live = live_add_owned(f, c.closure, live);
-            live = live_add_list(f, c.args, live);
+            live = live_add_owned(owned, c.closure, live);
+            live = live_add_list(owned, c.args, live);
         }
         Inst::MakeStruct(c) => {
             live = set_remove(live, c.dst);
-            live = live_add_list(f, c.args, live);
+            live = live_add_list(owned, c.args, live);
         }
         Inst::MakeEnum(c) => {
             live = set_remove(live, c.dst);
-            live = live_add_list(f, c.args, live);
+            live = live_add_list(owned, c.args, live);
         }
         Inst::MakeArray(c) => {
             live = set_remove(live, c.dst);
-            live = live_add_list(f, c.elems, live);
+            live = live_add_list(owned, c.elems, live);
         }
         Inst::ArrayRepeat(c) => {
             live = set_remove(live, c.dst);
-            live = live_add_owned(f, c.elem, live);
+            live = live_add_owned(owned, c.elem, live);
         }
         Inst::Unary(u) => {
             if (owned[u.src] != 0) {
@@ -793,61 +803,6 @@ fn compute_liveness(f: IrFunc) -> Liveness {
         live_in: live_in, live_out: live_out
     };
 }
-struct BlockAfter {
-    flat: Vec<i64>, starts: Vec<i64>, lens: Vec<i64>,
-}
-fn block_after(f: IrFunc, live_out0: Vec<i64>, b: BasicBlock) -> BlockAfter {
-    var live = live_out0;
-    match (b.terminator) {
-        Option::Some(t) => {
-            match (t) {
-                Terminator::Ret(rt) => {
-                    match (rt.value) {
-                        Option::Some(v) => {
-                            if (f.owned[v] != 0) {
-                                live = set_add(live, v);
-                            }
-                        }
-                        Option::None => {
-                        }
-                    }
-                }
-                _ => {
-                }
-            }
-        }
-        Option::None => {
-        }
-    }
-    let binsts = b.instructions;
-    let m = len(binsts);
-    var starts: Vec<i64> = Vec::with_capacity(m);
-    var lens: Vec<i64> = Vec::with_capacity(m);
-    var flat: Vec<i64> = Vec::new();
-    var prev = live_out0;
-    var has_prev = false;
-    var prev_start = 0;
-    var i = m - 1;
-    while (i >= 0) {
-        if (!has_prev || live != prev) {
-            prev_start = len(flat);
-            prev = live;
-            has_prev = true;
-            var k = 0;
-            while (k<len(live)) {
-                push(flat, live[k]);
-                k = k + 1;
-            }
-        }
-        push(starts, prev_start);
-        push(lens, len(live));
-        live = live_update(f, binsts[i], live);
-        i = i - 1;
-    }
-    return BlockAfter {
-        flat: flat, starts: starts, lens: lens
-    };
-}
 fn la_has(v: Vec<i64>, start: i64, n: i64, slot: i64) -> bool {
     var lo = start;
     var hi = start + n - 1;
@@ -935,6 +890,36 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
     var out = out_in;
     var inst = inst_in;
     match (inst_in) {
+        Inst::ConstInt(_) => {
+            push(out, inst);
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::ConstFloat(_) => {
+            push(out, inst);
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::ConstBool(_) => {
+            push(out, inst);
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::ConstUnit(_) => {
+            push(out, inst);
+            return TransRes {
+                f: f, out: out
+            };
+        }
+        Inst::Drop(_) => {
+            push(out, inst);
+            return TransRes {
+                f: f, out: out
+            };
+        }
         Inst::ConstStr(c) => {
             push(out, inst);
             if (!la_has(live_after, la_start, la_len, c.dst)) {
@@ -1395,16 +1380,6 @@ fn edge_drops(live_out: Vec<i64>, live_in: Vec<i64>, empty: Vec<i64>) -> Vec<i64
     }
     return drops;
 }
-fn blocks_set_insts(f_in: IrFunc, bi: i64, insts: Vec<Inst>) -> IrFunc {
-    var f = f_in;
-    var bs = f.blocks;
-    f.blocks = Vec::new();
-    var b = bs[bi];
-    b.instructions = insts;
-    bs[bi] = b;
-    f.blocks = bs;
-    return f;
-}
 fn blocks_set_term(f_in: IrFunc, bi: i64, term: Option<Terminator>) -> IrFunc {
     var f = f_in;
     var bs = f.blocks;
@@ -1505,20 +1480,13 @@ fn ownership_pass(f_in: IrFunc) -> IrFunc {
             }
         }
         let m = len(old);
-        var prev = live;
-        var has_prev = false;
-        var prev_start = 0;
         var si = m - 1;
         while (si >= 0) {
-            if (!has_prev || live != prev) {
-                prev_start = len(ba_flat);
-                prev = live;
-                has_prev = true;
-                var k = 0;
-                while (k<len(live)) {
-                    push(ba_flat, live[k]);
-                    k = k + 1;
-                }
+            let prev_start = len(ba_flat);
+            var k = 0;
+            while (k<len(live)) {
+                push(ba_flat, live[k]);
+                k = k + 1;
             }
             push(ba_starts, prev_start);
             push(ba_lens, len(live));
