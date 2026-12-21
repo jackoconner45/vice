@@ -5,11 +5,13 @@ struct Token {
     end: i64,
     ival: i64,
     sval: String,
+    tag: i64,
 }
 struct LexResult {
     tokens: Vec<Token>,
-    tags: Vec<i64>,
     diags: Vec<Diag>,
+    lines: Vec<i64>,
+    all_ascii: bool,
 }
 fn tok_describe(tag: i64, name: String) -> String {
     if (tag == 4) {
@@ -104,13 +106,19 @@ fn keyword_code(klen: i64, code: i64) -> i64 {
     }
     return 0;
 }
-fn lex(src: String) -> LexResult {
+fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
     let n = len(src);
     var i = 0;
-    var out: Vec<Token> = Vec::new();
-    var tagv: Vec<i64> = Vec::new();
+    var cap_est = n / 4 + 1;
+    var out: Vec<Token> = Vec::with_capacity(cap_est);
     var empty_s = "";
     var diags: Vec<Diag> = Vec::new();
+    var lines: Vec<i64> = Vec::new();
+    if (want_lines) {
+        lines = Vec::with_capacity(n / 32 + 16);
+        push(lines, 0);
+    }
+    var ascii = true;
     var ndiags = 0;
     var stop = false;
     var ctab: Vec<i64> = Vec::new();
@@ -166,14 +174,32 @@ fn lex(src: String) -> LexResult {
         let b = byte_at(src, i);
         let cls = ctab[b];
         if (cls == 1) {
-            i = i + 1;
-            var ws = true;
-            while (i<n && ws) {
-                let w = byte_at(src, i);
-                if (ctab[w] == 1) {
-                    i = i + 1;
-                } else {
-                    ws = false;
+            if (!want_lines) {
+                i = i + 1;
+                var ws0 = true;
+                while (i<n && ws0) {
+                    if (ctab[byte_at(src, i)] == 1) {
+                        i = i + 1;
+                    } else {
+                        ws0 = false;
+                    }
+                }
+            } else {
+                if (b == 10) {
+                    push(lines, i + 1);
+                }
+                i = i + 1;
+                var ws = true;
+                while (i<n && ws) {
+                    let w = byte_at(src, i);
+                    if (ctab[w] == 1) {
+                        if (w == 10) {
+                            push(lines, i + 1);
+                        }
+                        i = i + 1;
+                    } else {
+                        ws = false;
+                    }
                 }
             }
         } else if (cls == 2) {
@@ -200,14 +226,12 @@ fn lex(src: String) -> LexResult {
             if (kwi == 0) {
                 let text = slice(src, start, i);
                 push(out, Token {
-                    start: start, end: i, ival: 0, sval: text
+                    start: base + start, end: base + i, ival: 0, sval: text, tag: 4
                 });
-                push(tagv, 4);
             } else {
                 push(out, Token {
-                    start: start, end: i, ival: 0, sval: empty_s
+                    start: base + start, end: base + i, ival: 0, sval: empty_s, tag: kwi
                 });
-                push(tagv, kwi);
             }
         } else if (cls == 3) {
             let start = i;
@@ -255,24 +279,22 @@ fn lex(src: String) -> LexResult {
                 match (to_f64(text)) {
                     Option::Some(v) => {
                         push(out, Token {
-                            start: start, end: i, ival: 0, sval: text
+                            start: base + start, end: base + i, ival: 0, sval: text, tag: 2
                         });
-                        push(tagv, 2);
                     }
                     Option::None => {
-                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span_new(start, i)));
+                        push(diags, diag_new("E0003", "invalid float literal `" + text + "`", span_new(base + start, base + i)));
                         ndiags = ndiags + 1;
                     }
                 }
             } else {
                 if (!overflow) {
                     push(out, Token {
-                        start: start, end: i, ival: num, sval: empty_s
+                        start: base + start, end: base + i, ival: num, sval: empty_s, tag: 1
                     });
-                    push(tagv, 1);
                 } else {
                     let text = slice(src, start, i);
-                    push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(start, i)));
+                    push(diags, diag_new("E0003", "integer literal `" + text + "` is out of range for i64", span_new(base + start, base + i)));
                     ndiags = ndiags + 1;
                 }
             }
@@ -282,24 +304,56 @@ fn lex(src: String) -> LexResult {
                 let nx = byte_at(src, i + 1);
                 if (nx == 47) {
                     i = i + 2;
-                    while (i<n && byte_at(src, i) != 10) {
-                        i = i + 1;
+                    if (!want_lines) {
+                        while (i<n && byte_at(src, i) != 10) {
+                            i = i + 1;
+                        }
+                    } else {
+                        var lcont = true;
+                        while (i<n && lcont) {
+                            let lc = byte_at(src, i);
+                            if (lc == 10) {
+                                lcont = false;
+                            } else {
+                                if (lc >= 128) {
+                                    ascii = false;
+                                }
+                                i = i + 1;
+                            }
+                        }
                     }
                     is_comment = true;
                 } else if (nx == 42) {
                     let start = i;
                     i = i + 2;
                     var closed = false;
-                    while (i + 1<n && !closed) {
-                        if (byte_at(src, i) == 42 && byte_at(src, i + 1) == 47) {
-                            i = i + 2;
-                            closed = true;
-                        } else {
-                            i = i + 1;
+                    if (!want_lines) {
+                        while (i + 1<n && !closed) {
+                            if (byte_at(src, i) == 42 && byte_at(src, i + 1) == 47) {
+                                i = i + 2;
+                                closed = true;
+                            } else {
+                                i = i + 1;
+                            }
+                        }
+                    } else {
+                        while (i + 1<n && !closed) {
+                            let bc = byte_at(src, i);
+                            if (bc == 10) {
+                                push(lines, i + 1);
+                            } else if (bc >= 128) {
+                                ascii = false;
+                            }
+                            if (bc == 42 && byte_at(src, i + 1) == 47) {
+                                i = i + 2;
+                                closed = true;
+                            } else {
+                                i = i + 1;
+                            }
                         }
                     }
                     if (!closed) {
-                        push(diags, diag_new("E0002", "unterminated block comment", span_new(start, len(src))));
+                        push(diags, diag_new("E0002", "unterminated block comment", span_new(base + start, base + len(src))));
                         ndiags = ndiags + 1;
                         stop = true;
                     }
@@ -308,9 +362,8 @@ fn lex(src: String) -> LexResult {
             }
             if (!is_comment) {
                 push(out, Token {
-                    start: i, end: i + 1, ival: 0, sval: empty_s
+                    start: base + i, end: base + i + 1, ival: 0, sval: empty_s, tag: 39
                 });
-                push(tagv, 39);
                 i = i + 1;
             }
         } else if (cls == 4) {
@@ -331,7 +384,7 @@ fn lex(src: String) -> LexResult {
                     closed = true;
                     scanning = false;
                 } else if (c == 10) {
-                    push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", span_new(start, i)));
+                    push(diags, diag_new("E0004", "unterminated string literal (newline inside string)", span_new(base + start, base + i)));
                     ndiags = ndiags + 1;
                     errored = true;
                     scanning = false;
@@ -383,11 +436,14 @@ fn lex(src: String) -> LexResult {
                             i = i + 2;
                             chunk_start = i;
                         } else {
+                            if (want_lines && byte_at(src, i + 1) >= 128) {
+                                ascii = false;
+                            }
                             if (i> chunk_start) {
                                 push(parts, slice(src, chunk_start, i));
                             }
                             let ch = slice(src, i + 1, i + 1 + utf8_len(byte_at(src, i + 1)));
-                            push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", span_new(i, i + 2)));
+                            push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", span_new(base + i, base + i + 2)));
                             ndiags = ndiags + 1;
                             i = i + 2;
                             chunk_start = i;
@@ -396,10 +452,19 @@ fn lex(src: String) -> LexResult {
                 } else if (c<128) {
                     i = i + 1;
                 } else if (c >= 240) {
+                    if (want_lines) {
+                        ascii = false;
+                    }
                     i = i + 4;
                 } else if (c >= 224) {
+                    if (want_lines) {
+                        ascii = false;
+                    }
                     i = i + 3;
                 } else if (c >= 192) {
+                    if (want_lines) {
+                        ascii = false;
+                    }
                     i = i + 2;
                 } else {
                     i = i + 1;
@@ -407,7 +472,7 @@ fn lex(src: String) -> LexResult {
             }
             if (!errored) {
                 if (!closed) {
-                    push(diags, diag_new("E0004", "unterminated string literal", span_new(start, n)));
+                    push(diags, diag_new("E0004", "unterminated string literal", span_new(base + start, base + n)));
                     ndiags = ndiags + 1;
                 } else {
                     var text_s = "";
@@ -417,9 +482,8 @@ fn lex(src: String) -> LexResult {
                         text_s = join(parts, "");
                     }
                     push(out, Token {
-                        start: start, end: i, ival: 0, sval: text_s
+                        start: base + start, end: base + i, ival: 0, sval: text_s, tag: 3
                     });
-                    push(tagv, 3);
                 }
             }
         } else {
@@ -498,23 +562,21 @@ fn lex(src: String) -> LexResult {
             }
             if (ptag> 0) {
                 push(out, Token {
-                    start: start, end: i, ival: 0, sval: empty_s
+                    start: base + start, end: base + i, ival: 0, sval: empty_s, tag: ptag
                 });
-                push(tagv, ptag);
             } else {
                 let clen = utf8_len(b);
                 let ch = slice(src, i, i + clen);
-                push(diags, diag_new("E0001", "unexpected character `" + ch + "`", span_new(i, i + clen)));
+                push(diags, diag_new("E0001", "unexpected character `" + ch + "`", span_new(base + i, base + i + clen)));
                 ndiags = ndiags + 1;
                 i = i + clen;
             }
         }
     }
     push(out, Token {
-        start: len(src), end: len(src), ival: 0, sval: empty_s
+        start: base + len(src), end: base + len(src), ival: 0, sval: empty_s, tag: 51
     });
-    push(tagv, 51);
     return LexResult {
-        tokens: out, tags: tagv, diags: diags
+        tokens: out, diags: diags, lines: lines, all_ascii: ascii
     };
 }

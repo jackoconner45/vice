@@ -1,6 +1,6 @@
 // Vice stage1 compiler CLI.
 use diag::{Diag, diag_new, diag_to_json, diag_to_human};
-use loader::{load_project, LoadResult, SourceMap, source_resolve, source_combined};
+use loader::{load_project, LoadResult, SourceMap, source_resolve, source_combined, source_line_index};
 use checker::{check_full, CheckOutput, rsplit_dollar};
 use ir::{lower, lower_tests, TestEntry, IrProgram};
 use backend::{backend_build};
@@ -128,7 +128,7 @@ fn replace_dollar(s: String) -> String {
     }
     return join(parts, "");
 }
-fn load_entry(path: String, src: String) -> LoadResult {
+fn load_entry(path: String, src: String, want_lines: bool) -> LoadResult {
     var deps: Vec<String> = Vec::new();
     var restrict_libs = false;
     match (manifest_details(path_dirname(path))) {
@@ -139,22 +139,25 @@ fn load_entry(path: String, src: String) -> LoadResult {
         Result::Err(_) => {
         }
     }
-    return load_project(path, src, deps, restrict_libs);
+    return load_project(path, src, deps, restrict_libs, want_lines);
 }
 fn build_executable(path: String, src: String, out: String, json: bool) -> i64 {
-    let lr = load_entry(path, src);
+    let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json);
         return 1;
     }
-    let cr = check_full(lr.project.program.items, true);
-    print_resolved(lr.project.sources, cr.diags, json);
+    let sm = lr.project.sources;
+    let items = lr.project.program.items;
+    let cr = check_full(items, true);
+    print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
     }
     let irp = lower(cr.items);
-    let csrc = source_combined(lr.project.sources);
-    let br = backend_build(irp, csrc, out);
+    let csrc = source_combined(sm);
+    let cidx = source_line_index(sm);
+    let br = backend_build(irp, csrc, out, cidx);
     if (!br.ok) {
         eprint("error: " + br.err);
         return 2;
@@ -162,13 +165,15 @@ fn build_executable(path: String, src: String, out: String, json: bool) -> i64 {
     return 0;
 }
 fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
-    let lr = load_entry(path, src);
+    let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json);
         return 1;
     }
-    let cr = check_full(lr.project.program.items, false);
-    print_resolved(lr.project.sources, cr.diags, json);
+    let sm = lr.project.sources;
+    let items = lr.project.program.items;
+    let cr = check_full(items, false);
+    print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
     }
@@ -196,12 +201,13 @@ fn prepare_test_exe(path: String, src: String, out: String, json: bool) -> i64 {
         i = i + 1;
     }
     if (len(tdiags)> 0) {
-        print_resolved(lr.project.sources, tdiags, json);
+        print_resolved(sm, tdiags, json);
         return 1;
     }
     let irp = lower_tests(cr.items, tests);
-    let csrc = source_combined(lr.project.sources);
-    let br = backend_build(irp, csrc, out);
+    let csrc = source_combined(sm);
+    let cidx = source_line_index(sm);
+    let br = backend_build(irp, csrc, out, cidx);
     if (!br.ok) {
         eprint("error: " + br.err);
         return 2;
@@ -474,13 +480,15 @@ fn main() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                let lr = load_entry(path, src);
+                let lr = load_entry(path, src, false);
                 if (!lr.ok) {
                     print_diags(lr.diags, json);
                     exit(1);
                 }
-                let cr = check_full(lr.project.program.items, true);
-                print_resolved(lr.project.sources, cr.diags, json);
+                let sm = lr.project.sources;
+                let items = lr.project.program.items;
+                let cr = check_full(items, true);
+                print_resolved(sm, cr.diags, json);
                 if (!cr.ok) {
                     exit(1);
                 }
