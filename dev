@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export CARGO_TARGET_DIR="$PWD/target" VICE_LIBS="$PWD/libs"
+unset STAGE0
+
+# Share the task lock when invoked directly from a checkout.
+if [[ -z ${VICE_TASK_ACTIVE:-} && -e .git ]]; then
+    exec 8>"$(git rev-parse --git-dir)/vice-run.lock"
+    flock 8
+fi
+
+run() {
+    local status
+    "$@" && return 0
+    status=$?
+    printf 'dev: command failed (%s):' "$status" >&2
+    printf ' %q' "$@" >&2
+    printf '\n' >&2
+    exit "$status"
+}
+
+usage() {
+    cat <<'HELP'
+Usage: ./dev COMMAND
+  build                       Build stage1 offline into build/vice
+  check                       Check stage1 formatting, types and hello.vc
+  test [SUITE]                all (default), language, stdlib, compiler, workflow
+  fmt [--check] [FILES...]    Format files or check only (default: stage1)
+  bootstrap                   Verify the freeze, fixpoint and conformance
+  bench compiler              Enforce the compile-time budgets
+  bench runtime [--record]    Compare with C, optionally update tracked results
+  verify [--quick]            Run CI checks or just the fast check
+  clean                       Remove compiler and benchmark executables
+HELP
+}
+
+invalid() {
+    usage >&2
+    exit 2
+}
+
+build() {
+    run mkdir -p build
+    run cargo build --release --offline --locked
+    run target/release/vice build stage1/src/main.vc -o build/vice
+}
+
+format() {
+    local check=()
+    if [[ ${1:-} == --check ]]; then check=(--check); shift; fi
+    if [[ $# == 0 ]]; then set -- stage1/src/*.vc; fi
+    local path
+    for path in "$@"; do
+        [[ "$path" != -* && -f "$path" ]] || { echo "Invalid format path: $path" >&2; exit 2; }
+    done
+    for path in "$@"; do run build/vice fmt "${check[@]}" "$path"; done
+}
+
+check() {
+    build
+    format --check
+    run build/vice check stage1/src/main.vc
+    run build/vice run hello.vc
+}
+
+workflow() {
+    run bash tests/ci.sh
+    run bash tests/worktrees.sh
+    run bash tests/dev.sh
+}
+
+bootstrap() {
+    run bash scripts/bootstrap_gate.sh
+}
+
+test_suite() {
+    case "$1" in
+        all) bootstrap; workflow ;;
+        language) build; run bash scripts/conformance.sh "$PWD/build/vice" ;;
+        stdlib) build; run build/vice test tests/stdlib/test_suite.vc ;;
+        compiler) bootstrap ;;
+        workflow) workflow ;;
+        *) invalid ;;
+    esac
+}
+
+clean() {
+    if [[ ! -L build && ! -L build/vice && -f build/vice ]]; then
+        run rm -- build/vice
+    fi
+    if [[ -L bench || -L bench/bin ]]; then return 0; fi
+    local path
+    for path in bench/bin/{list_sum,string_build,tree_fold,mut_loop}.{vice,c}; do
+        [[ ! -L "$path" && -f "$path" ]] || continue
+        run rm -- "$path"
+    done
+}
+
+command=${1:-}
+shift || true
+case "$command" in
+    build) [[ $# == 0 ]] || invalid; build ;;
+    check) [[ $# == 0 ]] || invalid; check ;;
+    test) [[ $# -le 1 ]] || invalid; test_suite "${1:-all}" ;;
+    fmt) build; format "$@" ;;
+    bootstrap) [[ $# == 0 ]] || invalid; bootstrap ;;
+    bench)
+        case "${1:-}" in
+            compiler)
+                [[ $# == 1 ]] || invalid
+                run bash scripts/compile_budget.sh --check
+                ;;
+            runtime)
+                shift
+                [[ $# == 0 || ( $# == 1 && $1 == --record ) ]] || invalid
+                run python3 bench/gate.py "$@"
+                ;;
+            *) invalid ;;
+        esac
+        ;;
+    clean) [[ $# == 0 ]] || invalid; clean ;;
+    verify)
+        if [[ $# == 1 && $1 == --quick ]]; then
+            check
+        else
+            [[ $# == 0 ]] || invalid
+            run python3 scripts/check_repo.py
+            check
+            test_suite all
+            run python3 scripts/check_docs.py
+            run bash scripts/compile_budget.sh --check
+            run python3 scripts/check_repo.py
+        fi
+        ;;
+    help|-h|--help) [[ $# == 0 ]] || invalid; usage ;;
+    *) invalid ;;
+esac

@@ -25,24 +25,13 @@ a prerequisite before starting dependent work.
 
 ## Build and validate
 
-```sh
-scripts/task build
-scripts/task run build/vice run hello.vc
-scripts/task run build/vice test tests/stdlib/test_suite.vc
-scripts/task test
-scripts/task run bash scripts/compile_budget.sh --check
-```
+Use `./dev build` and the checks described in [validation](validation.md).
+The entry point uses this worktree's build outputs and libraries. Rebuild after
+compiler edits. Run timing comparisons without competing workloads.
 
-`build` produces build/vice. Rebuild after compiler edits. `test` runs the
-bootstrap, formatting, conformance and differential gate from source. Use
-`run` for a single command and its arguments. Choose checks per AGENTS.md.
-Run timing comparisons without competing workloads.
-
-These commands use local target/, build/ and libs/ and serialize runs within
-one worktree. Do not nest task build, test or run commands. Worktrees can
-build and test in parallel. Stage1 creates a private directory per invocation
-even when called directly. Give simultaneous builds distinct final output
-paths. Programs that write files must also choose separate destinations.
+Worktrees can build and test in parallel. Stage1 creates a private directory per
+invocation. Give simultaneous builds distinct final output paths. Programs that
+write files must also choose separate destinations.
 
 ## Review and integrate
 

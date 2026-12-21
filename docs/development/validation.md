@@ -1,0 +1,36 @@
+# Validation
+
+Run `./dev` from the checkout root. Commands in the same checkout share a
+lock with `scripts/task`. Separate worktrees can validate in parallel.
+
+| Command | What it checks or changes |
+|---|---|
+| `./dev build` | Bootstrap `build/vice` offline using frozen stage0. |
+| `./dev check` or `./dev verify --quick` | Rebuild, check stage1 formatting and types, then run hello.vc. |
+| `./dev test` | Run the bootstrap gate and workflow tests. |
+| `./dev test language` | Run conformance, including diagnostics, library tests and examples. |
+| `./dev test stdlib` | Run the bundled library suite with this checkout's libraries. |
+| `./dev test compiler` or `./dev bootstrap` | Verify the freeze, fixpoint, formatting, file isolation, conformance and differential parity. |
+| `./dev test workflow` | Test CI guards, worktree management and the command wrapper. |
+| `./dev fmt [--check] [files...]` | Format selected files or check without writing. Defaults to stage1 sources. |
+| `./dev bench compiler` | Enforce the compile-time budgets. |
+| `./dev bench runtime` | Compare outputs, time and peak memory with C. Add `--record` only to update the tracked reports. |
+| `./dev verify` | Run the CI checks, including checkout cleanliness, quick checks, all tests, docs and compile budgets. |
+| `./dev clean` | Remove build/vice and known benchmark executables. Keep Cargo caches, local reports, profiles and scratch files. |
+
+## Choosing checks
+
+Use quick checks on uncommitted changes. Commit task files before full
+verification so the cleanliness guard can detect anything validation changes.
+If the freeze tag is missing, run `bash scripts/fetch_stage0.sh` first.
+
+- For documentation, run `./dev build` then `python3 scripts/check_docs.py`
+  to check local file links and typecheck standalone README examples.
+- For library changes, check formatting on affected files and run the
+  stdlib and language suites.
+- For syntax or diagnostics, cover valid and invalid input, JSON output and
+  formatting. Run full verification for compiler changes.
+- For ownership and backend changes, add native regression cases and run
+  runtime benchmarks. Compare optimizations against the same baseline inputs.
+- Before a release, run full verification, runtime benchmarks and an install
+  smoke test in a disposable environment. Measure timings without competing jobs.
