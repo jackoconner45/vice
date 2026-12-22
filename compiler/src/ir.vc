@@ -169,11 +169,11 @@ fn layouts_enum_payload_offset(l: Layouts, name: String, type_args: Vec<Ty>, var
     let ti = layouts_tagless_info(l, name, type_args);
     if (ti.has) {
         if (variant_idx == ti.payload_idx) {
-            return 16;
+            return 8;
         }
-        return 24;
+        return 16;
     }
-    return 24;
+    return 16;
 }
 fn call_borrows(callee: String) -> bool {
     return is_builtin_fn(callee) && !is_mutating_builtin(callee);
