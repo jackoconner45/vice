@@ -20,6 +20,22 @@ Revisit when a supported platform needs a different target or measured
 code quality justifies another backend within the
 [compile budget](performance.md). Preserve native execution coverage.
 
+## Stage0 baseline update for optimized codegen and runtime
+
+**Accepted for v0.7.** The accumulated execution and memory optimizations in
+`compiler/src/` change emitted instructions, object layouts, the calling
+convention and runtime helper bodies: compact headers for `String` and
+user-defined enums, the 80-byte `Map` with hash buckets, System V register
+arguments, `%rsp`-relative frames with callee-saved scalar slots, typed
+full-drop wrappers, inline allocation fast paths and peephole codegen.
+Frozen stage0 is the byte-parity oracle, so the maintainer approved
+refreshing it. `src/ir.rs` and `src/backend.rs` now implement the same
+layout, codegen and runtime behavior; the `stage0-freeze` tag moved to that
+commit and the pin in `scripts/fetch_stage0.sh` was updated. The full
+bootstrap fixpoint (`stage1 == stage2 == stage3`), conformance, differential
+parity and full verification pass. Future baseline changes still require the
+[approval process](../development/self-hosting.md#changing-the-baseline).
+
 ## Stage0 baseline update for iterative destruction
 
 **Accepted for v0.7.** Reliable deep destruction requires the runtime drop

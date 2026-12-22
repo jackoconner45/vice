@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The compiler backend retains the accumulated execution and memory
+  optimizations; the maintainer approved refreshing the frozen stage0 baseline
+  to match its codegen, layouts, calling convention and runtime helpers
+  ([native decision](docs/decisions/native.md#stage0-baseline-update-for-optimized-codegen-and-runtime)).
 - The bundled `net` library gains the remaining foundational protocol layers:
   socket readiness polling (`wait_readable`), random bytes, Base64 and SHA-1
   helpers, URL/query helpers, binary-safe `bytes_slice`, plain HTTP/1.1

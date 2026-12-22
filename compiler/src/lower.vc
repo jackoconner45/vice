@@ -421,6 +421,36 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             l = lower_expr(l, st.scrutinee);
             let scrut = l.r_val;
             let sty = st.scrutinee.ty;
+            var shared_tag =- 1;
+            if (len(st.arms)> 1) {
+                var sty_enum = false;
+                match (sty) {
+                    Ty::Enum(_, _) => {
+                        sty_enum = true;
+                    }
+                    _ => {
+                    }
+                }
+                var has_enum_pat = false;
+                var sai = 0;
+                while (sai<len(st.arms)) {
+                    match (st.arms[sai].pattern) {
+                        Pattern::Enum(_) => {
+                            has_enum_pat = true;
+                        }
+                        _ => {
+                        }
+                    }
+                    sai = sai + 1;
+                }
+                if (sty_enum && has_enum_pat) {
+                    l = l_alloc_slot(l, Ty::I64);
+                    shared_tag = l.r_val;
+                    l = l_emit(l, Inst::LoadTag(IrLoadTag {
+                        dst: shared_tag, obj: scrut
+                    }));
+                }
+            }
             l = l_new_block(l);
             let end_b = l.r_val;
             var fell_through = false;
@@ -442,7 +472,7 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
                     l = l_new_block(l);
                     let next_b = l.r_val;
                     l = l_push_scope_empty(l);
-                    l = lower_pattern_test(l, arm.pattern, scrut, sty, next_b);
+                    l = lower_pattern_test(l, arm.pattern, scrut, sty, next_b, shared_tag);
                     if (!l_terminated(l)) {
                         l = l_terminate(l, Terminator::Jmp(body_b));
                     }
@@ -652,7 +682,7 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> Lowere
     }
     return l;
 }
-fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_b: i64) -> Lowerer {
+fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_b: i64, top_tag: i64) -> Lowerer {
     var l = l_in;
     match (pat) {
         Pattern::Wild(_) => {
@@ -709,17 +739,20 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
                 }
             }
             let vi = l_enum_variant_index(l, ename, eargs, ep.variant);
-            l = l_alloc_slot(l, Ty::I64);
-            let __h15_slot = l.r_val;
-            l = l_emit(l, Inst::LoadTag(IrLoadTag {
-                dst: __h15_slot, obj: value
-            }));
+            var tag_slot = top_tag;
+            if (tag_slot<0) {
+                l = l_alloc_slot(l, Ty::I64);
+                tag_slot = l.r_val;
+                l = l_emit(l, Inst::LoadTag(IrLoadTag {
+                    dst: tag_slot, obj: value
+                }));
+            }
             l = l_alloc_slot(l, Ty::I64);
             let __k9017_slot = l.r_val;
             l = l_emit(l, Inst::ConstInt(IrConstInt {
                 dst: __k9017_slot, val: vi.idx
             }));
-            l = branch_eq(l, __h15_slot, __k9017_slot, Ty::I64, ep.span, fail_b);
+            l = branch_eq(l, tag_slot, __k9017_slot, Ty::I64, ep.span, fail_b);
             let base_off = layouts_enum_payload_offset(l.ctx.layouts, ename, eargs, vi.idx);
             var i = 0;
             while (i<len(ep.subs)) {
@@ -729,7 +762,7 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
                 l = l_emit(l, Inst::LoadField(IrLoadField {
                     dst: __k9018_slot, obj: value, offset: base_off + 8 * i, ty: fty
                 }));
-                l = lower_pattern_test(l, ep.subs[i], __k9018_slot, fty, fail_b);
+                l = lower_pattern_test(l, ep.subs[i], __k9018_slot, fty, fail_b, - 1);
                 i = i + 1;
             }
         }
