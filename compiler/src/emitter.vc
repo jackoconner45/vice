@@ -36,7 +36,6 @@ struct Emitter {
     byte_parts: Vec<String>,
     off_strs: Vec<String>,
     off_frags: Vec<String>,
-    base_frags: Vec<String>,
     dec_small: Vec<String>,
     str_count: i64,
     str_cap: i64,
@@ -58,14 +57,6 @@ struct Emitter {
     uses_extra: bool,
     env_json_lbl: String,
     res_id: i64,
-    c_valid: bool,
-    c_slot: i64,
-    c_nostore: i64,
-    c_nostore2: i64,
-    cur_slot_regs: Vec<i64>,
-    cur_unique: Vec<i64>,
-    ftids: Vec<Vec<i64>>,
-    func_ids: Map<String, i64>,
 }
 struct EStr {
     e: Emitter,
@@ -138,13 +129,10 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
     var co0: Vec<i64> = Vec::new();
     var cs0: Vec<Ty> = Vec::new();
     var ct0: Vec<i64> = Vec::new();
-    var csr0: Vec<i64> = Vec::new();
     var dec0: Vec<String> = Vec::new();
     var empty_strs: Vec<String> = Vec::new();
     var empty_tys: Vec<Ty> = Vec::new();
     var empty_i64s: Vec<i64> = Vec::new();
-    var ftids0: Vec<Vec<i64>> = Vec::new();
-    var func_ids: Map<String, i64> = Map::new();
     var fn_keys: Vec<String> = Vec::new();
     var fn_vals: Vec<String> = Vec::new();
     var fn_hashes: Vec<i64> = Vec::new();
@@ -160,7 +148,7 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
         d0 = d0 + 1;
     }
     var e = Emitter {
-        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_objs: ty_objs, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, base_frags: empty_strs, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, cur_slot_regs: csr0, cur_unique: empty_i64s, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_keys: fn_keys, fn_vals: fn_vals, fn_hashes: fn_hashes, fn_buckets: fn_buckets, fn_cap: 512, fn_count: 0, uses_extra: false, env_json_lbl: "", res_id: 0, c_valid: false, c_slot: 0, c_nostore: - 1, c_nostore2: - 1, ftids: ftids0, func_ids: func_ids,
+        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_objs: ty_objs, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_keys: fn_keys, fn_vals: fn_vals, fn_hashes: fn_hashes, fn_buckets: fn_buckets, fn_cap: 512, fn_count: 0, uses_extra: false, env_json_lbl: "", res_id: 0,
     };
     return e_register_ty(e, Ty::String);
 }
@@ -914,8 +902,7 @@ fn e_finish(e_in: Emitter) -> String {
         push(parts, rodata[i]);
         i = i + 1;
     }
-    push(parts, "\n.data\n.align 8\nvice_argc:;.quad 0x0\nvice_argv:;.quad 0x0\nvice_free_lists:;.skip 264\nvice_pool_cur:;.quad 0x0\nvice_pool_end:;.quad 0x0\nvice_drop_buf:;.quad 0x0\nvice_drop_cap:;.quad 0x0\nvice_drop_len:;.quad 0x0\nvice_drop_active:;.quad 0x0\n");
-    push(parts, "\n.section .bss\n.align 8\nvice_big_ptrs:;.skip 1024\nvice_big_bases:;.skip 1024\nvice_big_lens:;.skip 1024\nvice_big_sizes:;.skip 1024\n");
+    push(parts, "\n.data\n.align 8\nvice_argc:;.quad 0x0\nvice_argv:;.quad 0x0\nvice_free_lists:;.skip 264\nvice_pool_cur:;.quad 0x0\nvice_pool_end:;.quad 0x0\nvice_drop_head:;.quad 0x0\nvice_drop_active:;.quad 0x0\n");
     push(parts, "\n.section .note.GNU-stack,\"\",@progbits\n");
     return join(parts, "");
 }
