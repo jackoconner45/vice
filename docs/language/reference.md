@@ -290,5 +290,18 @@ character counts.
 | `read_byte(timeout_ms)` | Read one byte from stdin without buffering. Nonnegative timeouts wait that many milliseconds; negative timeouts wait indefinitely. Returns `0..255`, `-1` on timeout, `-2` on EOF and `-3` on read/poll error. |
 | `flush_stdout()` | Flush buffered standard output, returning unit. |
 | `term_cols()`, `term_rows()` | Query the terminal size with `TIOCGWINSZ`, falling back to 80 columns and 24 rows. Both return `i64`. |
+| `net_tcp_listen(host, port)`, `net_tcp_connect(host, port)` | Open a TCP listener or connection using system IPv4/IPv6/DNS resolution. Ports are `0..65535`; an empty `host` binds all interfaces. Both return `Result<i64, String>` with the socket descriptor. |
+| `net_tcp_accept(listener)` | Wait for one incoming TCP connection and return `Result<i64, String>` with the descriptor. |
+| `net_tcp_read(stream, max_bytes)` | Read up to `max_bytes` (clamped to 1 MiB) and return `Result<String, String>`; an empty string reports EOF. |
+| `net_tcp_write(stream, data)` | Send every byte of `data` without raising `SIGPIPE` and return `Result<i64, String>` with the count written. |
+| `net_tcp_close(stream)`, `net_tcp_port(stream)` | Close a descriptor, returning unit, or return its local bound port as `i64` (`-1` on error). |
+| `net_udp_bind(host, port)`, `net_udp_connect(host, port)` | Open a bound or connected UDP socket using IPv4/IPv6/DNS resolution and return `Result<i64, String>`. |
+| `net_udp_send(stream, data)`, `net_udp_recv(stream, max_bytes)` | Exchange one datagram on a connected UDP socket, returning `Result<i64, String>` or `Result<String, String>`. |
+| `net_udp_send_to(stream, host, port, data)`, `net_udp_recv_from(stream, max_bytes)` | Send a datagram to a resolved peer or receive one while recording the sender address. |
+| `net_udp_peer(stream)`, `net_udp_peer_port(stream)` | Return the numeric sender host (empty when unknown) and port (`-1` when unknown) from the most recent `net_udp_recv_from` on that descriptor. |
+| `net_resolve(host)` | Resolve a hostname or numeric address to newline-separated numeric IPv4/IPv6 addresses as `Result<String, String>`; an empty host is an error. |
+| `bytes_slice(s, start, end)` | Copy a byte range without UTF-8 boundary checks; invalid bounds trigger `E0702`. |
+| `net_poll_readable(stream, timeout_ms)` | Poll one descriptor for read readiness: returns `1` ready, `0` timeout, `-1` error; negative timeouts wait forever. |
+| `net_random_bytes(count)` | Return `count` random bytes from `getrandom` as `Result<String, String>`; negative counts fail. |
 | `exit(code)`, `exit_now(code)` | Terminate with the given integer status. Both count as terminating control flow. |
 | `assert(condition, message)`, `assert_eq(a, b, message)` | Abort with `E0703` and a string message on a false condition or unequal values. |

@@ -104,6 +104,32 @@ error; `term_cols`/`term_rows` issue `TIOCGWINSZ` (`0x5413`) on stdout then
 stdin. The implementation is deliberately POSIX/xterm-oriented and Linux
 x86-64-specific like the rest of the native runtime.
 
+## Network runtime helpers
+
+Stage1 appends the network helpers to the extra runtime block when a program
+uses the `net_*` builtins. TCP uses `vice_tcp_open`, `vice_tcp_accept`,
+`vice_tcp_read`, `vice_tcp_write`, `vice_tcp_close` and `vice_tcp_port`; UDP
+uses `vice_udp_open`, `vice_udp_send`, `vice_udp_recv`,
+`vice_udp_recv_from`, `vice_udp_send_to`, `vice_udp_peer` and
+`vice_udp_peer_port`; DNS uses `vice_dns_resolve`. They call libc socket
+functions (`getaddrinfo`, `socket`, `setsockopt`, `bind`, `listen`, `connect`,
+`accept`, `recv`, `send`, `sendto`, `recvfrom`, `getsockname`, `inet_ntop`,
+`close`, `freeaddrinfo`), so Linux resolves IPv4, IPv6 and DNS names through
+the system resolver. Listeners and bound UDP sockets set `SO_REUSEADDR`.
+Descriptors are plain `i64` values returned inside `Result` objects;
+`libs/net.vc` wraps them as `tcp_*`/`udp_*` helpers. TCP reads clamp to 1 MiB
+and writes use `MSG_NOSIGNAL` (`0x4000`) in a full-write loop; UDP datagrams
+clamp to 64 KiB, and `vice_udp_recv_from` stores the most recent sender's
+address and port in `.bss` for `udp_peer`/`udp_peer_port`. `vice_dns_resolve` collects numeric addresses with `inet_ntop` into a
+newline-separated string in a growth buffer. `net_misc_runtime` adds
+`vice_bytes_slice` (bounds-checked raw byte copy), `vice_poll_readable` (a
+single-descriptor `poll` using `POLLIN` and optional timeout), and
+`vice_random_bytes` (`getrandom` into a buffer returned as
+`Result<String, String>`). Base64, SHA-1, URL/query helpers, HTTP/1.1, SSE and
+WebSocket codecs live in `libs/net.vc` on top of these primitives. The frozen
+stage0 compiler source does not use these builtins, so the fixpoint is
+unchanged.
+
 ## Emitted assembly checks
 
 Generated assembly is checked through native execution in

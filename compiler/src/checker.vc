@@ -3044,6 +3044,87 @@ fn expect_ty(ck_in: Checker, func: String, what: String, actual: Ty, expected: T
         ck: ck_in, val: true
     };
 }
+fn check_net_host_port(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
+    var c = ck_in;
+    let ar = builtin_arity(c, name, args_in, 2, span);
+    c = ar.ck;
+    var args = ar.args;
+    if (!ar.ok) {
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    let s0 = args[0].span;
+    let s1 = args[1].span;
+    c = expr(c, args[0], Option::Some(Ty::String));
+    let e0 = c.v_expr;
+    args[0] = e0;
+    c = expr(c, args[1], Option::Some(Ty::I64));
+    let e1 = c.v_expr;
+    args[1] = e1;
+    let k0 = expect_ty(c, name, "host", e0.ty, Ty::String, s0);
+    c = k0.ck;
+    let k1 = expect_ty(c, name, "port", e1.ty, Ty::I64, s1);
+    c = k1.ck;
+    if (k0.val && k1.val) {
+        return ArgRes {
+            ck: c, args: args, ty: result_ty(Ty::I64, Ty::String)
+        };
+    }
+    return ArgRes {
+        ck: c, args: args, ty: Ty::Error
+    };
+}
+fn check_net_fd_result(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span, ret: Ty) -> ArgRes {
+    var c = ck_in;
+    let ar = builtin_arity(c, name, args_in, 1, span);
+    c = ar.ck;
+    var args = ar.args;
+    if (!ar.ok) {
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    let s0 = args[0].span;
+    c = expr(c, args[0], Option::Some(Ty::I64));
+    let e0 = c.v_expr;
+    args[0] = e0;
+    let k0 = expect_ty(c, name, "stream", e0.ty, Ty::I64, s0);
+    c = k0.ck;
+    if (k0.val) {
+        return ArgRes {
+            ck: c, args: args, ty: ret
+        };
+    }
+    return ArgRes {
+        ck: c, args: args, ty: Ty::Error
+    };
+}
+fn check_net_string_result(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
+    var c = ck_in;
+    let ar = builtin_arity(c, name, args_in, 1, span);
+    c = ar.ck;
+    var args = ar.args;
+    if (!ar.ok) {
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    let s0 = args[0].span;
+    c = expr(c, args[0], Option::Some(Ty::String));
+    let e0 = c.v_expr;
+    args[0] = e0;
+    let k0 = expect_ty(c, name, "host", e0.ty, Ty::String, s0);
+    c = k0.ck;
+    if (k0.val) {
+        return ArgRes {
+            ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+        };
+    }
+    return ArgRes {
+        ck: c, args: args, ty: Ty::Error
+    };
+}
 fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -> ArgRes {
     var c = ck_in;
     var args = args_in;
@@ -3247,6 +3328,42 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         let __k20045_val = k2.val;
         c = k2.ck;
         if (__k20043_val && __k20044_val && __k20045_val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::String
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "bytes_slice") {
+        let ar = builtin_arity(c, name, args, 3, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        c = expr(c, args[0], Option::Some(Ty::String));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        c = expr(c, args[2], Option::Some(Ty::I64));
+        let e2 = c.v_expr;
+        args[2] = e2;
+        let k0 = expect_ty(c, "bytes_slice", "string", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "bytes_slice", "start", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        let k2 = expect_ty(c, "bytes_slice", "end", e2.ty, Ty::I64, s2);
+        c = k2.ck;
+        if (k0.val && k1.val && k2.val) {
             return ArgRes {
                 ck: c, args: args, ty: Ty::String
             };
@@ -4267,6 +4384,282 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
         }
         return ArgRes {
             ck: c, args: args, ty: Ty::I64
+        };
+    }
+    if (name == "net_tcp_listen") {
+        return check_net_host_port(c, name, args, span);
+    }
+    if (name == "net_tcp_connect") {
+        return check_net_host_port(c, name, args, span);
+    }
+    if (name == "net_tcp_accept") {
+        return check_net_fd_result(c, name, args, span, result_ty(Ty::I64, Ty::String));
+    }
+    if (name == "net_tcp_read") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_tcp_read", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_tcp_read", "max_bytes", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_tcp_write") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::String));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_tcp_write", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_tcp_write", "data", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::I64, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_tcp_close") {
+        return check_net_fd_result(c, name, args, span, Ty::Unit);
+    }
+    if (name == "net_tcp_port") {
+        return check_net_fd_result(c, name, args, span, Ty::I64);
+    }
+    if (name == "net_udp_bind") {
+        return check_net_host_port(c, name, args, span);
+    }
+    if (name == "net_udp_connect") {
+        return check_net_host_port(c, name, args, span);
+    }
+    if (name == "net_udp_send") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::String));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_udp_send", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_udp_send", "data", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::I64, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_udp_recv") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_udp_recv", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_udp_recv", "max_bytes", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_udp_send_to") {
+        let ar = builtin_arity(c, name, args, 4, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        let s2 = args[2].span;
+        let s3 = args[3].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::String));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        c = expr(c, args[2], Option::Some(Ty::I64));
+        let e2 = c.v_expr;
+        args[2] = e2;
+        c = expr(c, args[3], Option::Some(Ty::String));
+        let e3 = c.v_expr;
+        args[3] = e3;
+        let k0 = expect_ty(c, "net_udp_send_to", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_udp_send_to", "host", e1.ty, Ty::String, s1);
+        c = k1.ck;
+        let k2 = expect_ty(c, "net_udp_send_to", "port", e2.ty, Ty::I64, s2);
+        c = k2.ck;
+        let k3 = expect_ty(c, "net_udp_send_to", "data", e3.ty, Ty::String, s3);
+        c = k3.ck;
+        if (k0.val && k1.val && k2.val && k3.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::I64, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_udp_recv_from") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_udp_recv_from", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_udp_recv_from", "max_bytes", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_udp_peer") {
+        return check_net_fd_result(c, name, args, span, Ty::String);
+    }
+    if (name == "net_udp_peer_port") {
+        return check_net_fd_result(c, name, args, span, Ty::I64);
+    }
+    if (name == "net_resolve") {
+        return check_net_string_result(c, name, args, span);
+    }
+    if (name == "net_poll_readable") {
+        let ar = builtin_arity(c, name, args, 2, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        let s1 = args[1].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        c = expr(c, args[1], Option::Some(Ty::I64));
+        let e1 = c.v_expr;
+        args[1] = e1;
+        let k0 = expect_ty(c, "net_poll_readable", "stream", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        let k1 = expect_ty(c, "net_poll_readable", "timeout_ms", e1.ty, Ty::I64, s1);
+        c = k1.ck;
+        if (k0.val && k1.val) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::I64
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
+    if (name == "net_random_bytes") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        c = ar.ck;
+        args = ar.args;
+        if (!ar.ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        c = expr(c, args[0], Option::Some(Ty::I64));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        let k0 = expect_ty(c, "net_random_bytes", "count", e0.ty, Ty::I64, s0);
+        c = k0.ck;
+        if (k0.val) {
+            return ArgRes {
+                ck: c, args: args, ty: result_ty(Ty::String, Ty::String)
+            };
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
         };
     }
     if (name == "exit_now") {

@@ -5216,6 +5216,13 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
         let stub = sr.lbl;
         return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + fgs[args[2] * 8 + 6] + ";leaq " + stub + "(%rip), %rcx;call vice_str_slice\n" + store_frag(e, dst));
     }
+    if (nl == 11 && nb == 98 && callee == "bytes_slice") {
+        let sr = make_error_stub(e, "E0702", "invalid byte slice", "invalid byte slice", span);
+        e = sr.e;
+        let stub = sr.lbl;
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + fgs[args[2] * 8 + 6] + ";leaq " + stub + "(%rip), %rcx;call vice_bytes_slice\n" + fgs[dst * 8 + 1]);
+    }
     if (nl == 4 && nb == 106 && callee == "join") {
         return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";call vice_str_join\n" + store_frag(e, dst));
     }
@@ -5348,6 +5355,78 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
     if (nl == 9 && nb == 116 && callee == "term_rows") {
         e.uses_extra = true;
         return e_push_text(e, "call   vice_term_rows\n" + store_frag(e, dst));
+    }
+    if (nl == 14 && nb == 110 && callee == "net_tcp_listen") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "mov    $1,%ecx;call vice_tcp_open\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 15 && nb == 110 && callee == "net_tcp_connect") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "xor    %ecx,%ecx;call vice_tcp_open\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 14 && nb == 110 && callee == "net_tcp_accept") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + ops_id_frag(e, dst_tid) + "call vice_tcp_accept\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_tcp_read") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "call vice_tcp_read\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 13 && nb == 110 && callee == "net_tcp_write") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "call vice_tcp_write\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 13 && nb == 110 && callee == "net_tcp_close") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_tcp_close;xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_tcp_port") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_tcp_port\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_bind") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "mov    $1,%ecx;call vice_udp_open\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 15 && nb == 110 && callee == "net_udp_connect") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "xor    %ecx,%ecx;call vice_udp_open\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_send") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "call vice_udp_send\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_recv") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "call vice_udp_recv\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 15 && nb == 110 && callee == "net_udp_send_to") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + fgs[args[2] * 8 + 6] + ";" + fgs[args[3] * 8 + 3] + ";" + ops_id_reg(e, dst_tid, "r8d") + "call vice_udp_send_to\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 17 && nb == 110 && callee == "net_udp_recv_from") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";" + ops_id_reg(e, dst_tid, "edx") + "call vice_udp_recv_from\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 12 && nb == 110 && callee == "net_udp_peer") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_udp_peer\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 17 && nb == 110 && callee == "net_udp_peer_port") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_udp_peer_port\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 11 && nb == 110 && callee == "net_resolve") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + ops_id_frag(e, dst_tid) + "call vice_dns_resolve\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 17 && nb == 110 && callee == "net_poll_readable") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";call vice_poll_readable\n" + fgs[dst * 8 + 1]);
+    }
+    if (nl == 16 && nb == 110 && callee == "net_random_bytes") {
+        e.uses_extra = true;
+        return e_push_text(e, fgs[args[0] * 8 + 2] + ";" + ops_id_frag(e, dst_tid) + "call vice_random_bytes\n" + fgs[dst * 8 + 1]);
     }
     if (nl == 8 && nb == 101 && callee == "exit_now") {
         e.uses_extra = true;
