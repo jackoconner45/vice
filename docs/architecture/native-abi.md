@@ -14,12 +14,13 @@ stack frame stores slot `i` at `-8 * (i + 1)(%rbp)` and reserves
 `((slots * 8 + 15) / 16) * 16` bytes, keeping `%rbp` alignment for calls.
 Slots are always eight-byte words.
 
-- The caller pushes argument words from the first argument to the last.
-  The stack is padded by eight bytes first when the argument byte count is
-  not a multiple of 16.
-- The callee copies argument `i` from `16 + 8 * (n - 1 - i)(%rbp)` into its
-  parameter slot. Arguments are always stack-passed so helper code and
-  lowering do not depend on register pressure.
+- The caller passes the first six argument words in `%rdi`, `%rsi`, `%rdx`,
+  `%rcx`, `%r8` and `%r9`. Remaining arguments are pushed from argument 6
+  upward; the stack is padded by eight bytes first when the extra count is
+  odd, keeping `%rsp` aligned at calls.
+- The callee copies register-passed arguments into their parameter slots.
+  Argument `i >= 6` is loaded from `16 + 8 * (n - 1 - i)(%rbp)`.
+  Closure calls pass the closure pointer as argument 0 in `%rdi`.
 - A result returns in `%rax`; `f64` returns in `%xmm0`. Unit results zero
   `%rax` (or `%xmm0`). `Unreachable` terminates with `ud2`.
 - Runtime helpers (`vice_*`, `vtype_t*`, lambda helpers) use the System V
@@ -41,7 +42,7 @@ offset 16. The operations table has six function words in this order:
 | `String` | length at +16; bytes at +24 followed by a NUL byte; allocation size 25 + length |
 | `[T; n]` | length at +16; elements at +24 + 8*i; allocation size 24 + 8*n |
 | `Vec<T>` | length at +16, capacity at +24, data pointer at +32, element operations pointer at +40; object size 48 |
-| `Map<K, V>` | length at +16, capacity at +24, entries pointer at +32, key operations pointer at +40, value operations pointer at +48; object size 56; entries are 16-byte key/value pairs |
+| `Map<K, V>` | length at +16, entry capacity at +24, entries pointer at +32, key operations pointer at +40, value operations pointer at +48, hash function pointer at +56, bucket pointer at +64, bucket capacity at +72; object size 80; entries are 16-byte key/value pairs in insertion order and buckets hold 1-based entry indices |
 | Struct | fields at +16 + 8*i |
 | Enum | tagged form: tag at +16, payload fields at +24 + 8*i; tagless two-variant enums with one unit variant omit the tag, store payload fields at +16, and represent the unit variant by a static singleton pointer |
 | Closure | header followed by captured words; the closure parameter occupies slot 0 and capture i loads from 24 + 8*i |

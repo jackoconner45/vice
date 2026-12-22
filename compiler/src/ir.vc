@@ -165,13 +165,49 @@ fn layouts_tagless_info(l: Layouts, name: String, type_args: Vec<Ty>) -> Tagless
         fields: none2
     };
 }
+fn uses_typed_drop(ty: Ty) -> bool {
+    match (ty) {
+        Ty::Fn(_, _) => {
+            return false;
+        }
+        _ => {
+        }
+    }
+    return is_owned(ty);
+}
+fn enum_compact(name: String) -> bool {
+    if (name == "Option" || name == "Result") {
+        return false;
+    }
+    return true;
+}
+fn is_compact_enum(ty: Ty) -> bool {
+    match (ty) {
+        Ty::Enum(n, _) => {
+            return enum_compact(n);
+        }
+        _ => {
+        }
+    }
+    return false;
+}
 fn layouts_enum_payload_offset(l: Layouts, name: String, type_args: Vec<Ty>, variant_idx: i64) -> i64 {
+    let compact = enum_compact(name);
     let ti = layouts_tagless_info(l, name, type_args);
     if (ti.has) {
         if (variant_idx == ti.payload_idx) {
+            if (compact) {
+                return 8;
+            }
+            return 16;
+        }
+        if (compact) {
             return 16;
         }
         return 24;
+    }
+    if (compact) {
+        return 16;
     }
     return 24;
 }
