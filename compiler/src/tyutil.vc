@@ -8,7 +8,7 @@ fn is_reserved(name: String) -> bool {
 }
 fn is_builtin_fn(name: String) -> bool {
     let l = len(name);
-    if (l<3 || l> 13) {
+    if (l<3 || l> 17) {
         return false;
     }
     let b = byte_at(name, 0);
@@ -40,7 +40,13 @@ fn is_builtin_fn(name: String) -> bool {
         return l == 3 && name == "len";
     }
     if (b == 98) {
-        return l == 7 && name == "byte_at";
+        if (l == 7 && name == "byte_at") {
+            return true;
+        }
+        if (l == 11 && name == "bytes_slice") {
+            return true;
+        }
+        return false;
     }
     if (b == 115) {
         if (l == 5 && name == "slice") {
@@ -161,6 +167,63 @@ fn is_builtin_fn(name: String) -> bool {
             return true;
         }
         if (l == 12 && name == "write_stdout") {
+            return true;
+        }
+        return false;
+    }
+    if (b == 110) {
+        if (l == 14 && name == "net_tcp_listen") {
+            return true;
+        }
+        if (l == 15 && name == "net_tcp_connect") {
+            return true;
+        }
+        if (l == 14 && name == "net_tcp_accept") {
+            return true;
+        }
+        if (l == 12 && name == "net_tcp_read") {
+            return true;
+        }
+        if (l == 13 && name == "net_tcp_write") {
+            return true;
+        }
+        if (l == 13 && name == "net_tcp_close") {
+            return true;
+        }
+        if (l == 12 && name == "net_tcp_port") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_bind") {
+            return true;
+        }
+        if (l == 15 && name == "net_udp_connect") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_send") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_recv") {
+            return true;
+        }
+        if (l == 15 && name == "net_udp_send_to") {
+            return true;
+        }
+        if (l == 17 && name == "net_udp_recv_from") {
+            return true;
+        }
+        if (l == 12 && name == "net_udp_peer") {
+            return true;
+        }
+        if (l == 17 && name == "net_udp_peer_port") {
+            return true;
+        }
+        if (l == 11 && name == "net_resolve") {
+            return true;
+        }
+        if (l == 17 && name == "net_poll_readable") {
+            return true;
+        }
+        if (l == 16 && name == "net_random_bytes") {
             return true;
         }
         return false;

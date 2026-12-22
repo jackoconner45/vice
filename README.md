@@ -39,12 +39,15 @@ build/vice check hello.vc
 build/vice run hello.vc
 ```
 
-Bundled libraries include `math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, `convert`, and `tui`.
+Bundled libraries include `math`, `io`, `string`, `fs`, `path`, `time`, `random`, `os`, `collections`, `convert`, `net`, and `tui`.
 Use the checkout's libraries for the [standard library demo](examples/stdlib_demo/src/main.vc).
 
 ```sh
 VICE_LIBS="$PWD/libs" build/vice run examples/stdlib_demo/src/main.vc
 ```
+
+For a small WebSocket chat app on port 5050 with a TCP/UDP relay switch, see
+the [web_chat example](examples/web_chat/).
 
 ## Find your way
 
