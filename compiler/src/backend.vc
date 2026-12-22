@@ -1,6 +1,5 @@
 use diag::{LineIndex};
 use ir::{IrProgram};
-use util::{split_lines, str_starts_with};
 use x86_64::{emit_asm};
 struct BuildOk {
     ok: bool,
@@ -69,45 +68,12 @@ fn extract_self_obj_name() -> String {
         }
     }
 }
-fn gc_sectionize_asm(asm: String) -> String {
-    let lines = split_lines(asm);
-    var out: Vec<String> = Vec::new();
-    var in_text = true;
-    var i = 0;
-    while (i<len(lines)) {
-        let line = lines[i];
-        if (str_starts_with(line, ".section")) {
-            if (str_starts_with(line, ".section .text")) {
-                in_text = true;
-            } else {
-                in_text = false;
-            }
-        } else {
-            if (str_starts_with(line, ".text")) {
-                in_text = true;
-            }
-        }
-        if (in_text && line == ".p2align 6" && i + 1<len(lines)) {
-            let nxt = lines[i + 1];
-            if (str_starts_with(nxt, "vice_") || str_starts_with(nxt, "vtype_")) {
-                var j = 0;
-                while (j<len(nxt) && byte_at(nxt, j) != 58) {
-                    j = j + 1;
-                }
-                push(out, ".section .text." + slice(nxt, 0, j) + ",\"ax\",@progbits");
-            }
-        }
-        push(out, line);
-        i = i + 1;
-    }
-    return join(out, "\n") + "\n";
-}
 fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, base: String) -> BuildOk {
     var obj_base = extract_self_obj_name();
     if (len(obj_base) == 0) {
         obj_base = "vice-obj.o";
     }
-    let asm = gc_sectionize_asm(emit_asm(prog, src, obj_base, index));
+    let asm = emit_asm(prog, src, obj_base, index);
     let asm_path = base + ".s";
     let obj_path = base + ".o";
     match (write_file(asm_path, asm)) {

@@ -1,6 +1,7 @@
 use ast::{Ty};
 use emitter::{Emitter, dec_str, e_intern, e_push_rod, e_push_text, e_tid, fld_frag, imm_frag};
 use ir::{IrVariant, TaglessInfo, is_owned, layouts_enum_variants, layouts_struct_fields, layouts_tagless_info, sort_i64};
+use util::{gc_sectionize_asm};
 fn emit_runtime(e_in: Emitter) -> Emitter {
     var e = e_in;
     let nl_r = e_intern(e, "\n");
@@ -83,29 +84,29 @@ fn emit_runtime(e_in: Emitter) -> Emitter {
         rt = rt + udp_dns_runtime(fmt_i64_dec);
         rt = rt + net_misc_runtime();
     }
-    e = e_push_text(e, rt);
+    e = e_push_text(e, gc_sectionize_asm(rt));
     return e;
 }
 fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
     var e = e_in;
     match (ty) {
         Ty::I64 => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
         }
         Ty::Bool => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
         }
         Ty::Unit => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
         }
         Ty::Error => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;cmp    %rsi,%rdi\nsete   %al\nmovzbl %al,%eax\nret\n\n");
         }
         Ty::F64 => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;movq   %rdi,%xmm0\nmovq   %rsi,%xmm1\nucomisd %xmm1,%xmm0\nsete   %al\nsetnp  %dl\nand    %dl,%al\nmovzbl %al,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;movq   %rdi,%xmm0\nmovq   %rsi,%xmm1\nucomisd %xmm1,%xmm0\nsete   %al\nsetnp  %dl\nand    %dl,%al\nmovzbl %al,%eax\nret\n\n");
         }
         Ty::String => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;mov    0x8(%rdi),%rsi\nadd    $0x11,%rsi;jmp vice_obj_free\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;jmp vice_str_clone\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;jmp vice_str_eq\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;mov    0x8(%rdi),%rsi\nadd    $0x11,%rsi;jmp vice_obj_free\n.section .text.vtype_t" + dec_str(e, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;jmp vice_str_clone\n.section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;jmp vice_str_eq\n\n");
         }
         Ty::Struct(name, _) => {
             let fo = layouts_struct_fields(e.prog.layouts, name);
@@ -147,13 +148,13 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
             e = emit_map_eq(e, id, k, v);
         }
         Ty::Fn(_, _) => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;jmp free@PLT\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;mov    %rdi,%rax\nret\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;xor    %eax,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;jmp free@PLT\n.section .text.vtype_t" + dec_str(e, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;mov    %rdi,%rax\nret\n.section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;xor    %eax,%eax\nret\n\n");
         }
         Ty::Var(_) => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;xor    %eax,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;xor    %eax,%eax\nret\n\n");
         }
         Ty::Named(_, _) => {
-            e = e_push_text(e, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;xor    %eax,%eax\nret\n\n");
+            e = e_push_text(e, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;xor    %eax,%eax\nret\n\n");
         }
     }
     return e;
@@ -161,7 +162,7 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
 fn emit_struct_drop(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;pushq  %rbx\nmovq   %rdi,%rbx\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;pushq  %rbx\nmovq   %rdi,%rbx\n");
     var i = 0;
     while (i<len(fields)) {
         if (is_owned(fields[i])) {
@@ -187,7 +188,7 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: boo
                 vi = vi + 1;
             }
         }
-        push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;pushq  %rbx\nmovq   %rdi,%rbx\n");
+        push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;pushq  %rbx\nmovq   %rdi,%rbx\n");
         var j = 0;
         while (j<len(pfields)) {
             if (is_owned(pfields[j])) {
@@ -198,7 +199,7 @@ fn emit_enum_drop(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: boo
         let size = 8 + 8 * len(pfields);
         push(parts, "movq   %rbx,%rdi\n" + imm_frag(e, size, 0) + "call   vice_obj_free\npopq   %rbx\nret\n\n");
     } else {
-        push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;pushq  %rbx\nmovq   %rdi,%rbx\nmovq   0x8(%rbx),%rcx\n");
+        push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;pushq  %rbx\nmovq   %rdi,%rbx\nmovq   0x8(%rbx),%rcx\n");
         var i = 0;
         while (i<len(variants)) {
             push(parts, "cmpq $" + dec_str(e, i) + ", %rcx;je .Ltdrop_" + dec_str(e, id) + "_v" + dec_str(e, i) + "\n");
@@ -237,7 +238,7 @@ fn emit_struct_clone(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
     let size = 8 + 8 * len(fields);
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\n");
     var i = 0;
     while (i<len(fields)) {
         let off = 8 + 8 * i;
@@ -257,7 +258,7 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
     if (tl.has) {
         let fields = tl.fields;
         let size = 8 + 8 * len(fields);
-        push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);leaq vsingle_t" + dec_str(e, id) + "(%rip), %rax;cmp    %rax,%rdi;jne .Ltclone_" + dec_str(e, id) + "_alloc;mov    %rdi,%rax\nleave\nret\n.Ltclone_" + dec_str(e, id) + "_alloc:;" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\n");
+        push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);leaq vsingle_t" + dec_str(e, id) + "(%rip), %rax;cmp    %rax,%rdi;jne .Ltclone_" + dec_str(e, id) + "_alloc;mov    %rdi,%rax\nleave\nret\n.Ltclone_" + dec_str(e, id) + "_alloc:;" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\n");
         var j = 0;
         while (j<len(fields)) {
             let off = 8 + 8 * j;
@@ -279,7 +280,7 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
             i = i + 1;
         }
         let size = 16 + 8 * max_fields;
-        push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x8(%rcx),%rdx\nmov    -0x10(%rbp),%rax\nmov    %rdx,0x8(%rax)\n");
+        push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x8(%rcx),%rdx\nmov    -0x10(%rbp),%rax\nmov    %rdx,0x8(%rax)\n");
         push(parts, "cmp    $0x0,%rdx;je .Ltclone_" + dec_str(e, id) + "_v0\n");
         i = 1;
         while (i<len(variants)) {
@@ -312,7 +313,7 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
 fn emit_array_drop(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_drop:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\n");
     if (is_owned(elem) && n> 0) {
         push(parts, "movq   $0x0,-0x10(%rbp)\n.Ltdrop_" + dec_str(e, id) + "_loop:;cmpq $" + dec_str(e, n) + ", -16(%rbp);jge .Ltdrop_" + dec_str(e, id) + "_free;mov    -0x8(%rbp),%rax\nmov    -0x10(%rbp),%rcx\nmov    0x10(%rax,%rcx,8),%rdi;call vice_drop;call vice_drop_drain;incq   -0x10(%rbp);jmp .Ltdrop_" + dec_str(e, id) + "_loop\n");
     }
@@ -324,7 +325,7 @@ fn emit_array_clone(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
     let size = 16 + 8 * n;
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp);" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp);movq $" + dec_str(e, n) + ", 8(%rax)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp);" + imm_frag(e, size, 1) + ";movl $" + dec_str(e, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp);movq $" + dec_str(e, n) + ", 8(%rax)\n");
     if (n> 0) {
         push(parts, "movq   $0x0,-0x18(%rbp)\n.Ltclone_" + dec_str(e, id) + "_loop:;cmpq $" + dec_str(e, n) + ", -24(%rbp);jge .Ltclone_" + dec_str(e, id) + "_done;mov    -0x18(%rbp),%rcx\n");
         if (is_owned(elem)) {
@@ -342,12 +343,12 @@ fn emit_vec_drop(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     if (elem == Ty::String) {
         let sid = dec_str(e_in, id);
         var sp: Vec<String> = Vec::new();
-        push(sp, ".p2align 6\nvtype_t" + sid + "_drop:;push   %rbp\nmov    %rsp,%rbp\npushq  %r12\npushq  %r13\npushq  %r14\npushq  %r15\nmov    0x18(%rdi),%r12\nmov    0x8(%rdi),%r13\nmov    %rdi,%r15\nxorl   %r14d,%r14d\n");
+        push(sp, ".section .text.vtype_t" + sid + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + sid + "_drop:;push   %rbp\nmov    %rsp,%rbp\npushq  %r12\npushq  %r13\npushq  %r14\npushq  %r15\nmov    0x18(%rdi),%r12\nmov    0x8(%rdi),%r13\nmov    %rdi,%r15\nxorl   %r14d,%r14d\n");
         push(sp, ".Ltdrop_" + sid + "_loop:;cmpq   %r13,%r14\njge .Ltdrop_" + sid + "_free_data\nmov    (%r12,%r14,8),%rdi\nsubl   $0x1,(%rdi)\njne .Ltdrop_" + sid + "_next\nmov    0x8(%rdi),%rsi\nadd    $0x18,%rsi\nand    $0xfffffffffffffff8,%rsi\ncmp    $0x100,%rsi\nja .Ltdrop_" + sid + "_big\nmov    %rsi,%rdx\nshr    $0x3,%rdx\nleaq   vice_free_lists(%rip),%rcx\nmov    (%rcx,%rdx,8),%rax\nmov    %rax,(%rdi)\nmov    %rdi,(%rcx,%rdx,8)\njmp .Ltdrop_" + sid + "_next\n.Ltdrop_" + sid + "_big:;call   vice_obj_free\n.Ltdrop_" + sid + "_next:;incq   %r14\njmp .Ltdrop_" + sid + "_loop\n");
         push(sp, ".Ltdrop_" + sid + "_free_data:;mov    %r12,%rdi\ncall vice_free\nmov    %r15,%rdi\nmov    $0x28,%rsi\ncall   vice_obj_free\npopq   %r15\npopq   %r14\npopq   %r13\npopq   %r12\nleave\nret\n\n");
         return e_push_text(e_in, join(sp, ""));
     }
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e_in, id) + "_drop:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    0x18(%rdi),%rax\nmov    %rax,-0x20(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e_in, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e_in, id) + "_drop:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    0x18(%rdi),%rax\nmov    %rax,-0x20(%rbp)\n");
     if (is_owned(elem)) {
         push(parts, "movq   $0x0,-0x10(%rbp)\nmov    0x8(%rdi),%rax\nmov    %rax,-0x18(%rbp)\n.Ltdrop_" + dec_str(e_in, id) + "_loop:;mov    -0x10(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltdrop_" + dec_str(e_in, id) + "_free_data;mov    -0x20(%rbp),%rdx\nmov    (%rdx,%rax,8),%rdi;call vice_drop;call vice_drop_drain;incq   -0x10(%rbp);jmp .Ltdrop_" + dec_str(e_in, id) + "_loop\n");
     }
@@ -356,7 +357,7 @@ fn emit_vec_drop(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
 }
 fn emit_vec_clone(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e_in, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    $0x28,%rdi;movl $" + dec_str(e_in, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x8(%rcx),%rdx\nmov    %rdx,-0x18(%rbp)\nmov    %rdx,0x8(%rax)\nmov    %rdx,0x10(%rax)\nmov    0x20(%rcx),%rdx\nmov    %rdx,0x20(%rax)\nmovq   $0x0,0x18(%rax)\ncmpq   $0x0,-0x18(%rbp);jle .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x18(%rbp),%rdi\nshl    $0x3,%rdi;call vice_alloc;mov    %rax,-0x30(%rbp)\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x18(%rcx)\nmovq   $0x0,-0x20(%rbp)\n.Ltclone_" + dec_str(e_in, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x8(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    -0x20(%rbp),%rax\nmov    (%rdx,%rax,8),%rdi\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e_in, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e_in, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    $0x28,%rdi;movl $" + dec_str(e_in, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x8(%rcx),%rdx\nmov    %rdx,-0x18(%rbp)\nmov    %rdx,0x8(%rax)\nmov    %rdx,0x10(%rax)\nmov    0x20(%rcx),%rdx\nmov    %rdx,0x20(%rax)\nmovq   $0x0,0x18(%rax)\ncmpq   $0x0,-0x18(%rbp);jle .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x18(%rbp),%rdi\nshl    $0x3,%rdi;call vice_alloc;mov    %rax,-0x30(%rbp)\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x18(%rcx)\nmovq   $0x0,-0x20(%rbp)\n.Ltclone_" + dec_str(e_in, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x8(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    -0x20(%rbp),%rax\nmov    (%rdx,%rax,8),%rdi\n");
     if (is_owned(elem)) {
         push(parts, "call vice_dup\n");
     } else {
@@ -369,12 +370,12 @@ fn emit_map_drop(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     if (k == Ty::String && !is_owned(v)) {
         let sid = dec_str(e_in, id);
-        push(parts, ".p2align 6\nvtype_t" + sid + "_drop:;push   %rbp\nmov    %rsp,%rbp\npushq  %r12\npushq  %r13\npushq  %r14\npushq  %r15\nmov    0x18(%rdi),%r12\nmov    0x8(%rdi),%r13\nmov    %rdi,%r15\nxorl   %r14d,%r14d\n");
+        push(parts, ".section .text.vtype_t" + sid + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + sid + "_drop:;push   %rbp\nmov    %rsp,%rbp\npushq  %r12\npushq  %r13\npushq  %r14\npushq  %r15\nmov    0x18(%rdi),%r12\nmov    0x8(%rdi),%r13\nmov    %rdi,%r15\nxorl   %r14d,%r14d\n");
         push(parts, ".Ltdrop_" + sid + "_loop:;cmpq   %r13,%r14\njge .Ltdrop_" + sid + "_free_data\nmov    %r14,%rax\nshl    $0x5,%rax\nadd    %r12,%rax\nmov    (%rax),%rdi\nsubl   $0x1,(%rdi)\njne .Ltdrop_" + sid + "_next\nmov    0x8(%rdi),%rsi\nadd    $0x18,%rsi\nand    $0xfffffffffffffff8,%rsi\ncmp    $0x100,%rsi\nja .Ltdrop_" + sid + "_big\nmov    %rsi,%rdx\nshr    $0x3,%rdx\nleaq   vice_free_lists(%rip),%rcx\nmov    (%rcx,%rdx,8),%rax\nmov    %rax,(%rdi)\nmov    %rdi,(%rcx,%rdx,8)\njmp .Ltdrop_" + sid + "_next\n.Ltdrop_" + sid + "_big:;call   vice_obj_free\n.Ltdrop_" + sid + "_next:;incq   %r14\njmp .Ltdrop_" + sid + "_loop\n");
         push(parts, ".Ltdrop_" + sid + "_free_data:;mov    0x30(%r15),%rdi\ntestq  %rdi,%rdi\njle .Ltdrop_" + sid + "_nb1\ncall vice_free\n.Ltdrop_" + sid + "_nb1:;mov    0x38(%r15),%rdi\ntestq  %rdi,%rdi\njle .Ltdrop_" + sid + "_nb2\ncall vice_free\n.Ltdrop_" + sid + "_nb2:;mov    %r12,%rdi\ncall vice_free\nmov    %r15,%rdi\nmov    $0x40,%rsi\ncall   vice_obj_free\npopq   %r15\npopq   %r14\npopq   %r13\npopq   %r12\nleave\nret\n\n");
         return e_push_text(e_in, join(parts, ""));
     }
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e_in, id) + "_drop:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    0x18(%rdi),%rax\nmov    %rax,-0x20(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e_in, id) + "_drop,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e_in, id) + "_drop:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    0x18(%rdi),%rax\nmov    %rax,-0x20(%rbp)\n");
     if (is_owned(k) || is_owned(v)) {
         push(parts, "movq   $0x0,-0x10(%rbp)\nmov    0x8(%rdi),%rax\nmov    %rax,-0x18(%rbp)\n.Ltdrop_" + dec_str(e_in, id) + "_loop:;mov    -0x10(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltdrop_" + dec_str(e_in, id) + "_free_data;mov    -0x20(%rbp),%rdx\nmov    %rax,%rcx\nshl    $0x5,%rcx\nadd    %rcx,%rdx\n");
         if (is_owned(k)) {
@@ -390,7 +391,7 @@ fn emit_map_drop(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
 }
 fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e_in, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    $0x40,%rdi;movl $" + dec_str(e_in, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x8(%rcx),%rdx\nmov    %rdx,-0x18(%rbp)\nmov    %rdx,0x8(%rax)\nmov    %rdx,0x10(%rax)\nmov    0x20(%rcx),%rdx\nmov    %rdx,0x20(%rax)\nmov    0x28(%rcx),%rdx\nmov    %rdx,0x28(%rax)\nmovq   $-1,0x30(%rax)\nmovq   $-1,0x38(%rax)\nmovq   $0x0,0x18(%rax)\ncmpq   $0x0,-0x18(%rbp);jle .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x18(%rbp),%rdi\nshl    $0x5,%rdi;call vice_alloc;mov    %rax,-0x30(%rbp)\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x18(%rcx)\nmovq   $0x0,-0x20(%rbp)\n.Ltclone_" + dec_str(e_in, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x8(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    -0x20(%rbp),%rax\nshl    $0x5,%rax\nadd    %rax,%rdx\nmov    %rdx,-0x38(%rbp)\nmov    -0x30(%rbp),%rdx\nmov    -0x20(%rbp),%rax\nshl    $0x5,%rax\nadd    %rax,%rdx\nmov    %rdx,-0x40(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e_in, id) + "_clone,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e_in, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    $0x40,%rdi;movl $" + dec_str(e_in, id) + ", %esi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x8(%rcx),%rdx\nmov    %rdx,-0x18(%rbp)\nmov    %rdx,0x8(%rax)\nmov    %rdx,0x10(%rax)\nmov    0x20(%rcx),%rdx\nmov    %rdx,0x20(%rax)\nmov    0x28(%rcx),%rdx\nmov    %rdx,0x28(%rax)\nmovq   $-1,0x30(%rax)\nmovq   $-1,0x38(%rax)\nmovq   $0x0,0x18(%rax)\ncmpq   $0x0,-0x18(%rbp);jle .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x18(%rbp),%rdi\nshl    $0x5,%rdi;call vice_alloc;mov    %rax,-0x30(%rbp)\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x18(%rcx)\nmovq   $0x0,-0x20(%rbp)\n.Ltclone_" + dec_str(e_in, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x8(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    -0x20(%rbp),%rax\nshl    $0x5,%rax\nadd    %rax,%rdx\nmov    %rdx,-0x38(%rbp)\nmov    -0x30(%rbp),%rdx\nmov    -0x20(%rbp),%rax\nshl    $0x5,%rax\nadd    %rax,%rdx\nmov    %rdx,-0x40(%rbp)\n");
     push(parts, "mov    -0x38(%rbp),%rax\nmov    (%rax),%rcx\n");
     if (is_owned(k)) {
         push(parts, "mov    %rcx,%rdi;call vice_dup\n");
@@ -410,7 +411,7 @@ fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
 fn emit_struct_eq(e_in: Emitter, id: i64, fields: Vec<Ty>) -> Emitter {
     var e = e_in;
     var parts: Vec<String> = Vec::new();
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\n");
     var i = 0;
     while (i<len(fields)) {
         e = e_tid(e, fields[i]);
@@ -437,7 +438,7 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool)
                 vi = vi + 1;
             }
         }
-        push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\ncmp    %rsi,%rdi;je .Lteq_" + dec_str(e, id) + "_true;leaq vsingle_t" + dec_str(e, id) + "(%rip), %rcx;cmp    %rcx,%rdi;je .Lteq_" + dec_str(e, id) + "_false;cmp    %rcx,%rsi;je .Lteq_" + dec_str(e, id) + "_false\n");
+        push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\ncmp    %rsi,%rdi;je .Lteq_" + dec_str(e, id) + "_true;leaq vsingle_t" + dec_str(e, id) + "(%rip), %rcx;cmp    %rcx,%rdi;je .Lteq_" + dec_str(e, id) + "_false;cmp    %rcx,%rsi;je .Lteq_" + dec_str(e, id) + "_false\n");
         var j = 0;
         while (j<len(pfields)) {
             e = e_tid(e, pfields[j]);
@@ -448,7 +449,7 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool)
         }
         push(parts, "jmp .Lteq_" + dec_str(e, id) + "_true\n.Lteq_" + dec_str(e, id) + "_true:;mov    $0x1,%eax\nleave\nret\n.Lteq_" + dec_str(e, id) + "_false:;xor    %eax,%eax\nleave\nret\n\n");
     } else {
-        push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\nmov    0x8(%rdi),%rax\ncmp    0x8(%rsi),%rax;jne .Lteq_" + dec_str(e, id) + "_false;cmp    $0x0,%rax;je .Lteq_" + dec_str(e, id) + "_v0\n");
+        push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\nmov    0x8(%rdi),%rax\ncmp    0x8(%rsi),%rax;jne .Lteq_" + dec_str(e, id) + "_false;cmp    $0x0,%rax;je .Lteq_" + dec_str(e, id) + "_v0\n");
         var i = 1;
         while (i<len(variants)) {
             push(parts, "cmpq $" + dec_str(e, i) + ", %rax;je .Lteq_" + dec_str(e, id) + "_v" + dec_str(e, i) + "\n");
@@ -480,7 +481,7 @@ fn emit_array_eq(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     e = e_tid(e, elem);
     let eid = e.res_id;
     var parts: Vec<String> = Vec::new();
-    push(parts, ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\n");
+    push(parts, ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\n");
     if (n> 0) {
         push(parts, "movq   $0x0,-0x18(%rbp)\n.Lteq_" + dec_str(e, id) + "_loop:;cmpq $" + dec_str(e, n) + ", -24(%rbp);jge .Lteq_" + dec_str(e, id) + "_true;mov    -0x8(%rbp),%rax\nmov    -0x18(%rbp),%rcx\nmov    0x10(%rax,%rcx,8),%rdi\nmov    -0x10(%rbp),%rax\nmov    0x10(%rax,%rcx,8),%rsi;call vtype_t" + dec_str(e, eid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;incq   -0x18(%rbp);jmp .Lteq_" + dec_str(e, id) + "_loop\n");
     }
@@ -491,7 +492,7 @@ fn emit_vec_eq(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var e = e_in;
     e = e_tid(e, elem);
     let eid = e.res_id;
-    let s = ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\nmov    0x8(%rdi),%rax\ncmp    0x8(%rsi),%rax;jne .Lteq_" + dec_str(e, id) + "_false;mov    %rax,-0x18(%rbp)\nmovq   $0x0,-0x20(%rbp)\n.Lteq_" + dec_str(e, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Lteq_" + dec_str(e, id) + "_true;mov    -0x8(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    (%rdx,%rax,8),%rdi\nmov    -0x10(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    (%rdx,%rax,8),%rsi;call vtype_t" + dec_str(e, eid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;incq   -0x20(%rbp);jmp .Lteq_" + dec_str(e, id) + "_loop\n.Lteq_" + dec_str(e, id) + "_true:;mov    $0x1,%eax\nleave\nret\n.Lteq_" + dec_str(e, id) + "_false:;xor    %eax,%eax\nleave\nret\n\n";
+    let s = ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x30,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\nmov    0x8(%rdi),%rax\ncmp    0x8(%rsi),%rax;jne .Lteq_" + dec_str(e, id) + "_false;mov    %rax,-0x18(%rbp)\nmovq   $0x0,-0x20(%rbp)\n.Lteq_" + dec_str(e, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Lteq_" + dec_str(e, id) + "_true;mov    -0x8(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    (%rdx,%rax,8),%rdi\nmov    -0x10(%rbp),%rcx\nmov    0x18(%rcx),%rdx\nmov    (%rdx,%rax,8),%rsi;call vtype_t" + dec_str(e, eid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;incq   -0x20(%rbp);jmp .Lteq_" + dec_str(e, id) + "_loop\n.Lteq_" + dec_str(e, id) + "_true:;mov    $0x1,%eax\nleave\nret\n.Lteq_" + dec_str(e, id) + "_false:;xor    %eax,%eax\nleave\nret\n\n";
     return e_push_text(e, s);
 }
 fn emit_map_eq(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
@@ -500,7 +501,7 @@ fn emit_map_eq(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     let kid = e.res_id;
     e = e_tid(e, v);
     let vid = e.res_id;
-    let s = ".p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\nmov    0x8(%rdi),%rax\ncmp    0x8(%rsi),%rax;jne .Lteq_" + dec_str(e, id) + "_false;mov    %rax,-0x18(%rbp)\nmovq   $0x0,-0x20(%rbp)\n.Lteq_" + dec_str(e, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Lteq_" + dec_str(e, id) + "_true;mov    %rax,%rcx\nshl    $0x5,%rcx\nmov    -0x8(%rbp),%rdx\nmov    0x18(%rdx),%r8\nadd    %rcx,%r8\nmov    %r8,-0x28(%rbp)\nmov    -0x10(%rbp),%rdx\nmov    0x18(%rdx),%r9\nadd    %rcx,%r9\nmov    %r9,-0x30(%rbp)\nmov    -0x28(%rbp),%rax\nmov    (%rax),%rdi\nmov    -0x30(%rbp),%rax\nmov    (%rax),%rsi;call vtype_t" + dec_str(e, kid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;mov    -0x28(%rbp),%rax\nmov    0x8(%rax),%rdi\nmov    -0x30(%rbp),%rax\nmov    0x8(%rax),%rsi;call vtype_t" + dec_str(e, vid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;incq   -0x20(%rbp);jmp .Lteq_" + dec_str(e, id) + "_loop\n.Lteq_" + dec_str(e, id) + "_true:;mov    $0x1,%eax\nleave\nret\n.Lteq_" + dec_str(e, id) + "_false:;xor    %eax,%eax\nleave\nret\n\n";
+    let s = ".section .text.vtype_t" + dec_str(e, id) + "_eq,\"ax\",@progbits\n.p2align 6\nvtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\nmov    0x8(%rdi),%rax\ncmp    0x8(%rsi),%rax;jne .Lteq_" + dec_str(e, id) + "_false;mov    %rax,-0x18(%rbp)\nmovq   $0x0,-0x20(%rbp)\n.Lteq_" + dec_str(e, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Lteq_" + dec_str(e, id) + "_true;mov    %rax,%rcx\nshl    $0x5,%rcx\nmov    -0x8(%rbp),%rdx\nmov    0x18(%rdx),%r8\nadd    %rcx,%r8\nmov    %r8,-0x28(%rbp)\nmov    -0x10(%rbp),%rdx\nmov    0x18(%rdx),%r9\nadd    %rcx,%r9\nmov    %r9,-0x30(%rbp)\nmov    -0x28(%rbp),%rax\nmov    (%rax),%rdi\nmov    -0x30(%rbp),%rax\nmov    (%rax),%rsi;call vtype_t" + dec_str(e, kid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;mov    -0x28(%rbp),%rax\nmov    0x8(%rax),%rdi\nmov    -0x30(%rbp),%rax\nmov    0x8(%rax),%rsi;call vtype_t" + dec_str(e, vid) + "_eq;test   %rax,%rax;je .Lteq_" + dec_str(e, id) + "_false;incq   -0x20(%rbp);jmp .Lteq_" + dec_str(e, id) + "_loop\n.Lteq_" + dec_str(e, id) + "_true:;mov    $0x1,%eax\nleave\nret\n.Lteq_" + dec_str(e, id) + "_false:;xor    %eax,%eax\nleave\nret\n\n";
     return e_push_text(e, s);
 }
 fn emit_closure_helpers(e_in: Emitter) -> Emitter {
