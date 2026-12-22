@@ -62,12 +62,17 @@ impl Layouts {
     }
 
     pub fn enum_payload_offset(&self, name: &str, type_args: &[Ty], variant_idx: usize) -> usize {
+        let compact = enum_compact(name);
         if let Some((_, payload_idx, _)) = self.enum_tagless_info(name, type_args) {
             if variant_idx == payload_idx {
+                if compact { 8 } else { 16 }
+            } else if compact {
                 16
             } else {
                 24
             }
+        } else if compact {
+            16
         } else {
             24
         }
@@ -76,6 +81,14 @@ impl Layouts {
 
 pub fn call_borrows(callee: &str) -> bool {
     is_builtin_fn(callee) && !is_mutating_builtin(callee)
+}
+
+pub fn uses_typed_drop(ty: &Ty) -> bool {
+    !matches!(ty, Ty::Fn(_, _)) && is_owned(ty)
+}
+
+pub fn enum_compact(name: &str) -> bool {
+    name != "Option" && name != "Result"
 }
 
 pub fn is_owned(ty: &Ty) -> bool {
@@ -1559,6 +1572,16 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             Stmt::Match { scrutinee, arms, .. } => {
                 let scrut = self.lower_expr(scrutinee);
                 let sty = scrutinee.ty.clone();
+                let mut shared_tag: Option<Slot> = None;
+                if arms.len() > 1 {
+                    let sty_enum = matches!(sty, Ty::Enum(_, _));
+                    let has_enum_pat = arms.iter().any(|a| matches!(a.pattern, Pattern::Enum { .. }));
+                    if sty_enum && has_enum_pat {
+                        let tag = self.alloc_slot(Ty::I64);
+                        shared_tag = Some(tag);
+                        self.emit(Inst::LoadTag { dst: tag, obj: scrut });
+                    }
+                }
                 let end_b = self.new_block();
                 let mut fell_through = false;
                 let mut test_start = self.current;
@@ -1572,7 +1595,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                     let body_b = self.new_block();
                     let next_b = self.new_block();
                     self.scopes.push(Vec::new());
-                    self.lower_pattern_test(&arm.pattern, scrut, &sty, next_b);
+                    self.lower_pattern_test(&arm.pattern, scrut, &sty, next_b, shared_tag);
                     if !self.terminated() {
                         self.terminate(Terminator::Jmp(body_b));
                     }
@@ -1746,7 +1769,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         panic!("IR lowering: unknown variant `{variant}` of `{ename}`");
     }
 
-    fn lower_pattern_test(&mut self, pat: &Pattern, value: Slot, val_ty: &Ty, fail_b: BlockId) {
+    fn lower_pattern_test(&mut self, pat: &Pattern, value: Slot, val_ty: &Ty, fail_b: BlockId, top_tag: Option<Slot>) {
         match pat {
             Pattern::Wild(_) => {}
             Pattern::Binding(name, _) => {
@@ -1783,8 +1806,14 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                     panic!("IR lowering: enum pattern mismatch");
                 }
                 let (vidx, fields) = self.enum_variant_index(ename, args, variant);
-                let tag = self.alloc_slot(Ty::I64);
-                self.emit(Inst::LoadTag { dst: tag, obj: value });
+                let tag = match top_tag {
+                    Some(t) => t,
+                    None => {
+                        let t = self.alloc_slot(Ty::I64);
+                        self.emit(Inst::LoadTag { dst: t, obj: value });
+                        t
+                    }
+                };
                 let idx = self.alloc_slot(Ty::I64);
                 self.emit(Inst::ConstInt { dst: idx, val: vidx as i64 });
                 self.branch_eq(tag, idx, Ty::I64, pat.span(), fail_b);
@@ -1798,7 +1827,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         offset: base_off + 8 * i,
                         ty: fty.clone(),
                     });
-                    self.lower_pattern_test(sub, ftemp, &fty, fail_b);
+                    self.lower_pattern_test(sub, ftemp, &fty, fail_b, None);
                 }
             }
         }
