@@ -9,17 +9,21 @@ instruction sources are readable GNU assembly strings; data directives
 
 ## Generated function calls
 
-Each lowered `IrFunc` becomes a native function with a mangled label. A
-stack frame stores slot `i` at `-8 * (i + 1)(%rbp)` and reserves
-`((slots * 8 + 15) / 16) * 16` bytes, keeping `%rbp` alignment for calls.
-Slots are always eight-byte words.
+Each lowered `IrFunc` becomes a native function with a mangled label. The
+function builds a 16-byte-aligned frame on `%rsp`; it does not use a frame
+pointer. Up to five scalar (`i64`/`bool`) slots used more than twice are
+assigned in descending use-count order to `%rbx`, `%r12`, `%r13`, `%r14` and
+`%r15`; the prologue saves the chosen registers at `0(%rsp)` upward.
+Remaining slots are eight-byte words at `frame - 8 * (i + 1)(%rsp)`, where
+`frame` is `((slots * 8 + saved * 8 + 23) / 16) * 16 - 8`. The epilogue
+restores the saved registers, adds `frame` to `%rsp` and returns.
 
 - The caller passes the first six argument words in `%rdi`, `%rsi`, `%rdx`,
   `%rcx`, `%r8` and `%r9`. Remaining arguments are pushed from argument 6
   upward; the stack is padded by eight bytes first when the extra count is
   odd, keeping `%rsp` aligned at calls.
 - The callee copies register-passed arguments into their parameter slots.
-  Argument `i >= 6` is loaded from `16 + 8 * (n - 1 - i)(%rbp)`.
+  Argument `i >= 6` is loaded from `frame + 8 + 8 * (n - 1 - i)(%rsp)`.
   Closure calls pass the closure pointer as argument 0 in `%rdi`.
 - A result returns in `%rax`; `f64` returns in `%xmm0`. Unit results zero
   `%rax` (or `%xmm0`). `Unreachable` terminates with `ud2`.
@@ -29,23 +33,37 @@ Slots are always eight-byte words.
   They follow libc ABI expectations for stack alignment and callee-saved
   registers.
 
+The emitter folds immediate operands into arithmetic and comparisons, forwards
+scalar binary results into a following call argument, return or branch, omits
+jumps to the next block and inverts branches to fall through. Struct and enum
+allocations up to 256 bytes try the free-list and bump fast paths inline, and
+`len` reads object lengths directly for `String`, `Vec<T>` and `Map<K, V>`.
+
 ## Managed value layouts
 
-A managed value is a pointer to a heap object. The first 16 bytes are a
-header shared by all managed objects: offset 0 is the reference count and
-offset 8 is a pointer to the type operations table. Payload fields begin at
-offset 16. The operations table has six function words in this order:
-`dup`, `drop`, `clone`, `eq`, `payload_drop`, `singleton`.
+A managed value is a pointer to a heap object. Generic objects begin with a
+16-byte header: reference count at offset 0 and type operations pointer at
+offset 8, with payload fields from offset 16. `String` and user-defined enums
+use a compact 8-byte header that stores only the reference count at 0 and
+starts payload at +8. `Option` and `Result` retain the generic header. The
+operations table has six function words in this order: `dup`, `drop`, `clone`,
+`eq`, `payload_drop`, `singleton`.
 
 | Value | Payload layout |
 |---|---|
-| `String` | length at +16; bytes at +24 followed by a NUL byte; allocation size 25 + length |
-| `[T; n]` | length at +16; elements at +24 + 8*i; allocation size 24 + 8*n |
-| `Vec<T>` | length at +16, capacity at +24, data pointer at +32, element operations pointer at +40; object size 48 |
-| `Map<K, V>` | length at +16, entry capacity at +24, entries pointer at +32, key operations pointer at +40, value operations pointer at +48, hash function pointer at +56, bucket pointer at +64, bucket capacity at +72; object size 80; entries are 16-byte key/value pairs in insertion order and buckets hold 1-based entry indices |
-| Struct | fields at +16 + 8*i |
-| Enum | tagged form: tag at +16, payload fields at +24 + 8*i; tagless two-variant enums with one unit variant omit the tag, store payload fields at +16, and represent the unit variant by a static singleton pointer |
-| Closure | header followed by captured words; the closure parameter occupies slot 0 and capture i loads from 24 + 8*i |
+| `String` | compact header: length at +8; bytes at +16 followed by a NUL byte; allocation size 17 + length |
+| `[T; n]` | generic header: length at +16; elements at +24 + 8*i; allocation size 24 + 8*n |
+| `Vec<T>` | generic header: length at +16, capacity at +24, data pointer at +32, element operations pointer at +40; object size 48 |
+| `Map<K, V>` | generic header: length at +16, entry capacity at +24, entries pointer at +32, key operations pointer at +40, value operations pointer at +48, hash function pointer at +56, bucket pointer at +64, bucket capacity at +72; object size 80; entries are 16-byte key/value pairs in insertion order and buckets hold 1-based entry indices |
+| Struct | generic header: fields at +16 + 8*i |
+| Enum | user-defined enums have a compact tagged form: tag at +8, payload fields at +16 + 8*i; compact tagless two-variant enums store payload fields at +8 and represent the unit variant by a static one-word singleton pointer. `Option`/`Result` retain the generic header: tag at +16 with payload at +24 when tagged, or tagless payload at +16 with a two-word singleton |
+| Closure | generic header: call target at +16, captured words at +24 + 8*i; allocation size 24 + 8*captures; the closure parameter occupies slot 0 |
+
+Every owned type except `Fn` also emits a `vtype_t*_fulldrop` wrapper that
+decrements the reference count and jumps to the type's `_drop` helper only when
+the count reaches zero. Slots and operations tables use the typed wrapper, so
+compact objects without an operations pointer still drop correctly; a single
+unit tagless value uses a static singleton pointer.
 
 Small objects up to 256 bytes use the runtime free lists and a bump pool;
 larger objects use libc allocation. The runtime frees returned pool blocks
