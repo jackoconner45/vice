@@ -1,6 +1,6 @@
 use ast::{BinOp, Block, CallExpr, Capture, Expr, ExprKind, Field, Func, Item, Param, Pattern, Stmt, StructLit, Ty, TypeParam};
 use diag::{Span};
-use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, layouts_tagless_info, owned_flags};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, owned_flags};
 use ownership::{ownership_pass};
 use tyutil::{is_mutating_builtin};
 use verify::{run_ir_verifier};
@@ -425,7 +425,6 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
             let end_b = l.r_val;
             var fell_through = false;
             var test_start = l.current;
-            var excluded_variant: i64 =- 1;
             var ai = 0;
             var arms_loop = true;
             while (ai<len(st.arms) && arms_loop) {
@@ -443,15 +442,7 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
                     l = l_new_block(l);
                     let next_b = l.r_val;
                     l = l_push_scope_empty(l);
-                    let pv = arm_enum_variant(l, arm.pattern, sty);
-                    var skip_tag = false;
-                    if (pv.has && excluded_variant >= 0 && pv.vi != excluded_variant) {
-                        skip_tag = true;
-                    }
-                    l = lower_pattern_test(l, arm.pattern, scrut, sty, next_b, skip_tag);
-                    if (pv.has) {
-                        excluded_variant = pv.vi;
-                    }
+                    l = lower_pattern_test(l, arm.pattern, scrut, sty, next_b);
                     if (!l_terminated(l)) {
                         l = l_terminate(l, Terminator::Jmp(body_b));
                     }
@@ -544,7 +535,7 @@ fn collect_place(l_in: Lowerer, target: Expr) -> LSteps {
                 i = i + 1;
             }
             push(steps, Step::Field(StepField {
-                offset: 8 + 8 * idx, ty: tty
+                offset: 16 + 8 * idx, ty: tty
             }));
             return LSteps {
                 l: l, slot: __h6_slot, steps: steps
@@ -661,58 +652,7 @@ fn apply_update(l_in: Lowerer, obj: i64, steps: Vec<Step>, value: i64) -> Lowere
     }
     return l;
 }
-struct LPatEnumVar {
-    has: bool, vi: i64,
-}
-fn arm_enum_variant(l: Lowerer, pat: Pattern, sty: Ty) -> LPatEnumVar {
-    var has = false;
-    var vi =- 1;
-    match (pat) {
-        Pattern::Enum(ep) => {
-            var ename = "";
-            var eargs: Vec<Ty> = Vec::new();
-            match (sty) {
-                Ty::Enum(en, aa) => {
-                    ename = en;
-                    eargs = aa;
-                }
-                _ => {
-                }
-            }
-            if (len(ename)> 0) {
-                let tl = layouts_tagless_info(l.ctx.layouts, ename, eargs);
-                if (tl.has) {
-                    var pure = true;
-                    let subs = ep.subs;
-                    var si = 0;
-                    while (si<len(subs)) {
-                        match (subs[si]) {
-                            Pattern::Wild(_) => {
-                            }
-                            Pattern::Binding(_, _) => {
-                            }
-                            _ => {
-                                pure = false;
-                            }
-                        }
-                        si = si + 1;
-                    }
-                    if (pure) {
-                        let vr = l_enum_variant_index(l, ename, eargs, ep.variant);
-                        has = true;
-                        vi = vr.idx;
-                    }
-                }
-            }
-        }
-        _ => {
-        }
-    }
-    return LPatEnumVar {
-        has: has, vi: vi
-    };
-}
-fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_b: i64, skip_tag: bool) -> Lowerer {
+fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_b: i64) -> Lowerer {
     var l = l_in;
     match (pat) {
         Pattern::Wild(_) => {
@@ -769,44 +709,27 @@ fn lower_pattern_test(l_in: Lowerer, pat: Pattern, value: i64, val_ty: Ty, fail_
                 }
             }
             let vi = l_enum_variant_index(l, ename, eargs, ep.variant);
-            if (!skip_tag) {
-                l = l_alloc_slot(l, Ty::I64);
-                let __h15_slot = l.r_val;
-                l = l_emit(l, Inst::LoadTag(IrLoadTag {
-                    dst: __h15_slot, obj: value
-                }));
-                l = l_alloc_slot(l, Ty::I64);
-                let __k9017_slot = l.r_val;
-                l = l_emit(l, Inst::ConstInt(IrConstInt {
-                    dst: __k9017_slot, val: vi.idx
-                }));
-                l = branch_eq(l, __h15_slot, __k9017_slot, Ty::I64, ep.span, fail_b);
-            }
+            l = l_alloc_slot(l, Ty::I64);
+            let __h15_slot = l.r_val;
+            l = l_emit(l, Inst::LoadTag(IrLoadTag {
+                dst: __h15_slot, obj: value
+            }));
+            l = l_alloc_slot(l, Ty::I64);
+            let __k9017_slot = l.r_val;
+            l = l_emit(l, Inst::ConstInt(IrConstInt {
+                dst: __k9017_slot, val: vi.idx
+            }));
+            l = branch_eq(l, __h15_slot, __k9017_slot, Ty::I64, ep.span, fail_b);
             let base_off = layouts_enum_payload_offset(l.ctx.layouts, ename, eargs, vi.idx);
             var i = 0;
             while (i<len(ep.subs)) {
                 let fty = vi.fields[i];
-                let sub = ep.subs[i];
-                var is_bind = false;
-                var bname = "";
-                match (sub) {
-                    Pattern::Binding(nm, _) => {
-                        is_bind = true;
-                        bname = nm;
-                    }
-                    _ => {
-                    }
-                }
                 l = l_alloc_slot(l, fty);
                 let __k9018_slot = l.r_val;
                 l = l_emit(l, Inst::LoadField(IrLoadField {
                     dst: __k9018_slot, obj: value, offset: base_off + 8 * i, ty: fty
                 }));
-                if (is_bind) {
-                    l = l_bind(l, bname, __k9018_slot);
-                } else {
-                    l = lower_pattern_test(l, sub, __k9018_slot, fty, fail_b, false);
-                }
+                l = lower_pattern_test(l, ep.subs[i], __k9018_slot, fty, fail_b);
                 i = i + 1;
             }
         }
@@ -883,7 +806,7 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
         nl = l_alloc_slot(nl, c.ty);
         let __k9022_slot = nl.r_val;
         nl = l_emit(nl, Inst::LoadField(IrLoadField {
-            dst: __k9022_slot, obj: __k9020_slot, offset: 16 + 8 * ci, ty: c.ty
+            dst: __k9022_slot, obj: __k9020_slot, offset: 24 + 8 * ci, ty: c.ty
         }));
         push(scope, BindingIR {
             name: c.name, slot: __k9022_slot
@@ -1072,7 +995,7 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
             l = l_alloc_slot(l, ety);
             let __k9032_slot = l.r_val;
             l = l_emit(l, Inst::LoadField(IrLoadField {
-                dst: __k9032_slot, obj: __h26_slot, offset: 8 + 8 * idx, ty: ety
+                dst: __k9032_slot, obj: __h26_slot, offset: 16 + 8 * idx, ty: ety
             }));
             return l;
         }
@@ -1139,7 +1062,7 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
             l = l_alloc_slot(l, err_ty);
             let __k9041_slot = l.r_val;
             l = l_emit(l, Inst::LoadField(IrLoadField {
-                dst: __k9041_slot, obj: r, offset: 16, ty: err_ty
+                dst: __k9041_slot, obj: r, offset: 24, ty: err_ty
             }));
             var ret_name = "";
             var ret_args: Vec<Ty> = Vec::new();
@@ -1167,7 +1090,7 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
             l = l_alloc_slot(l, ok_ty);
             let __k9043_slot = l.r_val;
             l = l_emit(l, Inst::LoadField(IrLoadField {
-                dst: __k9043_slot, obj: r, offset: 16, ty: ok_ty
+                dst: __k9043_slot, obj: r, offset: 24, ty: ok_ty
             }));
             l = l_terminate(l, Terminator::Jmp(cont_b));
             l.current = cont_b;

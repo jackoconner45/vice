@@ -105,8 +105,6 @@ fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex,
         }
     }
     var cargs: Vec<String> = Vec::new();
-    push(cargs, "-static");
-    push(cargs, "-Wl,--gc-sections");
     push(cargs, "-o");
     push(cargs, output);
     push(cargs, obj_path);
