@@ -156,6 +156,22 @@ if [[ $rc -eq 0 ]] && grep -qF '"name":"util"' "$work/out" && grep -qF '"name":"
 "$VICE" doc tests/compiler/cli/no_such_file.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 2 && ! -s "$work/out" ]]; then ok; else bad "doc missing file exits 2 (rc=$rc)"; fi
 
+# --- Versioned diagnostics and explain --------------------------------------
+"$VICE" --json=1 check tests/diagnostics/errors/type_error.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && cmp -s "$work/err" tests/compiler/cli/schema1_error.json; then ok; else bad "json schema 1 check (rc=$rc)"; fi
+"$VICE" --json check tests/diagnostics/errors/type_error.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && ! grep -qF '"schema"' "$work/err"; then ok; else bad "legacy json keeps no schema field"; fi
+"$VICE" --json=1 run tests/runtime/check_ok/div_zero.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -qF '{"schema":1,' "$work/err" && [[ ! -s "$work/out" ]]; then ok; else bad "json schema 1 runtime error (rc=$rc)"; fi
+"$VICE" --json=2 check hello.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 ]]; then ok; else bad "unknown json schema version exits 2 (rc=$rc)"; fi
+"$VICE" explain E0204 >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "E0204:" "$work/out" && grep -q "errors.md#names-and-calls" "$work/out"; then ok; else bad "explain text (rc=$rc)"; fi
+"$VICE" explain --json e0413 >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -qF '"schema":1' "$work/out" && grep -qF '"code":"E0413"' "$work/out" && grep -qF '"docs":"docs/language/errors.md#expressions"' "$work/out"; then ok; else bad "explain json"; fi
+"$VICE" explain NOPE >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 && ! -s "$work/out" ]] && grep -q "unknown diagnostic code" "$work/err"; then ok; else bad "explain unknown code exits 2 (rc=$rc)"; fi
+
 # --- Test runner ------------------------------------------------------------
 "$VICE" test tests/compiler/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi

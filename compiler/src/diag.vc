@@ -203,9 +203,14 @@ fn json_quote(s: String) -> String {
     push(parts, "\"");
     return join(parts, "");
 }
-fn diag_to_json(d: Diag) -> String {
+fn diag_to_json(d: Diag, schema: i64) -> String {
     var parts: Vec<String> = Vec::new();
-    push(parts, "{\"severity\":");
+    if (schema == 1) {
+        push(parts, "{\"schema\":1,");
+    } else {
+        push(parts, "{");
+    }
+    push(parts, "\"severity\":");
     push(parts, json_quote(d.severity));
     push(parts, ",\"code\":");
     push(parts, json_quote(d.code));

@@ -42,6 +42,7 @@ is `src/main.vc`. See [library imports](stdlib/index.md) for dependency declarat
 | `vice create NAME` | Create a new directory, manifest and entry file. Use letters, digits, underscores or hyphens. |
 | `vice check [--all] [--deny-warnings] [FILE]` | Check the program without executing it. `--all` also checks unreachable function bodies; `--deny-warnings` exits 1 when a warning is reported. |
 | `vice doc [--json] [FILE]` | List the declarations and signatures of the loaded modules without checking bodies. `--json` emits a versioned index for agent and editor tooling. |
+| `vice explain [--json] CODE` | Print the documented rule for a diagnostic code and its reference anchor. `--json` emits `{"schema":1,"code","summary","docs"}`. |
 | `vice build [FILE] [-o PATH]` | Write a native executable. The default name is the file stem or the manifest project name. |
 | `vice run [FILE [ARGS...]]` | Build and run. Specify a file to pass arguments to the program. |
 | `vice test [FILE]` | Discover and run parameterless `fn test_*()` functions returning `()`. |
@@ -64,8 +65,12 @@ Entry files use their file stem as the module name; imported modules keep
 their module name.
 
 Place `--json` before `check`, `run`, `build` or `test` for line-delimited
-[diagnostics](language/errors.md) on stderr. Program stdout stays separate.
-Usage and tool failures can still produce plain text. Success returns 0,
+[diagnostics](language/errors.md) on stderr. `--json=1` selects diagnostic
+schema 1, which adds `"schema":1` as the first field of every diagnostic,
+including runtime errors in built programs. Plain `--json` keeps the
+unversioned object for compatibility with the frozen bootstrap compiler.
+Program stdout stays separate. Usage and tool failures can still produce
+plain text. Success returns 0,
 compilation errors and formatting differences return 1, and invalid usage,
 I/O or toolchain failures generally return 2. A launched program can return
 its own exit status.

@@ -1,0 +1,239 @@
+use diag::{json_quote};
+struct Explain {
+    code: String,
+    summary: String,
+    section: String,
+}
+fn explain_upper(s: String) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(s)) {
+        let b = byte_at(s, i);
+        if (b >= 97 && b <= 122) {
+            push(parts, from_byte(b - 32));
+        } else {
+            push(parts, from_byte(b));
+        }
+        i = i + 1;
+    }
+    return join(parts, "");
+}
+fn explain_entries() -> Vec<Explain> {
+    var out: Vec<Explain> = Vec::new();
+    push(out, Explain {
+        code: "E0001", summary: "Unexpected character", section: "lexer-and-parser"
+    });
+    push(out, Explain {
+        code: "E0002", summary: "Unterminated block comment", section: "lexer-and-parser"
+    });
+    push(out, Explain {
+        code: "E0003", summary: "Invalid float literal or integer literal out of range for `i64`", section: "lexer-and-parser"
+    });
+    push(out, Explain {
+        code: "E0004", summary: "Unterminated string literal (at EOF or before a newline)", section: "lexer-and-parser"
+    });
+    push(out, Explain {
+        code: "E0005", summary: "Unknown string escape sequence", section: "lexer-and-parser"
+    });
+    push(out, Explain {
+        code: "E0010", summary: "Syntax error such as an unexpected token, missing delimiter, or unexpected EOF", section: "lexer-and-parser"
+    });
+    push(out, Explain {
+        code: "E0101", summary: "Duplicate top-level item name (function, struct, enum, or trait), or redefining a builtin", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0102", summary: "No `main` function found", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0103", summary: "`main` must take no parameters and return no value", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0104", summary: "Function may finish without returning a value", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0106", summary: "`fn test_*` has parameters or a non-`()` return type (test runner)", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0110", summary: "Duplicate parameter name in a function declaration", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0111", summary: "Unknown type, wrong type-argument count, invalid array length or unsupported map key type", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0112", summary: "Duplicate struct field", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0113", summary: "Duplicate enum variant", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0120", summary: "Imported module file not found", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0121", summary: "Import cycle", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0122", summary: "Import collides with a local or previously imported name", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0123", summary: "Imported name does not exist in the target module", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0124", summary: "Imported module is not declared in `vice.toml` `[deps]`", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0125", summary: "Declared `[deps]` dependency was not found in the library directory", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
+        code: "E0201", summary: "Undefined variable", section: "names-and-calls"
+    });
+    push(out, Explain {
+        code: "E0202", summary: "Undefined function", section: "names-and-calls"
+    });
+    push(out, Explain {
+        code: "E0203", summary: "Wrong number of arguments to a builtin, user function, trait method, generic function type-argument list, or enum variant constructor", section: "names-and-calls"
+    });
+    push(out, Explain {
+        code: "E0204", summary: "Wrong argument type, or `print` given a `()` value", section: "names-and-calls"
+    });
+    push(out, Explain {
+        code: "E0301", summary: "Variable already declared in this scope", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0302", summary: "Mutation of an immutable binding", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0303", summary: "Assignment value type does not match the variable's type", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0304", summary: "`if` condition does not have type `bool`", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0305", summary: "`while` condition does not have type `bool`", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0306", summary: "`return` value type does not match the function return type", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0307", summary: "Non-exhaustive `match`", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0308", summary: "Pattern does not match the scrutinee type, or an enum value does not match the expected enum type", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0309", summary: "Mutating builtin called with a non-variable receiver", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0310", summary: "Invalid assignment target", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0311", summary: "Duplicate binding name in a pattern", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0313", summary: "Warning for an unreachable statement after a diverging statement (`return`, exhaustive returning `match`/`if`, `exit` or `exit_now`)", section: "statements-and-patterns"
+    });
+    push(out, Explain {
+        code: "E0401", summary: "Binary operator cannot be applied to the operand types", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0402", summary: "Unary `-`/`!` cannot be applied to the operand type", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0403", summary: "Type inference needs an annotation", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0404", summary: "Unknown struct field or field access on a non-struct", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0405", summary: "Invalid index type or indexing a non-array/non-`Vec` value", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0406", summary: "Unknown struct in a struct literal", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0407", summary: "Unknown enum variant", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0408", summary: "Wrong number of fields in an enum variant pattern", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0409", summary: "Type does not support equality", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0410", summary: "Invalid `?` (non-`Result`, outside a `Result` function, or error-type mismatch)", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0412", summary: "Duplicate, unknown, or missing field in a struct literal", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0413", summary: "`todo(\"reason\")` hole. A warning during `vice check`; an error in `vice build`, `vice run`, `vice test` and under `--deny-warnings`", section: "expressions"
+    });
+    push(out, Explain {
+        code: "E0601", summary: "Integer division or remainder by zero, or minimum `i64` divided by `-1` (including remainder)", section: "runtime"
+    });
+    push(out, Explain {
+        code: "E0701", summary: "Index out of bounds (array/`Vec`/string `byte_at`)", section: "runtime"
+    });
+    push(out, Explain {
+        code: "E0702", summary: "Invalid string slice (bounds violation or non-UTF-8-boundary split)", section: "runtime"
+    });
+    push(out, Explain {
+        code: "E0703", summary: "`assert`/`assert_eq` failure", section: "runtime"
+    });
+    push(out, Explain {
+        code: "E0704", summary: "Invalid numeric value (e.g. `from_byte` outside `0..=255`, negative capacity)", section: "runtime"
+    });
+    push(out, Explain {
+        code: "E0801", summary: "Total monomorphization limit exceeded (4,096 concrete instantiations per compilation)", section: "instantiation-limits"
+    });
+    push(out, Explain {
+        code: "E0802", summary: "Per-generic-definition monomorphization limit exceeded (256 instantiations of one generic definition)", section: "instantiation-limits"
+    });
+    push(out, Explain {
+        code: "E0901", summary: "Unknown trait in a bound, impl, or trait call", section: "traits-and-impls"
+    });
+    push(out, Explain {
+        code: "E0902", summary: "Generic trait bound not satisfied by the concrete type argument", section: "traits-and-impls"
+    });
+    push(out, Explain {
+        code: "E0903", summary: "Duplicate trait impl or duplicate trait/impl method name", section: "traits-and-impls"
+    });
+    push(out, Explain {
+        code: "E0904", summary: "Unknown trait method, invalid trait method declaration (first parameter must be `Self`), or generic impl method", section: "traits-and-impls"
+    });
+    push(out, Explain {
+        code: "E0905", summary: "Impl is missing a method required by the trait", section: "traits-and-impls"
+    });
+    push(out, Explain {
+        code: "E0906", summary: "Impl method signature does not match the trait declaration", section: "traits-and-impls"
+    });
+    push(out, Explain {
+        code: "E0907", summary: "No impl of the trait exists for the concrete receiver type", section: "traits-and-impls"
+    });
+    return out;
+}
+fn explain_find(code_in: String) -> Option<Explain> {
+    let code = explain_upper(code_in);
+    let all = explain_entries();
+    var i = 0;
+    while (i<len(all)) {
+        if (all[i].code == code) {
+            return Option::Some(all[i]);
+        }
+        i = i + 1;
+    }
+    if (code == "E0000" || code == "E0501" || code == "E0502" || code == "E0503" || code == "E0504" || code == "E0505" || code == "E0506") {
+        return Option::Some(Explain {
+            code: code, summary: "Reserved internal or historical code", section: "reserved-historical-codes"
+        });
+    }
+    return Option::None;
+}
+fn explain_text(x: Explain) -> String {
+    return x.code + ": " + x.summary + "\nSee docs/language/errors.md#" + x.section + " for the rule and examples.";
+}
+fn explain_json(x: Explain) -> String {
+    return "{\"schema\":1,\"code\":" + json_quote(x.code) + ",\"summary\":" + json_quote(x.summary) + ",\"docs\":" + json_quote("docs/language/errors.md#" + x.section) + "}";
+}
+fn explain_unknown_json(code: String) -> String {
+    return "{\"schema\":1,\"code\":" + json_quote(explain_upper(code)) + ",\"error\":\"unknown diagnostic code\"}";
+}

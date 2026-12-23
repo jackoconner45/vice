@@ -84,11 +84,14 @@ fn load_config(path: String) -> Result<Config, String> {
 
 ### 2.1 Versioned diagnostic schema
 
-`--json` already emits line-delimited diagnostics with codes, spans, notes and
-fixits. Formalize the object as a versioned contract: `schema`, `code`,
-`severity`, `span`, `message`, `expected`, `found`, `notes`, `fixits` and a
-`docs` URL. Keep deterministic ordering. Add golden tests for the schema, not
-only for individual messages.
+**Implemented.** `vice --json=1` adds `"schema":1` as the first field of every
+diagnostic object, including runtime errors from programs built or run with
+that flag. The remaining fields are `severity`, `code`, `message`, `line`,
+`col`, `end_line`, `end_col`, `notes` and optional `labels` and `fixits`.
+Plain `--json` keeps the unversioned object so stage0 and stage1 remain
+byte-identical under the bootstrap gate. Snapshots in
+`tests/diagnostics` cover individual messages; conformance checks cover the
+schema prefix.
 
 - Blocker: agents parse diagnostics by pattern matching today; a field that
   changes silently breaks tooling.
@@ -96,8 +99,10 @@ only for individual messages.
 
 ### 2.2 `vice explain CODE`
 
-Print the rule behind a diagnostic, a minimal failing program and the fix.
-Agents read rules well but guess poorly from message text alone.
+**Implemented.** `vice explain [--json] CODE` prints the documented summary
+for a code and the anchor for its section in [diagnostics](errors.md). It
+covers every published code, plus the reserved internal and historical codes.
+The JSON form is `{"schema":1,"code","summary","docs"}`. Unknown codes exit 2.
 
 - Blocker: repeated agent mistakes after a terse message.
 - Cost: a table from code to explanation, checked against

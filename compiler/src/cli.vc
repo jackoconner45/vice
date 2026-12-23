@@ -3,6 +3,7 @@ use backend::{backend_build};
 use checker::{check_full, rsplit_dollar};
 use diag::{Diag, diag_new, diag_to_human, diag_to_json};
 use docgen::{doc_json, doc_text};
+use explain::{explain_find, explain_json, explain_text, explain_unknown_json};
 use format::{format_source};
 use ir::{IrProgram};
 use loader::{LoadResult, SourceMap, load_project, source_combined, source_line_index, source_resolve};
@@ -18,20 +19,20 @@ fn usage() {
     eprint("       vice --version");
     eprint("with no <file.vc>, commands use the vice.toml entry; fmt formats the project src/*.vc");
 }
-fn print_diags(diags: Vec<Diag>, json: bool) {
+fn print_diags(diags: Vec<Diag>, json: bool, schema: i64) {
     var i = 0;
     while (i<len(diags)) {
         if (json) {
-            eprint(diag_to_json(diags[i]));
+            eprint(diag_to_json(diags[i], schema));
         } else {
             eprint(diag_to_human(diags[i]));
         }
         i = i + 1;
     }
 }
-fn print_resolved(sm: SourceMap, diags: Vec<Diag>, json: bool) {
+fn print_resolved(sm: SourceMap, diags: Vec<Diag>, json: bool, schema: i64) {
     let resolved = source_resolve(sm, diags);
-    print_diags(resolved, json);
+    print_diags(resolved, json, schema);
 }
 fn get_manifest() -> Option<Manifest> {
     match (manifest_details(".")) {
@@ -94,7 +95,7 @@ enum NativeTarget {
     File(String),
     Run(Vec<String>),
 }
-fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: bool) -> i64 {
+fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: bool, schema: i64) -> i64 {
     let dir = make_build_dir();
     if (len(dir) == 0) {
         eprint("error: cannot create temporary build directory");
@@ -109,7 +110,7 @@ fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: boo
         NativeTarget::Run(_) => {
         }
     }
-    let br = backend_build(irp, source_combined(sm), exe, source_line_index(sm), base);
+    let br = backend_build(irp, source_combined(sm), exe, source_line_index(sm), base, schema);
     let asm_cleanup = remove_file(base + ".s");
     let obj_cleanup = remove_file(base + ".o");
     var code = 0;
@@ -196,31 +197,31 @@ fn load_entry(path: String, src: String, want_lines: bool) -> LoadResult {
     }
     return load_project(path, src, deps, restrict_libs, want_lines);
 }
-fn build_executable(path: String, src: String, target: NativeTarget, json: bool) -> i64 {
+fn build_executable(path: String, src: String, target: NativeTarget, json: bool, schema: i64) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
-        print_diags(lr.diags, json);
+        print_diags(lr.diags, json, schema);
         return 1;
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
     let cr = check_full(items, true, false, false, false);
-    print_resolved(sm, cr.diags, json);
+    print_resolved(sm, cr.diags, json, schema);
     if (!cr.ok) {
         return 1;
     }
-    return compile_native(lower(cr.items), sm, target, json);
+    return compile_native(lower(cr.items), sm, target, json, schema);
 }
-fn run_tests(path: String, src: String, json: bool) -> i64 {
+fn run_tests(path: String, src: String, json: bool, schema: i64) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
-        print_diags(lr.diags, json);
+        print_diags(lr.diags, json, schema);
         return 1;
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
     let cr = check_full(items, false, false, false, false);
-    print_resolved(sm, cr.diags, json);
+    print_resolved(sm, cr.diags, json, schema);
     if (!cr.ok) {
         return 1;
     }
@@ -248,11 +249,11 @@ fn run_tests(path: String, src: String, json: bool) -> i64 {
         i = i + 1;
     }
     if (len(tdiags)> 0) {
-        print_resolved(sm, tdiags, json);
+        print_resolved(sm, tdiags, json, schema);
         return 1;
     }
     var noargs: Vec<String> = Vec::new();
-    return compile_native(lower_tests(cr.items, tests), sm, NativeTarget::Run(noargs), json);
+    return compile_native(lower_tests(cr.items, tests), sm, NativeTarget::Run(noargs), json, schema);
 }
 fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> i64 {
     var env_matches = false;
@@ -385,10 +386,26 @@ fn run_cli() {
         ai = ai + 1;
     }
     var json = false;
+    var schema = 0;
     var pos = 0;
-    while (pos<len(argv) && argv[pos] == "--json") {
-        json = true;
-        pos = pos + 1;
+    var scanning = true;
+    while (pos<len(argv) && scanning) {
+        let arg = argv[pos];
+        if (arg == "--json") {
+            json = true;
+            pos = pos + 1;
+        } else if (str_starts_with(arg, "--json=")) {
+            let v = slice(arg, 7, len(arg));
+            if (v != "1") {
+                usage();
+                exit(2);
+            }
+            json = true;
+            schema = 1;
+            pos = pos + 1;
+        } else {
+            scanning = false;
+        }
     }
     var rest: Vec<String> = Vec::new();
     var ri = pos;
@@ -540,13 +557,13 @@ fn run_cli() {
             Result::Ok(src) => {
                 let lr = load_entry(path, src, false);
                 if (!lr.ok) {
-                    print_diags(lr.diags, json);
+                    print_diags(lr.diags, json, schema);
                     exit(1);
                 }
                 let sm = lr.project.sources;
                 let items = lr.project.program.items;
                 let cr = check_full(items, true, true, all, true);
-                print_resolved(sm, cr.diags, json);
+                print_resolved(sm, cr.diags, json, schema);
                 if (!cr.ok) {
                     exit(1);
                 }
@@ -557,6 +574,47 @@ fn run_cli() {
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
+                exit(2);
+            }
+        }
+    }
+    if (cmd == "explain") {
+        var code = "";
+        var as_json = json;
+        var idx = 1;
+        var valid = true;
+        while (idx<len(rest)) {
+            let arg = rest[idx];
+            if (arg == "--json") {
+                as_json = true;
+            } else if (str_starts_with(arg, "-")) {
+                valid = false;
+            } else if (len(code) == 0) {
+                code = arg;
+            } else {
+                valid = false;
+            }
+            idx = idx + 1;
+        }
+        if (!valid || len(code) == 0) {
+            usage();
+            exit(2);
+        }
+        match (explain_find(code)) {
+            Option::Some(x) => {
+                if (as_json) {
+                    print(explain_json(x));
+                } else {
+                    print(explain_text(x));
+                }
+                return;
+            }
+            Option::None => {
+                if (as_json) {
+                    eprint(explain_unknown_json(code));
+                } else {
+                    eprint("error: unknown diagnostic code `" + code + "`");
+                }
                 exit(2);
             }
         }
@@ -598,7 +656,7 @@ fn run_cli() {
             Result::Ok(src) => {
                 let lr = load_entry(path, src, false);
                 if (!lr.ok) {
-                    print_diags(lr.diags, as_json);
+                    print_diags(lr.diags, as_json, schema);
                     exit(1);
                 }
                 let sm = lr.project.sources;
@@ -672,7 +730,7 @@ fn run_cli() {
                         }
                     }
                 }
-                exit(build_executable(path, src, NativeTarget::File(out), json));
+                exit(build_executable(path, src, NativeTarget::File(out), json, schema));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
@@ -709,7 +767,7 @@ fn run_cli() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                exit(build_executable(path, src, NativeTarget::Run(prog_args), json));
+                exit(build_executable(path, src, NativeTarget::Run(prog_args), json, schema));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
@@ -754,7 +812,7 @@ fn run_cli() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                exit(run_tests(path, src, json));
+                exit(run_tests(path, src, json, schema));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
