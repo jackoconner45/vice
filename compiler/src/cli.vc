@@ -203,7 +203,7 @@ fn build_executable(path: String, src: String, target: NativeTarget, json: bool)
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
-    let cr = check_full(items, true, false);
+    let cr = check_full(items, true, false, false);
     print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
@@ -218,7 +218,7 @@ fn run_tests(path: String, src: String, json: bool) -> i64 {
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
-    let cr = check_full(items, false, false);
+    let cr = check_full(items, false, false, false);
     print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
@@ -501,9 +501,30 @@ fn run_cli() {
     }
     if (cmd == "check") {
         var path = "";
-        if (len(rest) == 2) {
-            path = rest[1];
-        } else if (len(rest) == 1) {
+        var all = false;
+        var deny_warnings = false;
+        var idx = 1;
+        var valid = true;
+        while (idx<len(rest)) {
+            let arg = rest[idx];
+            if (arg == "--all") {
+                all = true;
+            } else if (arg == "--deny-warnings") {
+                deny_warnings = true;
+            } else if (str_starts_with(arg, "-")) {
+                valid = false;
+            } else if (len(path) == 0) {
+                path = arg;
+            } else {
+                valid = false;
+            }
+            idx = idx + 1;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        if (len(path) == 0) {
             match (get_manifest()) {
                 Option::Some(m) => {
                     path = m.entry;
@@ -513,9 +534,6 @@ fn run_cli() {
                     exit(2);
                 }
             }
-        } else {
-            usage();
-            exit(2);
         }
         match (read_file(path)) {
             Result::Ok(src) => {
@@ -526,9 +544,12 @@ fn run_cli() {
                 }
                 let sm = lr.project.sources;
                 let items = lr.project.program.items;
-                let cr = check_full(items, true, true);
+                let cr = check_full(items, true, true, all);
                 print_resolved(sm, cr.diags, json);
                 if (!cr.ok) {
+                    exit(1);
+                }
+                if (deny_warnings && len(cr.diags)> 0) {
                     exit(1);
                 }
                 return;

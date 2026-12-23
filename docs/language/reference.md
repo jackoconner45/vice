@@ -53,10 +53,16 @@ across the loaded program. Function checking starts at different roots.
   Each must take no arguments and return unit. Tests can run without `main`.
 
 Stage1 follows calls and checks generic functions at the concrete types
-used. An unused function can have an unresolved signature or an ill-typed
-body and still pass. Syntax errors in that function still fail parsing.
-To check a library function, call it from an entry point or a test.
+used. By default, an unused function can have an unresolved signature or an
+ill-typed body and still pass. Syntax errors in that function still fail
+parsing. To check a library function, call it from an entry point or a test.
 See the [unused generic fixture](../../tests/language/pass/v04_dead_generic_unchecked.vc).
+
+`vice check --all` reaches every non-generic function body in the loaded
+modules, including functions unreachable from `main` or the test roots.
+Generic functions are still checked only at the concrete types used, so an
+unused generic body can remain unchecked. Add `--deny-warnings` to fail the
+command when it reports a warning.
 
 ## Functions and bindings
 
