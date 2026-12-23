@@ -405,7 +405,7 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
         let key = order[sort_i];
         let kw = weights[key];
         var j = sort_i - 1;
-        while (j >= 0 && weights[order[j]]< kw) {
+        while (j >= 0 && weights[order[j]]<kw) {
             order[j + 1] = order[j];
             j = j - 1;
         }
@@ -426,10 +426,10 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
             match (ins[ii]) {
                 Inst::Mov(m) => {
                     if (m.src != m.dst && slots[m.src] != Ty::F64 && slots[m.dst] != Ty::F64) {
-                        if (pref[m.dst]< 0) {
+                        if (pref[m.dst]<0) {
                             pref[m.dst] = m.src;
                         }
-                        if (pref[m.src]< 0) {
+                        if (pref[m.src]<0) {
                             pref[m.src] = m.dst;
                         }
                     }
@@ -481,10 +481,7 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
     return slot_regs;
 }
 struct TagRewrite {
-    valid: Vec<i64>,
-    obj: Vec<i64>,
-    unit: Vec<i64>,
-    tid: Vec<i64>,
+    valid: Vec<i64>, obj: Vec<i64>, unit: Vec<i64>, tid: Vec<i64>,
 }
 fn find_tagless_tags(f: IrFunc, nslots: i64, tids: Vec<i64>, layouts: Layouts) -> TagRewrite {
     var cand: Vec<i64> = Vec::new();
@@ -843,7 +840,7 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> Vec<i64> {
                                     if (b.operand_ty == Ty::I64 && foldable_imm_op(b.op)) {
                                         if (b.rhs == d && b.lhs != d) {
                                             ok = true;
-                                        } else if (b.lhs == d && b.rhs != d && (b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or || is_cmp_binop(b.op))) {
+                                        } else if (b.lhs == d && b.rhs != d &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or || is_cmp_binop(b.op))) {
                                             ok = true;
                                         }
                                     }
@@ -1412,190 +1409,67 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                         }
                     }
                     if (!tag_bin_done) {
-                    var dst_slot = b.dst;
-                    var skip_next = false;
-                    if (ii2 + 1<nins2) {
-                        match (insts2[ii2 + 1]) {
-                            Inst::Mov(m) => {
-                                if (m.src == b.dst && !is_owned(slots[b.dst]) && !is_owned(slots[m.dst])) {
-                                    dst_slot = m.dst;
-                                    skip_next = true;
-                                }
-                            }
-                            _ => {
-                            }
-                        }
-                    }
-                    let is_arith = is_arith_op(b.op);
-                    var chain_done = false;
-                    if (b.operand_ty == Ty::I64 && is_arith && !is_owned(slots[b.dst]) && ii2 + 2<nins2) {
-                        var chain_b2 = false;
-                        var chain_has_const = false;
-                        var chain_val2 = 0;
-                        var chain_op2 = BinOp::Add;
-                        var chain_rhs2 = 0;
-                        var chain_dst = 0;
-                        var chain_skip = 0;
-                        match (insts2[ii2 + 1]) {
-                            Inst::Binary(b2) => {
-                                if (b2.operand_ty == Ty::I64 && is_arith_op(b2.op) && b2.lhs == b.dst && !is_owned(slots[b2.dst])) {
-                                    match (insts2[ii2 + 2]) {
-                                        Inst::Mov(m2) => {
-                                            if (m2.src == b2.dst && !is_owned(slots[m2.dst])) {
-                                                chain_b2 = true;
-                                                chain_has_const = false;
-                                                chain_op2 = b2.op;
-                                                chain_rhs2 = b2.rhs;
-                                                chain_dst = m2.dst;
-                                                chain_skip = 3;
-                                            }
-                                        }
-                                        _ => {
-                                        }
-                                    }
-                                }
-                            }
-                            Inst::ConstInt(c2) => {
-                                if (ii2 + 3<nins2) {
-                                    match (insts2[ii2 + 2]) {
-                                        Inst::Binary(b2) => {
-                                            if (b2.operand_ty == Ty::I64 && is_arith_op(b2.op) && !is_owned(slots[b2.dst]) && b2.lhs == b.dst && b2.rhs == c2.dst) {
-                                                match (insts2[ii2 + 3]) {
-                                                    Inst::Mov(m2) => {
-                                                        if (m2.src == b2.dst && !is_owned(slots[m2.dst])) {
-                                                            chain_b2 = true;
-                                                            chain_has_const = true;
-                                                            chain_val2 = c2.val;
-                                                            chain_op2 = b2.op;
-                                                            chain_dst = m2.dst;
-                                                            chain_skip = 4;
-                                                        }
-                                                    }
-                                                    _ => {
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        _ => {
-                                        }
-                                    }
-                                }
-                            }
-                            _ => {
-                            }
-                        }
-                        if (chain_b2) {
-                            var cb_lhs = b.lhs;
-                            var cb_op = b.op;
-                            var cb_use_const = false;
-                            var cb_val = 0;
-                            if (has_pc) {
-                                if (b.rhs == pc_slot && b.lhs != pc_slot) {
-                                    cb_use_const = true;
-                                    cb_val = pc_val;
-                                    cb_lhs = b.lhs;
-                                    has_pc = false;
-                                } else if (b.lhs == pc_slot && b.rhs != pc_slot &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or)) {
-                                    cb_use_const = true;
-                                    cb_val = pc_val;
-                                    cb_lhs = b.rhs;
-                                    has_pc = false;
-                                } else {
-                                    e = emit_const_int(e, fg, pc_slot, pc_val);
-                                    has_pc = false;
-                                }
-                            }
-                            if (cb_use_const) {
-                                e = emit_binary_to_reg_const(e, "%rax", cb_op, cb_lhs, cb_val);
-                            } else {
-                                e = emit_binary_to_reg(e, "%rax", cb_op, b.lhs, b.rhs);
-                            }
-                            if (chain_has_const) {
-                                e = emit_rax_binary_const(e, chain_dst, chain_op2, chain_val2);
-                            } else {
-                                e = emit_rax_binary(e, chain_dst, chain_op2, chain_rhs2);
-                            }
-                            ii2 = ii2 + chain_skip;
-                            handled = true;
-                            chain_done = true;
-                        }
-                    }
-                    if (!chain_done) {
-                        var fuse_call = false;
-                        var call_idx =- 1;
-                        var call_dst = 0;
-                        var call_callee = "";
-                        var call_args: Vec<i64> = Vec::new();
-                        var call_ret = Ty::Unit;
-                        if (ii2 + 1<nins2 && b.operand_ty == Ty::I64 && is_arith && !is_owned(slots[b.dst])) {
+                        var dst_slot = b.dst;
+                        var skip_next = false;
+                        if (ii2 + 1<nins2) {
                             match (insts2[ii2 + 1]) {
-                                Inst::Call(c) => {
-                                    if (!is_builtin_fn(c.callee)) {
-                                        var ai = 0;
-                                        while (ai<len(c.args)) {
-                                            if (c.args[ai] == b.dst && ai<6) {
-                                                fuse_call = true;
-                                                call_idx = ai;
-                                            }
-                                            ai = ai + 1;
-                                        }
-                                        if (fuse_call) {
-                                            call_dst = c.dst;
-                                            call_callee = c.callee;
-                                            call_args = c.args;
-                                            call_ret = c.ret_ty;
-                                        }
+                                Inst::Mov(m) => {
+                                    if (m.src == b.dst && !is_owned(slots[b.dst]) && !is_owned(slots[m.dst])) {
+                                        dst_slot = m.dst;
+                                        skip_next = true;
                                     }
                                 }
                                 _ => {
                                 }
                             }
                         }
-                        if (fuse_call) {
-                            var lhs_slot = b.lhs;
-                            var fop = b.op;
-                            var use_c = false;
-                            var cval = 0;
-                            if (has_pc) {
-                                if (b.rhs == pc_slot && b.lhs != pc_slot) {
-                                    use_c = true;
-                                    cval = pc_val;
-                                    lhs_slot = b.lhs;
-                                    has_pc = false;
-                                } else if (b.lhs == pc_slot && b.rhs != pc_slot &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or)) {
-                                    use_c = true;
-                                    cval = pc_val;
-                                    lhs_slot = b.rhs;
-                                    fop = b.op;
-                                    has_pc = false;
-                                } else {
-                                    e = emit_const_int(e, fg, pc_slot, pc_val);
-                                    has_pc = false;
+                        let is_arith = is_arith_op(b.op);
+                        var chain_done = false;
+                        if (b.operand_ty == Ty::I64 && is_arith && !is_owned(slots[b.dst]) && ii2 + 2<nins2) {
+                            var chain_b2 = false;
+                            var chain_has_const = false;
+                            var chain_val2 = 0;
+                            var chain_op2 = BinOp::Add;
+                            var chain_rhs2 = 0;
+                            var chain_dst = 0;
+                            var chain_skip = 0;
+                            match (insts2[ii2 + 1]) {
+                                Inst::Binary(b2) => {
+                                    if (b2.operand_ty == Ty::I64 && is_arith_op(b2.op) && b2.lhs == b.dst && !is_owned(slots[b2.dst])) {
+                                        match (insts2[ii2 + 2]) {
+                                            Inst::Mov(m2) => {
+                                                if (m2.src == b2.dst && !is_owned(slots[m2.dst])) {
+                                                    chain_b2 = true;
+                                                    chain_has_const = false;
+                                                    chain_op2 = b2.op;
+                                                    chain_rhs2 = b2.rhs;
+                                                    chain_dst = m2.dst;
+                                                    chain_skip = 3;
+                                                }
+                                            }
+                                            _ => {
+                                            }
+                                        }
+                                    }
                                 }
-                            }
-                            let areg = sysv_arg(call_idx);
-                            if (use_c) {
-                                e = emit_binary_to_reg_const(e, areg, fop, lhs_slot, cval);
-                            } else {
-                                e = emit_binary_to_reg(e, areg, fop, lhs_slot, b.rhs);
-                            }
-                            preset_next = call_idx;
-                            ii2 = ii2 + 1;
-                            handled = true;
-                        } else {
-                            var fuse_ret = false;
-                            if (ii2 == nins2 - 1 && b.operand_ty == Ty::I64 && is_arith && !is_owned(slots[b.dst])) {
-                                match (b2.terminator) {
-                                    Option::Some(tb) => {
-                                        match (tb) {
-                                            Terminator::Ret(rt) => {
-                                                match (rt.value) {
-                                                    Option::Some(rv) => {
-                                                        if (rv == b.dst) {
-                                                            fuse_ret = true;
+                                Inst::ConstInt(c2) => {
+                                    if (ii2 + 3<nins2) {
+                                        match (insts2[ii2 + 2]) {
+                                            Inst::Binary(b2) => {
+                                                if (b2.operand_ty == Ty::I64 && is_arith_op(b2.op) && !is_owned(slots[b2.dst]) && b2.lhs == b.dst && b2.rhs == c2.dst) {
+                                                    match (insts2[ii2 + 3]) {
+                                                        Inst::Mov(m2) => {
+                                                            if (m2.src == b2.dst && !is_owned(slots[m2.dst])) {
+                                                                chain_b2 = true;
+                                                                chain_has_const = true;
+                                                                chain_val2 = c2.val;
+                                                                chain_op2 = b2.op;
+                                                                chain_dst = m2.dst;
+                                                                chain_skip = 4;
+                                                            }
                                                         }
-                                                    }
-                                                    Option::None => {
+                                                        _ => {
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1603,54 +1477,123 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                             }
                                         }
                                     }
-                                    Option::None => {
-                                    }
+                                }
+                                _ => {
                                 }
                             }
-                            if (fuse_ret) {
-                                var lhs_slot_r = b.lhs;
-                                var fop_r = b.op;
-                                var use_cr = false;
-                                var cvalr = 0;
+                            if (chain_b2) {
+                                var cb_lhs = b.lhs;
+                                var cb_op = b.op;
+                                var cb_use_const = false;
+                                var cb_val = 0;
                                 if (has_pc) {
                                     if (b.rhs == pc_slot && b.lhs != pc_slot) {
-                                        use_cr = true;
-                                        cvalr = pc_val;
-                                        lhs_slot_r = b.lhs;
+                                        cb_use_const = true;
+                                        cb_val = pc_val;
+                                        cb_lhs = b.lhs;
                                         has_pc = false;
                                     } else if (b.lhs == pc_slot && b.rhs != pc_slot &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or)) {
-                                        use_cr = true;
-                                        cvalr = pc_val;
-                                        lhs_slot_r = b.rhs;
-                                        fop_r = b.op;
+                                        cb_use_const = true;
+                                        cb_val = pc_val;
+                                        cb_lhs = b.rhs;
                                         has_pc = false;
                                     } else {
                                         e = emit_const_int(e, fg, pc_slot, pc_val);
                                         has_pc = false;
                                     }
                                 }
-                                if (use_cr) {
-                                    e = emit_binary_to_reg_const(e, "%rax", fop_r, lhs_slot_r, cvalr);
+                                if (cb_use_const) {
+                                    e = emit_binary_to_reg_const(e, "%rax", cb_op, cb_lhs, cb_val);
                                 } else {
-                                    e = emit_binary_to_reg(e, "%rax", fop_r, lhs_slot_r, b.rhs);
+                                    e = emit_binary_to_reg(e, "%rax", cb_op, b.lhs, b.rhs);
                                 }
-                                e = e_push_text(e, epilogue);
-                                skip_term = true;
+                                if (chain_has_const) {
+                                    e = emit_rax_binary_const(e, chain_dst, chain_op2, chain_val2);
+                                } else {
+                                    e = emit_rax_binary(e, chain_dst, chain_op2, chain_rhs2);
+                                }
+                                ii2 = ii2 + chain_skip;
+                                handled = true;
+                                chain_done = true;
+                            }
+                        }
+                        if (!chain_done) {
+                            var fuse_call = false;
+                            var call_idx =- 1;
+                            var call_dst = 0;
+                            var call_callee = "";
+                            var call_args: Vec<i64> = Vec::new();
+                            var call_ret = Ty::Unit;
+                            if (ii2 + 1<nins2 && b.operand_ty == Ty::I64 && is_arith && !is_owned(slots[b.dst])) {
+                                match (insts2[ii2 + 1]) {
+                                    Inst::Call(c) => {
+                                        if (!is_builtin_fn(c.callee)) {
+                                            var ai = 0;
+                                            while (ai<len(c.args)) {
+                                                if (c.args[ai] == b.dst && ai<6) {
+                                                    fuse_call = true;
+                                                    call_idx = ai;
+                                                }
+                                                ai = ai + 1;
+                                            }
+                                            if (fuse_call) {
+                                                call_dst = c.dst;
+                                                call_callee = c.callee;
+                                                call_args = c.args;
+                                                call_ret = c.ret_ty;
+                                            }
+                                        }
+                                    }
+                                    _ => {
+                                    }
+                                }
+                            }
+                            if (fuse_call) {
+                                var lhs_slot = b.lhs;
+                                var fop = b.op;
+                                var use_c = false;
+                                var cval = 0;
+                                if (has_pc) {
+                                    if (b.rhs == pc_slot && b.lhs != pc_slot) {
+                                        use_c = true;
+                                        cval = pc_val;
+                                        lhs_slot = b.lhs;
+                                        has_pc = false;
+                                    } else if (b.lhs == pc_slot && b.rhs != pc_slot &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or)) {
+                                        use_c = true;
+                                        cval = pc_val;
+                                        lhs_slot = b.rhs;
+                                        fop = b.op;
+                                        has_pc = false;
+                                    } else {
+                                        e = emit_const_int(e, fg, pc_slot, pc_val);
+                                        has_pc = false;
+                                    }
+                                }
+                                let areg = sysv_arg(call_idx);
+                                if (use_c) {
+                                    e = emit_binary_to_reg_const(e, areg, fop, lhs_slot, cval);
+                                } else {
+                                    e = emit_binary_to_reg(e, areg, fop, lhs_slot, b.rhs);
+                                }
+                                preset_next = call_idx;
                                 ii2 = ii2 + 1;
                                 handled = true;
                             } else {
-                                var fuse_br = false;
-                                var br_then = 0;
-                                var br_else = 0;
-                                if (ii2 == nins2 - 1 && b.operand_ty == Ty::I64 && is_cmp_binop(b.op)) {
+                                var fuse_ret = false;
+                                if (ii2 == nins2 - 1 && b.operand_ty == Ty::I64 && is_arith && !is_owned(slots[b.dst])) {
                                     match (b2.terminator) {
                                         Option::Some(tb) => {
                                             match (tb) {
-                                                Terminator::Br(br) => {
-                                                    if (br.cond == b.dst && !is_owned(slots[b.dst])) {
-                                                        fuse_br = true;
-                                                        br_then = resolve_jmp(br.then_block, jump_to);
-                                                        br_else = resolve_jmp(br.else_block, jump_to);
+                                                Terminator::Ret(rt) => {
+                                                    match (rt.value) {
+                                                        Option::Some(rv) => {
+                                                            if (rv == b.dst) {
+                                                                fuse_ret = true;
+                                                            }
+                                                        }
+                                                        Option::None => {
+                                                        }
                                                     }
                                                 }
                                                 _ => {
@@ -1661,95 +1604,149 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                         }
                                     }
                                 }
-                                if (fuse_br) {
-                                    var cmp_op = b.op;
-                                    var left_slot = b.lhs;
-                                    var use_const = false;
-                                    var cval2 = 0;
+                                if (fuse_ret) {
+                                    var lhs_slot_r = b.lhs;
+                                    var fop_r = b.op;
+                                    var use_cr = false;
+                                    var cvalr = 0;
                                     if (has_pc) {
                                         if (b.rhs == pc_slot && b.lhs != pc_slot) {
-                                            use_const = true;
-                                            cval2 = pc_val;
-                                            left_slot = b.lhs;
+                                            use_cr = true;
+                                            cvalr = pc_val;
+                                            lhs_slot_r = b.lhs;
                                             has_pc = false;
-                                        } else if (b.lhs == pc_slot && b.rhs != pc_slot) {
-                                            cmp_op = reverse_cmp(b.op);
-                                            left_slot = b.rhs;
-                                            use_const = true;
-                                            cval2 = pc_val;
+                                        } else if (b.lhs == pc_slot && b.rhs != pc_slot &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or)) {
+                                            use_cr = true;
+                                            cvalr = pc_val;
+                                            lhs_slot_r = b.rhs;
+                                            fop_r = b.op;
                                             has_pc = false;
                                         } else {
                                             e = emit_const_int(e, fg, pc_slot, pc_val);
                                             has_pc = false;
                                         }
                                     }
-                                    let lhs_op = slot_operand(e, left_slot);
-                                    var s_cmp = "";
-                                    if (use_const) {
-                                        if (fits_i32(cval2)) {
-                                            s_cmp = "cmpq $" + dec_str(e, cval2) + ", " + lhs_op + "\n";
-                                        } else {
-                                            s_cmp = "movabsq $" + dec_str(e, cval2) + ", %rdx\ncmpq %rdx, " + lhs_op + "\n";
-                                        }
+                                    if (use_cr) {
+                                        e = emit_binary_to_reg_const(e, "%rax", fop_r, lhs_slot_r, cvalr);
                                     } else {
-                                        s_cmp = fg[b.rhs * 8 + 3] + "cmpq %rcx, " + lhs_op + "\n";
+                                        e = emit_binary_to_reg(e, "%rax", fop_r, lhs_slot_r, b.rhs);
                                     }
-                                    let cc = jcc_for(cmp_op);
-                                    if (br_then == nextb) {
-                                        let icc = inv_jcc_for(cmp_op);
-                                        s_cmp = s_cmp + icc + " .L" + slab + "_b" + dec_str(e, br_else) + "\n";
-                                    } else if (br_else == nextb) {
-                                        s_cmp = s_cmp + cc + " .L" + slab + "_b" + dec_str(e, br_then) + "\n";
-                                    } else {
-                                        s_cmp = s_cmp + cc + " .L" + slab + "_b" + dec_str(e, br_then) + "\njmp .L" + slab + "_b" + dec_str(e, br_else) + "\n";
-                                    }
-                                    e = e_push_text(e, s_cmp);
+                                    e = e_push_text(e, epilogue);
                                     skip_term = true;
                                     ii2 = ii2 + 1;
                                     handled = true;
                                 } else {
-                                    var did_fold = false;
-                                    if (has_pc && b.operand_ty == Ty::I64) {
-                                        var fold_op = b.op;
-                                        var other =- 1;
-                                        var ok = false;
-                                        if (b.rhs == pc_slot && b.lhs != pc_slot && foldable_imm_op(b.op)) {
-                                            other = b.lhs;
-                                            ok = true;
-                                        } else if (b.lhs == pc_slot && b.rhs != pc_slot) {
-                                            if (b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or) {
-                                                fold_op = b.op;
-                                                other = b.rhs;
-                                                ok = true;
-                                            } else if (b.op == BinOp::Lt || b.op == BinOp::Le || b.op == BinOp::Gt || b.op == BinOp::Ge || b.op == BinOp::Eq || b.op == BinOp::Ne) {
-                                                fold_op = reverse_cmp(b.op);
-                                                other = b.rhs;
-                                                ok = true;
+                                    var fuse_br = false;
+                                    var br_then = 0;
+                                    var br_else = 0;
+                                    if (ii2 == nins2 - 1 && b.operand_ty == Ty::I64 && is_cmp_binop(b.op)) {
+                                        match (b2.terminator) {
+                                            Option::Some(tb) => {
+                                                match (tb) {
+                                                    Terminator::Br(br) => {
+                                                        if (br.cond == b.dst && !is_owned(slots[b.dst])) {
+                                                            fuse_br = true;
+                                                            br_then = resolve_jmp(br.then_block, jump_to);
+                                                            br_else = resolve_jmp(br.else_block, jump_to);
+                                                        }
+                                                    }
+                                                    _ => {
+                                                    }
+                                                }
+                                            }
+                                            Option::None => {
                                             }
                                         }
-                                        if (ok) {
-                                            e = emit_binary_const(e, dst_slot, fold_op, other, pc_val);
-                                            has_pc = false;
-                                            did_fold = true;
-                                        }
                                     }
-                                    if (!did_fold) {
+                                    if (fuse_br) {
+                                        var cmp_op = b.op;
+                                        var left_slot = b.lhs;
+                                        var use_const = false;
+                                        var cval2 = 0;
                                         if (has_pc) {
-                                            e = emit_const_int(e, fg, pc_slot, pc_val);
-                                            has_pc = false;
+                                            if (b.rhs == pc_slot && b.lhs != pc_slot) {
+                                                use_const = true;
+                                                cval2 = pc_val;
+                                                left_slot = b.lhs;
+                                                has_pc = false;
+                                            } else if (b.lhs == pc_slot && b.rhs != pc_slot) {
+                                                cmp_op = reverse_cmp(b.op);
+                                                left_slot = b.rhs;
+                                                use_const = true;
+                                                cval2 = pc_val;
+                                                has_pc = false;
+                                            } else {
+                                                e = emit_const_int(e, fg, pc_slot, pc_val);
+                                                has_pc = false;
+                                            }
                                         }
-                                        e = emit_binary(e, dst_slot, b.op, b.lhs, b.rhs, b.operand_ty, b.span, e.cur_tids[b.lhs]);
-                                    }
-                                    if (skip_next) {
-                                        ii2 = ii2 + 2;
-                                    } else {
+                                        let lhs_op = slot_operand(e, left_slot);
+                                        var s_cmp = "";
+                                        if (use_const) {
+                                            if (fits_i32(cval2)) {
+                                                s_cmp = "cmpq $" + dec_str(e, cval2) + ", " + lhs_op + "\n";
+                                            } else {
+                                                s_cmp = "movabsq $" + dec_str(e, cval2) + ", %rdx\ncmpq %rdx, " + lhs_op + "\n";
+                                            }
+                                        } else {
+                                            s_cmp = fg[b.rhs * 8 + 3] + "cmpq %rcx, " + lhs_op + "\n";
+                                        }
+                                        let cc = jcc_for(cmp_op);
+                                        if (br_then == nextb) {
+                                            let icc = inv_jcc_for(cmp_op);
+                                            s_cmp = s_cmp + icc + " .L" + slab + "_b" + dec_str(e, br_else) + "\n";
+                                        } else if (br_else == nextb) {
+                                            s_cmp = s_cmp + cc + " .L" + slab + "_b" + dec_str(e, br_then) + "\n";
+                                        } else {
+                                            s_cmp = s_cmp + cc + " .L" + slab + "_b" + dec_str(e, br_then) + "\njmp .L" + slab + "_b" + dec_str(e, br_else) + "\n";
+                                        }
+                                        e = e_push_text(e, s_cmp);
+                                        skip_term = true;
                                         ii2 = ii2 + 1;
+                                        handled = true;
+                                    } else {
+                                        var did_fold = false;
+                                        if (has_pc && b.operand_ty == Ty::I64) {
+                                            var fold_op = b.op;
+                                            var other =- 1;
+                                            var ok = false;
+                                            if (b.rhs == pc_slot && b.lhs != pc_slot && foldable_imm_op(b.op)) {
+                                                other = b.lhs;
+                                                ok = true;
+                                            } else if (b.lhs == pc_slot && b.rhs != pc_slot) {
+                                                if (b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or) {
+                                                    fold_op = b.op;
+                                                    other = b.rhs;
+                                                    ok = true;
+                                                } else if (b.op == BinOp::Lt || b.op == BinOp::Le || b.op == BinOp::Gt || b.op == BinOp::Ge || b.op == BinOp::Eq || b.op == BinOp::Ne) {
+                                                    fold_op = reverse_cmp(b.op);
+                                                    other = b.rhs;
+                                                    ok = true;
+                                                }
+                                            }
+                                            if (ok) {
+                                                e = emit_binary_const(e, dst_slot, fold_op, other, pc_val);
+                                                has_pc = false;
+                                                did_fold = true;
+                                            }
+                                        }
+                                        if (!did_fold) {
+                                            if (has_pc) {
+                                                e = emit_const_int(e, fg, pc_slot, pc_val);
+                                                has_pc = false;
+                                            }
+                                            e = emit_binary(e, dst_slot, b.op, b.lhs, b.rhs, b.operand_ty, b.span, e.cur_tids[b.lhs]);
+                                        }
+                                        if (skip_next) {
+                                            ii2 = ii2 + 2;
+                                        } else {
+                                            ii2 = ii2 + 1;
+                                        }
+                                        handled = true;
                                     }
-                                    handled = true;
                                 }
                             }
                         }
-                    }
                     }
                 }
                 Inst::LoadField(c) => {
@@ -2892,7 +2889,7 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             var same = false;
             if (rs >= 0 && rs == rd) {
                 same = true;
-            } else if (rs< 0 && rd< 0) {
+            } else if (rs<0 && rd<0) {
                 let ovs = e.off_vals;
                 if (ovs[m.src] == ovs[m.dst]) {
                     same = true;

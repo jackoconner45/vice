@@ -469,7 +469,6 @@ fn emit_array_drop(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     }
     return e_push_text(e, join(parts, ""));
 }
-
 fn emit_array_clone(e_in: Emitter, id: i64, elem: Ty, n: i64) -> Emitter {
     let e = e_in;
     var parts: Vec<String> = Vec::new();
@@ -517,7 +516,6 @@ fn emit_vec_drop(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     push(parts, ".Ltdrop_" + dec_str(e, id) + "_free_data:;mov    -0x20(%rbp),%rdi;call free@PLT;mov    -0x8(%rbp),%rdi\n" + arena_free_code(48, "%rdi", e) + "leave\nret\n\n");
     return e_push_text(e, join(parts, ""));
 }
-
 fn emit_vec_clone(e_in: Emitter, id: i64, elem: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + dec_str(e_in, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x40,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    $0x30,%rdi;leaq vops_t" + dec_str(e_in, id) + "(%rip), %rsi;call vice_obj_new;mov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x10(%rcx),%rdx\nmov    %rdx,-0x18(%rbp)\nmov    %rdx,0x10(%rax)\nmov    %rdx,0x18(%rax)\nmov    0x28(%rcx),%rdx\nmov    %rdx,0x28(%rax)\nmovq   $0x0,0x20(%rax)\ncmpq   $0x0,-0x18(%rbp);jle .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x18(%rbp),%rdi\nshl    $0x3,%rdi;call malloc@PLT;mov    %rax,-0x30(%rbp)\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x20(%rcx)\nmovq   $0x0,-0x20(%rbp)\n.Ltclone_" + dec_str(e_in, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x8(%rbp),%rcx\nmov    0x20(%rcx),%rdx\nmov    -0x20(%rbp),%rax\nmov    (%rdx,%rax,8),%rdi\n");
@@ -574,7 +572,6 @@ fn emit_map_drop(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     push(parts, ".Ltdrop_" + dec_str(e, id) + "_free_data:;mov    -0x20(%rbp),%rdi;call free@PLT;mov    -0x8(%rbp),%rax\nmov    0x40(%rax),%rdi;call free@PLT;mov    -0x8(%rbp),%rdi\n" + arena_free_code(80, "%rdi", e) + "leave\nret\n\n");
     return e_push_text(e, join(parts, ""));
 }
-
 fn emit_map_clone(e_in: Emitter, id: i64, k: Ty, v: Ty) -> Emitter {
     var parts: Vec<String> = Vec::new();
     push(parts, "vtype_t" + dec_str(e_in, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x50,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    $0x50,%rdi;leaq vops_t" + dec_str(e_in, id) + "(%rip), %rsi;call vice_obj_new\nmov    %rax,-0x10(%rbp)\nmov    -0x8(%rbp),%rcx\nmov    0x10(%rcx),%rdx\nmov    %rdx,-0x18(%rbp)\nmov    %rdx,0x10(%rax)\nmov    %rdx,0x18(%rax)\nmov    0x28(%rcx),%rdx\nmov    %rdx,0x28(%rax)\nmov    0x30(%rcx),%rdx\nmov    %rdx,0x30(%rax)\nmov    0x38(%rcx),%rdx\nmov    %rdx,0x38(%rax)\nmovq   $0x0,0x20(%rax)\nmovq   $0x0,0x40(%rax)\nmovq   $0x0,0x48(%rax)\ncmpq   $0x0,-0x18(%rbp);jle .Ltclone_" + dec_str(e_in, id) + "_done\nmov    -0x18(%rbp),%rdi\nshl    $0x4,%rdi;call malloc@PLT\nmov    %rax,-0x30(%rbp)\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x20(%rcx)\nmov    -0x8(%rbp),%rcx\nmov    0x48(%rcx),%rdx\ntest   %rdx,%rdx\nje .Ltclone_" + dec_str(e_in, id) + "_no_buckets\nmov    %rdx,-0x48(%rbp)\nmov    %rdx,%rdi\nshl    $0x2,%rdi;call malloc@PLT\nmov    -0x10(%rbp),%rcx\nmov    %rax,0x40(%rcx)\nmov    -0x48(%rbp),%rdx\nmov    %rdx,0x48(%rcx)\nmov    %rax,%rdi\nmov    -0x8(%rbp),%rcx\nmov    0x40(%rcx),%rsi\nmov    -0x48(%rbp),%rdx\nshl    $0x2,%rdx;call memcpy@PLT\n.Ltclone_" + dec_str(e_in, id) + "_no_buckets:;movq   $0x0,-0x20(%rbp)\n.Ltclone_" + dec_str(e_in, id) + "_loop:;mov    -0x20(%rbp),%rax\ncmp    -0x18(%rbp),%rax;jge .Ltclone_" + dec_str(e_in, id) + "_done;mov    -0x8(%rbp),%rcx\nmov    0x20(%rcx),%rdx\nmov    -0x20(%rbp),%rax\nshl    $0x4,%rax\nadd    %rax,%rdx\nmov    %rdx,-0x38(%rbp)\nmov    -0x30(%rbp),%rdx\nmov    -0x20(%rbp),%rax\nshl    $0x4,%rax\nadd    %rax,%rdx\nmov    %rdx,-0x40(%rbp)\n");

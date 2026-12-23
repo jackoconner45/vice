@@ -169,8 +169,7 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
     return live;
 }
 struct AllUD {
-    uses: Vec<i64>,
-    defs: Vec<i64>,
+    uses: Vec<i64>, defs: Vec<i64>,
 }
 fn all_ud_add(f: IrFunc, out: Vec<i64>, slot: i64) -> Vec<i64> {
     var res = out;
