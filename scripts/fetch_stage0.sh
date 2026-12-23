@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ref=refs/tags/stage0-freeze
-frozen=44cf13d6fdedc7c2d2ccfa1ffc0110d9dda95e09
+frozen=1a5e7045e1e4b38e90b9a2f3dc7d7fe3ff3ac7f2
 if git ls-remote --exit-code origin "$ref" >/dev/null; then
     git fetch --no-tags --depth=1 origin "$ref:$ref"
 else
