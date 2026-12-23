@@ -23,6 +23,13 @@ For example, `fn main(){ let a = 1; a=2; }` produces the following diagnostic.
   to 20 entries per pass. The checker follows [reachable functions](reference.md#what-gets-checked).
   An unused body can have a syntax error without ever reaching type checking.
 
+`vice --json=1` selects schema 1: each object starts with `"schema":1` and
+otherwise keeps the fields above. Runtime errors from a program built or run
+with that flag use the same versioned object. Plain `--json` keeps the
+unversioned object so the frozen bootstrap compiler and the active compiler
+remain byte-compatible. Use `vice explain [--json] CODE` to print the rule
+behind a code and the anchor for its section on this page.
+
 A successful check exits with 0. Compilation errors and runtime checks
 normally exit with 1. Usage and entry file errors exit with 2. A program
 can set its own exit status.

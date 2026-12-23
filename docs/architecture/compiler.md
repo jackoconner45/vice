@@ -6,7 +6,8 @@ the entry wrapper. The modules group the frontend (`loader`, `lexer`,
 `parser`, `ast`, `diag`, `format`), checking (`checker`, `checkstate`,
 `generics`, `traits`, `tyutil`), typed IR and analysis (`ir`, `liveness`,
 `ownership`, `verify`, `lower`), code generation (`emitter`, `x86_64`,
-`runtime`, `backend`) and command helpers (`cli`, `docgen`, `manifest`, `util`).
+`runtime`, `backend`) and command helpers (`cli`, `docgen`, `explain`,
+`manifest`, `util`).
 Search for the names below to follow a program through the modules. The
 phases share data structures within one invocation. See the
 [decision records](../decisions/index.md) for design constraints and the

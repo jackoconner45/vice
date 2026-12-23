@@ -68,12 +68,12 @@ fn extract_self_obj_name() -> String {
         }
     }
 }
-fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, base: String) -> BuildOk {
+fn backend_build(prog: IrProgram, src: String, output: String, index: LineIndex, base: String, json_schema: i64) -> BuildOk {
     var obj_base = extract_self_obj_name();
     if (len(obj_base) == 0) {
         obj_base = "vice-obj.o";
     }
-    let asm = emit_asm(prog, src, obj_base, index);
+    let asm = emit_asm(prog, src, obj_base, index, json_schema);
     let asm_path = base + ".s";
     let obj_path = base + ".o";
     match (write_file(asm_path, asm)) {

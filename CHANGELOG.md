@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `vice --json=1` emits diagnostic schema 1, adding `"schema":1` to every
+  diagnostic object including runtime errors. Plain `--json` keeps the
+  unversioned object for byte parity with frozen stage0. `vice explain
+  [--json] CODE` prints the documented rule and reference anchor for a code.
+
 - Signed division and remainder by a compile-time constant positive divisor
   of two or more use magic multiply and shift instead of `idiv`, and
   scalar-only functions with loops use liveness register coloring. Paired
