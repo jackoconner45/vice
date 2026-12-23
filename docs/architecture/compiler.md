@@ -6,7 +6,7 @@ the entry wrapper. The modules group the frontend (`loader`, `lexer`,
 `parser`, `ast`, `diag`, `format`), checking (`checker`, `checkstate`,
 `generics`, `traits`, `tyutil`), typed IR and analysis (`ir`, `liveness`,
 `ownership`, `verify`, `lower`), code generation (`emitter`, `x86_64`,
-`runtime`, `backend`) and command helpers (`cli`, `docgen`, `explain`,
+`runtime`, `backend`, `irtext`) and command helpers (`cli`, `docgen`, `explain`,
 `manifest`, `util`).
 Search for the names below to follow a program through the modules. The
 phases share data structures within one invocation. See the
@@ -110,9 +110,13 @@ libc. `emitter` holds the string, label, type-table and instruction
 fragment helpers; `runtime` holds the runtime and type-operation assembly.
 All instruction sources are readable GNU assembly strings; only data
 directives remain. `scripts/check_asm.py` rejects encoded instruction
-templates. `run` and `test` execute temporary binaries. `build` keeps the
-requested output. See the [native ABI](native-abi.md) for the calling
-convention, object layouts and ownership transfer rules.
+templates. `irtext::ir_text` serializes typed IR, which `compile_native`
+writes when `build --emit=ir` requests it; `--emit=asm` copies the assembly
+to the same output stem. `run` and `test` execute temporary binaries; the
+test harness also accepts a case index so `vice test --json` can capture each
+test separately. `build` keeps the requested output. See the
+[native ABI](native-abi.md) for the calling convention, object layouts and
+ownership transfer rules.
 
 Slots hold eight-byte words. Managed objects have a reference count and
 a pointer to type operations in a 16-byte header. `emit_runtime` supplies

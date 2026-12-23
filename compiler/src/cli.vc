@@ -1,11 +1,12 @@
 use ast::{Func, Item, Ty};
 use backend::{backend_build};
 use checker::{check_full, rsplit_dollar};
-use diag::{Diag, diag_new, diag_to_human, diag_to_json};
+use diag::{Diag, diag_new, diag_to_human, diag_to_json, json_quote};
 use docgen::{doc_json, doc_text};
 use explain::{explain_find, explain_json, explain_text, explain_unknown_json};
 use format::{format_source};
 use ir::{IrProgram};
+use irtext::{ir_text};
 use loader::{LoadResult, SourceMap, load_project, source_combined, source_line_index, source_resolve};
 use lower::{TestEntry, lower, lower_tests};
 use manifest::{Manifest, manifest_details};
@@ -94,8 +95,86 @@ fn make_build_dir() -> String {
 enum NativeTarget {
     File(String),
     Run(Vec<String>),
+    TestsJson(Vec<String>),
 }
-fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: bool, schema: i64) -> i64 {
+fn now_ms() -> i64 {
+    var dargs: Vec<String> = Vec::new();
+    push(dargs, "+%s%3N");
+    match (run_process("date", dargs)) {
+        Result::Ok(r) => {
+            let lines = split_lines(r.stdout);
+            if (len(lines) > 0) {
+                match (to_i64(lines[0])) {
+                    Option::Some(v) => {
+                        return v;
+                    }
+                    Option::None => {
+                    }
+                }
+            }
+        }
+        Result::Err(_) => {
+        }
+    }
+    return 0;
+}
+fn run_json_tests(exe: String, names: Vec<String>) -> i64 {
+    var parts: Vec<String> = Vec::new();
+    var passed = 0;
+    var failed = 0;
+    var ti = 0;
+    while (ti<len(names)) {
+        var targs: Vec<String> = Vec::new();
+        push(targs, "VICE_TEST_CASE=" + to_string(ti));
+        push(targs, exe);
+        let start = now_ms();
+        match (run_process("env", targs)) {
+            Result::Ok(r) => {
+                var dur = now_ms() - start;
+                if (dur<0) {
+                    dur = 0;
+                }
+                var status = "passed";
+                if (r.code != 0) {
+                    status = "failed";
+                    failed = failed + 1;
+                } else {
+                    passed = passed + 1;
+                }
+                var fields: Vec<String> = Vec::new();
+                push(fields, "{\"name\":" + json_quote(names[ti]));
+                push(fields, ",\"status\":" + json_quote(status));
+                push(fields, ",\"duration_ms\":" + to_string(dur));
+                push(fields, ",\"stdout\":" + json_quote(r.stdout));
+                push(fields, ",\"stderr\":" + json_quote(r.stderr));
+                push(fields, "}");
+                push(parts, join(fields, ""));
+            }
+            Result::Err(e) => {
+                var dur2 = now_ms() - start;
+                if (dur2<0) {
+                    dur2 = 0;
+                }
+                failed = failed + 1;
+                var fields2: Vec<String> = Vec::new();
+                push(fields2, "{\"name\":" + json_quote(names[ti]));
+                push(fields2, ",\"status\":\"failed\"");
+                push(fields2, ",\"duration_ms\":" + to_string(dur2));
+                push(fields2, ",\"stdout\":\"\"");
+                push(fields2, ",\"stderr\":" + json_quote("run test: " + e));
+                push(fields2, "}");
+                push(parts, join(fields2, ""));
+            }
+        }
+        ti = ti + 1;
+    }
+    print("{\"schema\":1,\"tests\":[" + join(parts, ",") + "],\"passed\":" + to_string(passed) + ",\"failed\":" + to_string(failed) + "}");
+    if (failed> 0) {
+        return 1;
+    }
+    return 0;
+}
+fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: bool, schema: i64, emit_asm: bool, emit_ir: bool) -> i64 {
     let dir = make_build_dir();
     if (len(dir) == 0) {
         eprint("error: cannot create temporary build directory");
@@ -103,30 +182,70 @@ fn compile_native(irp: IrProgram, sm: SourceMap, target: NativeTarget, json: boo
     }
     let base = dir + "/program";
     var exe = base;
+    var temporary_exe = true;
     match (target) {
         NativeTarget::File(out) => {
             exe = out;
+            temporary_exe = false;
         }
         NativeTarget::Run(_) => {
         }
+        NativeTarget::TestsJson(_) => {
+        }
+    }
+    var ir_payload = "";
+    if (emit_ir) {
+        ir_payload = ir_text(irp);
     }
     let br = backend_build(irp, source_combined(sm), exe, source_line_index(sm), base, schema);
-    let asm_cleanup = remove_file(base + ".s");
-    let obj_cleanup = remove_file(base + ".o");
     var code = 0;
     if (!br.ok) {
         eprint("error: " + br.err);
         code = 2;
     }
-    match (target) {
-        NativeTarget::Run(argv) => {
-            if (br.ok) {
+    if (br.ok) {
+        match (target) {
+            NativeTarget::File(_) => {
+                if (emit_asm) {
+                    var cp_args: Vec<String> = Vec::new();
+                    push(cp_args, base + ".s");
+                    push(cp_args, exe + ".s");
+                    match (run_process("cp", cp_args)) {
+                        Result::Ok(r) => {
+                            if (r.code != 0) {
+                                eprint("error: copy assembly: " + r.stderr);
+                                code = 2;
+                            }
+                        }
+                        Result::Err(e) => {
+                            eprint("error: copy assembly: " + e);
+                            code = 2;
+                        }
+                    }
+                }
+                if (code == 0 && emit_ir) {
+                    match (write_file(exe + ".ir", ir_payload)) {
+                        Result::Ok(_) => {
+                        }
+                        Result::Err(e) => {
+                            eprint("error: write IR: " + e);
+                            code = 2;
+                        }
+                    }
+                }
+            }
+            NativeTarget::Run(argv) => {
                 code = run_child(exe, argv, json, true);
             }
-            let exe_cleanup = remove_file(exe);
+            NativeTarget::TestsJson(names) => {
+                code = run_json_tests(exe, names);
+            }
         }
-        NativeTarget::File(_) => {
-        }
+    }
+    let asm_cleanup = remove_file(base + ".s");
+    let obj_cleanup = remove_file(base + ".o");
+    if (temporary_exe) {
+        let exe_cleanup = remove_file(exe);
     } // Linux remove(3) also removes empty directories.
     match (remove_file(dir)) {
         Result::Err(_) => {
@@ -197,7 +316,7 @@ fn load_entry(path: String, src: String, want_lines: bool) -> LoadResult {
     }
     return load_project(path, src, deps, restrict_libs, want_lines);
 }
-fn build_executable(path: String, src: String, target: NativeTarget, json: bool, schema: i64) -> i64 {
+fn build_executable(path: String, src: String, target: NativeTarget, json: bool, schema: i64, emit_asm: bool, emit_ir: bool) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json, schema);
@@ -210,9 +329,9 @@ fn build_executable(path: String, src: String, target: NativeTarget, json: bool,
     if (!cr.ok) {
         return 1;
     }
-    return compile_native(lower(cr.items), sm, target, json, schema);
+    return compile_native(lower(cr.items), sm, target, json, schema, emit_asm, emit_ir);
 }
-fn run_tests(path: String, src: String, json: bool, schema: i64) -> i64 {
+fn run_tests(path: String, src: String, json: bool, schema: i64, structured: bool) -> i64 {
     let lr = load_entry(path, src, true);
     if (!lr.ok) {
         print_diags(lr.diags, json, schema);
@@ -253,7 +372,17 @@ fn run_tests(path: String, src: String, json: bool, schema: i64) -> i64 {
         return 1;
     }
     var noargs: Vec<String> = Vec::new();
-    return compile_native(lower_tests(cr.items, tests), sm, NativeTarget::Run(noargs), json, schema);
+    var target = NativeTarget::Run(noargs);
+    if (structured) {
+        var names: Vec<String> = Vec::new();
+        var ni = 0;
+        while (ni<len(tests)) {
+            push(names, tests[ni].display);
+            ni = ni + 1;
+        }
+        target = NativeTarget::TestsJson(names);
+    }
+    return compile_native(lower_tests(cr.items, tests), sm, target, json, schema, false, false);
 }
 fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> i64 {
     var env_matches = false;
@@ -303,6 +432,37 @@ fn run_child(exe: String, prog_args: Vec<String>, json: bool, capture: bool) -> 
         }
         Result::Err(e) => {
             eprint("error: run compiled program: " + e);
+            return 2;
+        }
+    }
+}
+fn run_bench(as_json: bool) -> i64 {
+    match (read_file("bench/gate.py")) {
+        Result::Err(e) => {
+            eprint("error: bench requires checkout benchmark harness `bench/gate.py`: " + e);
+            return 2;
+        }
+        Result::Ok(_) => {
+        }
+    }
+    let av = args();
+    var eargs: Vec<String> = Vec::new();
+    if (len(av)> 0) {
+        push(eargs, "VICE=" + av[0]);
+    }
+    push(eargs, "python3");
+    push(eargs, "bench/gate.py");
+    if (as_json) {
+        push(eargs, "--json");
+    }
+    match (run_process("env", eargs)) {
+        Result::Ok(r) => {
+            emit_captured(r.stdout, false);
+            emit_captured(r.stderr, true);
+            return r.code;
+        }
+        Result::Err(e) => {
+            eprint("error: run benchmark harness: " + e);
             return 2;
         }
     }
@@ -422,6 +582,25 @@ fn run_cli() {
         exit(2);
     }
     let cmd = rest[0];
+    if (cmd == "bench") {
+        var as_json = json;
+        var valid = true;
+        var idx = 1;
+        while (idx<len(rest)) {
+            let arg = rest[idx];
+            if (arg == "--json") {
+                as_json = true;
+            } else {
+                valid = false;
+            }
+            idx = idx + 1;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        exit(run_bench(as_json));
+    }
     if (cmd == "create") {
         if (len(rest) != 2) {
             eprint("usage: vice create <project-name>");
@@ -676,10 +855,49 @@ fn run_cli() {
     }
     if (cmd == "build") {
         var path = "";
-        var output_opt: Option<String> = Option::None;
+        var output = "";
+        var has_output = false;
+        var emit_asm = false;
+        var emit_ir = false;
         var build_name: Option<String> = Option::None;
         var valid = true;
-        if (len(rest) == 1) {
+        var idx = 1;
+        while (idx<len(rest)) {
+            let arg = rest[idx];
+            if (arg == "-o") {
+                if (has_output || idx + 1 >= len(rest)) {
+                    valid = false;
+                    idx = idx + 1;
+                } else {
+                    output = rest[idx + 1];
+                    has_output = true;
+                    idx = idx + 2;
+                }
+            } else if (str_starts_with(arg, "--emit=")) {
+                let v = slice(arg, 7, len(arg));
+                if (v == "asm") {
+                    emit_asm = true;
+                } else if (v == "ir") {
+                    emit_ir = true;
+                } else if (v == "asm,ir" || v == "ir,asm") {
+                    emit_asm = true;
+                    emit_ir = true;
+                } else {
+                    valid = false;
+                }
+                idx = idx + 1;
+            } else if (str_starts_with(arg, "-")) {
+                valid = false;
+                idx = idx + 1;
+            } else if (len(path) == 0) {
+                path = arg;
+                idx = idx + 1;
+            } else {
+                valid = false;
+                idx = idx + 1;
+            }
+        }
+        if (len(path) == 0) {
             match (get_manifest()) {
                 Option::Some(m) => {
                     path = m.entry;
@@ -689,24 +907,6 @@ fn run_cli() {
                     valid = false;
                 }
             }
-        } else if (len(rest) == 2) {
-            path = rest[1];
-        } else if (len(rest) == 3 && rest[1] == "-o") {
-            match (get_manifest()) {
-                Option::Some(m) => {
-                    path = m.entry;
-                    output_opt = Option::Some(rest[2]);
-                    build_name = Option::Some(m.name);
-                }
-                Option::None => {
-                    valid = false;
-                }
-            }
-        } else if (len(rest) == 4 && rest[2] == "-o") {
-            path = rest[1];
-            output_opt = Option::Some(rest[3]);
-        } else {
-            valid = false;
         }
         if (!valid) {
             usage();
@@ -715,22 +915,19 @@ fn run_cli() {
         match (read_file(path)) {
             Result::Ok(src) => {
                 var out = "";
-                match (output_opt) {
-                    Option::Some(o) => {
-                        out = o;
-                    }
-                    Option::None => {
-                        match (build_name) {
-                            Option::Some(n) => {
-                                out = n;
-                            }
-                            Option::None => {
-                                out = path_stem(path);
-                            }
+                if (has_output) {
+                    out = output;
+                } else {
+                    match (build_name) {
+                        Option::Some(n) => {
+                            out = n;
+                        }
+                        Option::None => {
+                            out = path_stem(path);
                         }
                     }
                 }
-                exit(build_executable(path, src, NativeTarget::File(out), json, schema));
+                exit(build_executable(path, src, NativeTarget::File(out), json, schema, emit_asm, emit_ir));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
@@ -767,7 +964,7 @@ fn run_cli() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                exit(build_executable(path, src, NativeTarget::Run(prog_args), json, schema));
+                exit(build_executable(path, src, NativeTarget::Run(prog_args), json, schema, false, false));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);
@@ -777,10 +974,27 @@ fn run_cli() {
     }
     if (cmd == "test") {
         var path = "";
+        var structured = false;
         var valid = true;
-        if (len(rest) == 2) {
-            path = rest[1];
-        } else if (len(rest) == 1) {
+        var idx = 1;
+        while (idx<len(rest)) {
+            let arg = rest[idx];
+            if (arg == "--json") {
+                structured = true;
+            } else if (str_starts_with(arg, "-")) {
+                valid = false;
+            } else if (len(path) == 0) {
+                path = arg;
+            } else {
+                valid = false;
+            }
+            idx = idx + 1;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        if (len(path) == 0) {
             match (manifest_details(".")) {
                 Result::Ok(m) => {
                     path = m.entry;
@@ -803,8 +1017,6 @@ fn run_cli() {
                     }
                 }
             }
-        } else {
-            valid = false;
         }
         if (!valid) {
             usage();
@@ -812,7 +1024,15 @@ fn run_cli() {
         }
         match (read_file(path)) {
             Result::Ok(src) => {
-                exit(run_tests(path, src, json, schema));
+                var diag_json = json;
+                var diag_schema = schema;
+                if (structured) {
+                    diag_json = true;
+                    if (diag_schema == 0) {
+                        diag_schema = 1;
+                    }
+                }
+                exit(run_tests(path, src, diag_json, diag_schema, structured));
             }
             Result::Err(e) => {
                 eprint("error: cannot read `" + path + "`: " + e);

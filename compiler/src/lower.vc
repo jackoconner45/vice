@@ -1,4 +1,4 @@
-use ast::{BinOp, Block, CallExpr, Capture, Expr, ExprKind, Field, Func, Item, Param, Pattern, Stmt, StructLit, Ty, TypeParam};
+use ast::{BinOp, Block, CallExpr, Capture, EnumPattern, Expr, ExprKind, Field, Func, IfStmt, Item, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam};
 use diag::{Span};
 use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, owned_flags};
 use ownership::{ownership_pass};
@@ -1816,6 +1816,113 @@ fn lower(items: Vec<Item>) -> IrProgram {
     run_ir_verifier(ir);
     return ir;
 }
+fn te_call(path: Vec<String>, args: Vec<Expr>, ty: Ty) -> Expr {
+    return Expr {
+        kind: ExprKind::Call(CallExpr {
+            path: path, args: args
+        }), span: Span {
+            start: 0, end: 0
+        }, ty: ty
+    };
+}
+fn te_int(v: i64) -> Expr {
+    return Expr {
+        kind: ExprKind::Int(v), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::I64
+    };
+}
+fn te_str(s: String) -> Expr {
+    return Expr {
+        kind: ExprKind::Str(s), span: Span {
+            start: 0, end: 0
+        }, ty: Ty::String
+    };
+}
+fn te_binary(op: BinOp, lhs: Expr, rhs: Expr, ty: Ty) -> Expr {
+    return Expr {
+        kind: ExprKind::Binary(op, lhs, rhs), span: Span {
+            start: 0, end: 0
+        }, ty: ty
+    };
+}
+fn te_option_string() -> Ty {
+    var args: Vec<Ty> = Vec::new();
+    push(args, Ty::String);
+    return Ty::Enum("Option", args);
+}
+fn te_var(name: String, ty: Ty) -> Expr {
+    return Expr {
+        kind: ExprKind::Var(name), span: Span {
+            start: 0, end: 0
+        }, ty: ty
+    };
+}
+fn te_selector_stmts(tests: Vec<TestEntry>) -> Vec<Stmt> {
+    let span = Span {
+        start: 0, end: 0
+    };
+    var some_stmts: Vec<Stmt> = Vec::new();
+    var ti = 0;
+    while (ti<len(tests)) {
+        let te = tests[ti];
+        var call_path: Vec<String> = Vec::new();
+        push(call_path, te.callee);
+        var call_args: Vec<Expr> = Vec::new();
+        var body_stmts: Vec<Stmt> = Vec::new();
+        push(body_stmts, Stmt::Expr(te_call(call_path, call_args, Ty::Unit)));
+        push(body_stmts, Stmt::Return(ReturnStmt {
+            value: Option::None, span: span
+        }));
+        let cond = te_binary(BinOp::Eq, te_var("case_id", Ty::String), te_str(to_string(ti)), Ty::Bool);
+        push(some_stmts, Stmt::If(IfStmt {
+            cond: cond, then: Block {
+                stmts: body_stmts
+            }, els: Option::None, span: span
+        }));
+        ti = ti + 1;
+    }
+    var exit_path: Vec<String> = Vec::new();
+    push(exit_path, "exit");
+    var exit_args: Vec<Expr> = Vec::new();
+    push(exit_args, te_int(2));
+    push(some_stmts, Stmt::Expr(te_call(exit_path, exit_args, Ty::Unit)));
+    push(some_stmts, Stmt::Return(ReturnStmt {
+        value: Option::None, span: span
+    }));
+    var none_stmts: Vec<Stmt> = Vec::new();
+    var arms: Vec<MatchArm> = Vec::new();
+    var enum_path: Vec<String> = Vec::new();
+    push(enum_path, "Option");
+    var some_subs: Vec<Pattern> = Vec::new();
+    push(some_subs, Pattern::Binding("case_id", span));
+    push(arms, MatchArm {
+        pattern: Pattern::Enum(EnumPattern {
+            enum_path: enum_path, variant: "Some", subs: some_subs, span: span
+        }), body: Block {
+            stmts: some_stmts
+        }, span: span
+    });
+    var none_path: Vec<String> = Vec::new();
+    push(none_path, "Option");
+    var none_subs: Vec<Pattern> = Vec::new();
+    push(arms, MatchArm {
+        pattern: Pattern::Enum(EnumPattern {
+            enum_path: none_path, variant: "None", subs: none_subs, span: span
+        }), body: Block {
+            stmts: none_stmts
+        }, span: span
+    });
+    var get_path: Vec<String> = Vec::new();
+    push(get_path, "get_env");
+    var get_args: Vec<Expr> = Vec::new();
+    push(get_args, te_str("VICE_TEST_CASE"));
+    var out: Vec<Stmt> = Vec::new();
+    push(out, Stmt::Match(MatchStmt {
+        scrutinee: te_call(get_path, get_args, te_option_string()), arms: arms, span: span
+    }));
+    return out;
+}
 fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
     let layouts = layouts_from_program(items);
     let field_names = layout_field_names_from_program(items);
@@ -1843,6 +1950,12 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         i = i + 1;
     }
     var stmts: Vec<Stmt> = Vec::new();
+    let selector = te_selector_stmts(tests);
+    var sel_i = 0;
+    while (sel_i<len(selector)) {
+        push(stmts, selector[sel_i]);
+        sel_i = sel_i + 1;
+    }
     var ti = 0;
     while (ti<len(tests)) {
         let te = tests[ti];
