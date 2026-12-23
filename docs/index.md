@@ -8,6 +8,7 @@ for release boundaries and the [roadmap](../ROADMAP.md) for proposed work.
 
 - [Language reference](language/reference.md) and [grammar](language/grammar.ebnf)
 - [Diagnostics and error codes](language/errors.md)
+- [Agent ergonomics proposals](language/agent-ergonomics.md)
 - [Standard library](stdlib/index.md) and [example projects](../examples/)
 
 ## Trace a feature
