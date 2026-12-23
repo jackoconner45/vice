@@ -185,6 +185,14 @@ if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0106" "$work/err"; then ok; 
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/compiler/cli/reach_test.stdout; then ok; else bad "test roots skip main"; fi
 VICE_LIBS="$repo_libs" "$VICE" test compiler/src/main.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "compiler IR verifier tests (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" test --json tests/compiler/cli/test_order.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"]==1 and [t["name"] for t in d["tests"]]==["test_first","test_second"] and all(t["status"]=="passed" and t["duration_ms"]>=0 and t["stdout"]=="" and t["stderr"]=="" for t in d["tests"]) and d["passed"]==2 and d["failed"]==0' "$work/out"; then ok; else bad "test --json result contract (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" test --json tests/compiler/cli/test_json.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert [(t["name"],t["status"],t["stdout"],t["stderr"]) for t in d["tests"]]==[("test_stdout","passed","captured out\n",""),("test_stderr","passed","","captured err\n")] and d["passed"]==2 and d["failed"]==0' "$work/out"; then ok; else bad "test --json captured output contract (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" test --json tests/compiler/cli/test_fail.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/err" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); t=d["tests"][0]; assert d["passed"]==0 and d["failed"]==1 and t["name"]=="test_bad" and t["status"]=="failed" and "E0703" in t["stderr"]' "$work/out"; then ok; else bad "test --json failure contract (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" test --json tests/compiler/cli/test_sig.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -qF '"schema":1' "$work/err" && grep -qF '"code":"E0106"' "$work/err"; then ok; else bad "test --json diagnostics contract (rc=$rc err=$(<"$work/err"))"; fi
 
 # --- Corpus ----------------------------------------------------------------
 "$VICE" check bench/corpus/main.vc >"$work/out" 2>"$work/err"; rc=$?
@@ -240,6 +248,24 @@ fn main() { print("built"); }
 EOF
 "$VICE" build "$work/prog.vc" -o "$work/prog" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && -x "$work/prog" && "$("$work/prog")" == "built" ]]; then ok; else bad "build native executable"; fi
+"$VICE" build hello.vc -o "$work/emit-asm" --emit=asm >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && -x "$work/emit-asm" && -s "$work/emit-asm.s" && ! -e "$work/emit-asm.ir" ]] && grep -qF '.globl main' "$work/emit-asm.s"; then ok; else bad "build --emit=asm (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" build hello.vc -o "$work/emit-ir" --emit=ir >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && -x "$work/emit-ir" && -s "$work/emit-ir.ir" && ! -e "$work/emit-ir.s" ]] && grep -qF 'ir 1' "$work/emit-ir.ir" && grep -qF 'fn main()' "$work/emit-ir.ir" && grep -qF 'const_str "Hello, Vice!"' "$work/emit-ir.ir"; then ok; else bad "build --emit=ir (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" build hello.vc --emit=asm -o "$work/emit-both" --emit=ir >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && -x "$work/emit-both" && -s "$work/emit-both.s" && -s "$work/emit-both.ir" ]]; then ok; else bad "build repeated --emit flags (rc=$rc err=$(<"$work/err"))"; fi
+"$VICE" build hello.vc -o "$work/emit-bad" --emit=code >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 && ! -e "$work/emit-bad" ]]; then ok; else bad "build invalid --emit exits 2 (rc=$rc)"; fi
+rm -rf "$work/benchfake"
+mkdir -p "$work/benchfake/bench"
+cat >"$work/benchfake/bench/gate.py" <<'PY'
+import json, os, sys
+print(json.dumps({"schema": 1, "environment": {"vice": os.environ.get("VICE", "")}, "args": sys.argv[1:], "workloads": {"sample": {"wall_ratio": 0.5}}}))
+PY
+(cd "$work/benchfake" && "$VICE" bench --json) >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"]==1 and d["args"]==["--json"] and d["environment"]["vice"]==sys.argv[2] and "sample" in d["workloads"]' "$work/out" "$VICE"; then ok; else bad "bench --json dispatch (rc=$rc out=$(<"$work/out") err=$(<"$work/err"))"; fi
+(cd "$work" && "$VICE" bench --json) >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 && ! -s "$work/out" ]] && grep -q 'checkout benchmark harness' "$work/err"; then ok; else bad "bench missing harness exits 2 (rc=$rc)"; fi
 
 # Missing output parent must fail like stage0 and must not create directories.
 missing_parent="$work/missing-parent"

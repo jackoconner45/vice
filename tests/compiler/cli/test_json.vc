@@ -1,0 +1,9 @@
+fn test_stdout() {
+    print("captured out");
+    assert(true, "ok");
+}
+fn test_stderr() {
+    eprint("captured err");
+    assert_eq(1 + 1, 2, "eq");
+}
+fn main() { print("MAIN MUST NOT RUN"); }

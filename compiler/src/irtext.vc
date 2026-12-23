@@ -1,0 +1,201 @@
+use ast::{BinOp, Ty, UnOp, binop_sym, ty_name};
+use diag::{json_quote};
+use ir::{BasicBlock, Inst, IrFunc, IrProgram, Terminator};
+fn ir_slot(s: i64) -> String {
+    return "%" + to_string(s);
+}
+fn ir_slots(slots: Vec<i64>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(slots)) {
+        push(parts, ir_slot(slots[i]));
+        i = i + 1;
+    }
+    return join(parts, ", ");
+}
+fn ir_tys(tys: Vec<Ty>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(tys)) {
+        push(parts, ty_name(tys[i]));
+        i = i + 1;
+    }
+    return "[" + join(parts, ", ") + "]";
+}
+fn ir_unop(op: UnOp) -> String {
+    match (op) {
+        UnOp::Neg => {
+            return "neg";
+        }
+        UnOp::Not => {
+            return "not";
+        }
+    }
+}
+fn ir_inst(inst: Inst) -> String {
+    match (inst) {
+        Inst::ConstInt(c) => {
+            return ir_slot(c.dst) + " = const_int " + to_string(c.val);
+        }
+        Inst::ConstFloat(c) => {
+            return ir_slot(c.dst) + " = const_float " + to_string(c.val);
+        }
+        Inst::ConstBool(c) => {
+            return ir_slot(c.dst) + " = const_bool " + to_string(c.val);
+        }
+        Inst::ConstUnit(d) => {
+            return ir_slot(d) + " = const_unit";
+        }
+        Inst::ConstStr(c) => {
+            return ir_slot(c.dst) + " = const_str " + json_quote(c.bytes);
+        }
+        Inst::Mov(m) => {
+            return ir_slot(m.dst) + " = mov " + ir_slot(m.src);
+        }
+        Inst::Dup(d) => {
+            return ir_slot(d.dst) + " = dup " + ir_slot(d.src);
+        }
+        Inst::Drop(s) => {
+            return "drop " + ir_slot(s);
+        }
+        Inst::Unary(u) => {
+            return ir_slot(u.dst) + " = unary " + ir_unop(u.op) + " " + ir_slot(u.src) + " : " + ty_name(u.operand_ty);
+        }
+        Inst::Binary(b) => {
+            return ir_slot(b.dst) + " = binary `" + binop_sym(b.op) + "` " + ir_slot(b.lhs) + " " + ir_slot(b.rhs) + " : " + ty_name(b.operand_ty);
+        }
+        Inst::Call(c) => {
+            return ir_slot(c.dst) + " = call " + c.callee + "(" + ir_slots(c.args) + ") -> " + ty_name(c.ret_ty);
+        }
+        Inst::MutCall(c) => {
+            return ir_slot(c.dst) + " = mutcall " + c.op + " recv " + ir_slot(c.recv_in) + " -> " + ir_slot(c.recv_out) + " args (" + ir_slots(c.args) + ") : " + ty_name(c.recv_ty) + " -> " + ty_name(c.ret_ty);
+        }
+        Inst::Print(p) => {
+            var op = "print";
+            if (p.stderr) {
+                op = "eprint";
+            }
+            return op + " " + ir_slot(p.arg) + " : " + ty_name(p.ty);
+        }
+        Inst::MakeClosure(c) => {
+            return ir_slot(c.dst) + " = make_closure " + c.lambda_name + " #" + to_string(c.lambda_id) + " captures " + ir_slots(c.captures) + " types " + ir_tys(c.capture_tys);
+        }
+        Inst::CallClosure(c) => {
+            return ir_slot(c.dst) + " = call_closure " + ir_slot(c.closure) + "(" + ir_slots(c.args) + ") -> " + ty_name(c.ret_ty);
+        }
+        Inst::MakeStruct(s) => {
+            return ir_slot(s.dst) + " = make_struct " + s.name + "(" + ir_slots(s.args) + ")";
+        }
+        Inst::MakeEnum(e) => {
+            return ir_slot(e.dst) + " = make_enum " + e.enum_name + ir_tys(e.type_args) + " variant " + to_string(e.variant_idx) + "(" + ir_slots(e.args) + ")";
+        }
+        Inst::MakeArray(a) => {
+            return ir_slot(a.dst) + " = make_array " + ty_name(a.elem_ty) + "(" + ir_slots(a.elems) + ")";
+        }
+        Inst::ArrayRepeat(a) => {
+            return ir_slot(a.dst) + " = array_repeat " + ty_name(a.elem_ty) + " count " + to_string(a.count) + " " + ir_slot(a.elem);
+        }
+        Inst::VecNew(v) => {
+            return ir_slot(v.dst) + " = vec_new " + ty_name(v.elem_ty);
+        }
+        Inst::VecWithCapacity(v) => {
+            return ir_slot(v.dst) + " = vec_with_capacity " + ty_name(v.elem_ty) + " " + ir_slot(v.cap);
+        }
+        Inst::MapNew(m) => {
+            return ir_slot(m.dst) + " = map_new " + ty_name(m.key_ty) + " " + ty_name(m.val_ty);
+        }
+        Inst::LoadField(f) => {
+            return ir_slot(f.dst) + " = load_field " + ir_slot(f.obj) + " offset " + to_string(f.offset) + " : " + ty_name(f.ty);
+        }
+        Inst::LoadTag(t) => {
+            return ir_slot(t.dst) + " = load_tag " + ir_slot(t.obj);
+        }
+        Inst::StoreField(s) => {
+            return ir_slot(s.dst) + " = store_field " + ir_slot(s.obj) + " offset " + to_string(s.offset) + " value " + ir_slot(s.value) + " : " + ty_name(s.field_ty);
+        }
+        Inst::LoadIndex(i) => {
+            return ir_slot(i.dst) + " = load_index " + ir_slot(i.obj) + "[" + ir_slot(i.index) + "] vec " + to_string(i.is_vec) + " : " + ty_name(i.elem_ty);
+        }
+        Inst::StoreIndex(i) => {
+            return ir_slot(i.dst) + " = store_index " + ir_slot(i.obj) + "[" + ir_slot(i.index) + "] value " + ir_slot(i.value) + " vec " + to_string(i.is_vec) + " : " + ty_name(i.elem_ty);
+        }
+    }
+}
+fn ir_term(t: Terminator) -> String {
+    match (t) {
+        Terminator::Jmp(b) => {
+            return "jmp block " + to_string(b);
+        }
+        Terminator::Br(br) => {
+            return "br " + ir_slot(br.cond) + " then block " + to_string(br.then_block) + " else block " + to_string(br.else_block);
+        }
+        Terminator::Ret(r) => {
+            var value = "unit";
+            match (r.value) {
+                Option::Some(s) => {
+                    value = ir_slot(s);
+                }
+                Option::None => {
+                }
+            }
+            return "ret " + value + " : " + ty_name(r.ty);
+        }
+        Terminator::Unreachable => {
+            return "unreachable";
+        }
+    }
+}
+fn ir_block(lines_in: Vec<String>, block: BasicBlock, id: i64, entry: i64) -> Vec<String> {
+    var lines = lines_in;
+    var head = "  block " + to_string(id) + ":";
+    if (id == entry) {
+        head = head + " (entry)";
+    }
+    push(lines, head);
+    let instructions = block.instructions;
+    var i = 0;
+    while (i<len(instructions)) {
+        push(lines, "    " + ir_inst(instructions[i]));
+        i = i + 1;
+    }
+    match (block.terminator) {
+        Option::Some(t) => {
+            push(lines, "    " + ir_term(t));
+        }
+        Option::None => {
+            push(lines, "    <none>");
+        }
+    }
+    return lines;
+}
+fn ir_func(lines_in: Vec<String>, f: IrFunc) -> Vec<String> {
+    var lines = lines_in;
+    push(lines, "fn " + f.name + "(" + ir_slots(f.params) + ") -> " + ty_name(f.ret) + " {");
+    var slots: Vec<String> = Vec::new();
+    let slot_tys = f.slots;
+    var si = 0;
+    while (si<len(slot_tys)) {
+        push(slots, ir_slot(si) + ": " + ty_name(slot_tys[si]));
+        si = si + 1;
+    }
+    push(lines, "  slots: " + join(slots, ", "));
+    let blocks = f.blocks;
+    var bi = 0;
+    while (bi<len(blocks)) {
+        lines = ir_block(lines, blocks[bi], bi, f.entry);
+        bi = bi + 1;
+    }
+    push(lines, "}");
+    return lines;
+}
+fn ir_text(prog: IrProgram) -> String {
+    var lines: Vec<String> = Vec::new();
+    push(lines, "ir 1");
+    let funcs = prog.funcs;
+    var i = 0;
+    while (i<len(funcs)) {
+        lines = ir_func(lines, funcs[i]);
+        i = i + 1;
+    }
+    return join(lines, "\n") + "\n";
+}

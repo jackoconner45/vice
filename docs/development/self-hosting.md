@@ -12,8 +12,10 @@ Use Linux x86-64, Bash, Rust with Cargo, GNU binutils, a `cc` linker driver,
 libc and standard Linux command-line tools. Development checks also use Git,
 Python 3 and `flock`. Stage1 calls `as` and `cc` by name and ignores `CC`.
 It uses `find` for formatting, `mkdir` for project creation, GNU `mktemp` for
-temporary directories and `env` for subprocesses. It expects `/dev/stdout`
-and `/dev/stderr`.
+temporary directories, `env` for subprocesses, GNU `date` for structured test
+durations and `cp` for `--emit=asm` sidecars. It expects `/dev/stdout` and
+`/dev/stderr`. `vice bench` additionally requires a checkout root with
+Python 3 and `bench/gate.py`.
 
 ```sh
 ./dev build

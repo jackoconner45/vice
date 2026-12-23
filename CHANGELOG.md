@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `vice test --json` reports per-test names, status, duration and captured
+  stdout/stderr in a schema 1 object, running each test separately so failures
+  keep their captured output. `vice bench --json` runs the checkout benchmark
+  harness and prints schema 1 environment and workload medians.
+- `vice build --emit=asm|ir` retains readable GNU assembly and typed IR next to
+  the output as `<output>.s` and `<output>.ir`.
 - `vice --json=1` emits diagnostic schema 1, adding `"schema":1` to every
   diagnostic object including runtime errors. Plain `--json` keeps the
   unversioned object for byte parity with frozen stage0. `vice explain

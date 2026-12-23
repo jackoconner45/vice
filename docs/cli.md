@@ -43,9 +43,10 @@ is `src/main.vc`. See [library imports](stdlib/index.md) for dependency declarat
 | `vice check [--all] [--deny-warnings] [FILE]` | Check the program without executing it. `--all` also checks unreachable function bodies; `--deny-warnings` exits 1 when a warning is reported. |
 | `vice doc [--json] [FILE]` | List the declarations and signatures of the loaded modules without checking bodies. `--json` emits a versioned index for agent and editor tooling. |
 | `vice explain [--json] CODE` | Print the documented rule for a diagnostic code and its reference anchor. `--json` emits `{"schema":1,"code","summary","docs"}`. |
-| `vice build [FILE] [-o PATH]` | Write a native executable. The default name is the file stem or the manifest project name. |
+| `vice build [FILE] [-o PATH] [--emit=asm] [--emit=ir]` | Write a native executable. The default name is the file stem or the manifest project name. `--emit` also writes `<output>.s` and/or `<output>.ir`. |
 | `vice run [FILE [ARGS...]]` | Build and run. Specify a file to pass arguments to the program. |
-| `vice test [FILE]` | Discover and run parameterless `fn test_*()` functions returning `()`. |
+| `vice test [--json] [FILE]` | Discover and run parameterless `fn test_*()` functions returning `()`. `--json` emits schema 1 results with captured output. |
+| `vice bench [--json]` | From a checkout root, run `bench/gate.py`. `--json` prints environment and workload medians as schema 1 JSON. |
 | `vice fmt [--check] [FILE]` | Format in place. With `--check`, report differences without writing. |
 | `vice --version` | Print the compiler version. |
 
@@ -64,13 +65,28 @@ is a versioned object: `{"schema":1,"modules":[{"name","path","declarations":[..
 Entry files use their file stem as the module name; imported modules keep
 their module name.
 
+`vice test --json` emits one schema 1 object on stdout:
+`{"schema":1,"tests":[{"name":"test_x","status":"passed","duration_ms":1,"stdout":"","stderr":""}],"passed":1,"failed":0}`.
+Each test runs separately so captured output is per test; `status` is `passed`
+or `failed`. A failing test exits 1, and compile or signature errors use
+schema 1 JSON diagnostics on stderr.
+
+`vice build --emit=asm` keeps readable GNU assembly beside the executable as
+`<output>.s`; `--emit=ir` writes the typed IR as `<output>.ir`. The flags may
+repeat or be combined as `--emit=asm,ir`; unknown values exit 2.
+
+`vice bench --json` runs `bench/gate.py --json` from the checkout root and
+prints a schema 1 object with environment fields and per-workload medians,
+ranges, ratios and pass status.
+
 Place `--json` before `check`, `run`, `build` or `test` for line-delimited
 [diagnostics](language/errors.md) on stderr. `--json=1` selects diagnostic
 schema 1, which adds `"schema":1` as the first field of every diagnostic,
 including runtime errors in built programs. Plain `--json` keeps the
 unversioned object for compatibility with the frozen bootstrap compiler.
+`vice test --json` after the command instead selects structured test output.
 Program stdout stays separate. Usage and tool failures can still produce
 plain text. Success returns 0,
-compilation errors and formatting differences return 1, and invalid usage,
-I/O or toolchain failures generally return 2. A launched program can return
-its own exit status.
+compilation errors, failing tests and formatting differences return 1, and
+invalid usage, I/O or toolchain failures generally return 2. A launched
+program can return its own exit status.

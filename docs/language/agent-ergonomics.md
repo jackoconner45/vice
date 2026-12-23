@@ -132,21 +132,27 @@ resolved and inferred types beyond declared signatures and doc comments.
 
 ### 2.4 Structured test and benchmark output
 
-`vice test --json` and `vice bench --json` should report test names, status,
-durations and captured output, and benchmark medians with environment fields.
-Text output forces agents to scrape and re-derive results.
+**Implemented.** `vice test --json` reports test names, status, durations and
+captured output. Each test runs in its own process, so stdout and stderr are
+captured separately and all tests still run after a failure. The schema 1
+object is
+`{"schema":1,"tests":[{"name":"test_x","status":"passed","duration_ms":N,"stdout":"","stderr":""}],"passed":N,"failed":N}`;
+any failing test exits 1. Compile and signature diagnostics use schema 1 JSON
+on stderr. `vice bench --json` invokes the checkout's existing
+`bench/gate.py --json` harness and emits a schema 1 object containing the
+environment fields and per-workload median/min/max wall time, peak RSS,
+ratios and pass status. It requires a checkout root and uses the invoking
+compiler for benchmark builds.
 
 - Cost: output plumbing in `cli`; reuse the existing benchmark harness.
 
 ### 2.5 Generated-code inspection: `--emit=asm|ir`
 
-Assembly sources are already readable text. A build flag that keeps the
-generated assembly and typed IR next to the output lets agents inspect
-instruction selection instead of guessing why a loop is slow.
-
-- Blocker: performance work is blind without a code view.
-- Cost: the backend already writes GNU assembly to a temporary directory;
-  retain it on request. No codegen change.
+**Implemented.** `vice build ... --emit=asm` retains readable GNU assembly
+next to the output as `<output>.s`; `--emit=ir` writes the typed IR as
+`<output>.ir`. The flags can repeat or combine as `--emit=asm,ir`, and
+invalid values exit 2. The IR text lists function signatures, slot types,
+blocks, instructions and terminators. No codegen change.
 
 ### 2.6 Agent RPC: `vice serve` (deferred)
 
@@ -321,9 +327,10 @@ reasoning that makes agent-generated code reviewable.
 
 ## 7. Sequencing
 
-**Phase A — truthful feedback and discovery.** `check --all`, `todo`, the
-versioned JSON schema, `explain`, `doc --json`, structured test output and
-`--emit`. No grammar change; immediate effect on every agent loop.
+**Phase A — truthful feedback and discovery (completed).** `check --all`,
+`todo`, the versioned JSON schema, `explain`, `doc --json`, structured test and
+benchmark output, and `--emit`. No grammar change; immediate effect on every
+agent loop.
 
 **Phase B — syntax that removes bug classes.** `for` over ranges and
 collections, named and default arguments, interpolation and raw strings,

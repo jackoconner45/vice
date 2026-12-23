@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import platform
+import shutil
 import statistics
 import subprocess
 import sys
@@ -53,10 +54,13 @@ def main():
         "--record", action="store_true",
         help="update tracked reports in bench/results/ instead of local build/reports/bench/",
     )
+    parser.add_argument("--json", action="store_true", help="emit the results object as JSON on stdout")
     args = parser.parse_args()
     reports = ROOT / "bench" / "results" if args.record else ROOT / "build" / "reports" / "bench"
     vice = os.environ.get("VICE", "")
     if vice:
+        if "/" not in vice:
+            vice = shutil.which(vice) or vice
         if not os.access(vice, os.X_OK):
             sys.exit(f"bench: VICE not executable: {vice}")
     else:
@@ -73,6 +77,7 @@ def main():
     out_dir = ROOT / "bench" / "bin"
     out_dir.mkdir(parents=True, exist_ok=True)
     results = {
+        "schema": 1,
         "environment": {
             "kernel": platform.platform(),
             "cpu": next(
@@ -119,10 +124,11 @@ def main():
             "rss_ratio": rr,
             "pass": ok,
         }
-        print(
-            f"{name:14} wall {vw['median']:.3f}s / {cw['median']:.3f}s = {tr:.2f}x  "
-            f"rss {vr['median']:.0f}KB / {cr['median']:.0f}KB = {rr:.2f}x  {'ok' if ok else 'FAIL'}"
-        )
+        if not args.json:
+            print(
+                f"{name:14} wall {vw['median']:.3f}s / {cw['median']:.3f}s = {tr:.2f}x  "
+                f"rss {vr['median']:.0f}KB / {cr['median']:.0f}KB = {rr:.2f}x  {'ok' if ok else 'FAIL'}"
+            )
 
     reports.mkdir(parents=True, exist_ok=True)
     (reports / "results.json").write_text(json.dumps(results, indent=2) + "\n")
@@ -153,7 +159,10 @@ def main():
         "measures only the child executable.",
     ]
     (reports / "RESULTS.md").write_text("\n".join(lines) + "\n")
-    print(f"Reports: {reports.relative_to(ROOT)}/")
+    if args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        print(f"Reports: {reports.relative_to(ROOT)}/")
     sys.exit(0 if all_pass else 1)
 
 
