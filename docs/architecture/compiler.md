@@ -129,8 +129,11 @@ blocks up to 256 bytes by size class. Larger allocations use libc.
 helpers; string-key map lookups and scalar gets have leaf fast paths, and
 bucket growth frees the replaced table. `emit_func` colors non-`f64` slots
 across the five callee-saved registers using all-slot liveness for functions
-with owned values, coalescing compatible `Mov` copies, while scalar-only
-functions keep the top-five hot-slot selector. Single-definition single-use
+with owned values or loops, coalescing compatible `Mov` copies, while other
+scalar-only functions keep the top-five hot-slot selector. Signed division
+and remainder by a compile-time constant positive divisor of two or more use
+a Granlund-Montgomery magic multiply and shift; other divisors keep the
+checked `idiv` path. Single-definition single-use
 slots folded or forwarded into consumers are excluded from register weights,
 avoiding unused prologue saves. Blocks are emitted in trace
 order so jump and branch successors can fall through, and allocations try

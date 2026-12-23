@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Signed division and remainder by a compile-time constant positive divisor
+  of two or more use magic multiply and shift instead of `idiv`, and
+  scalar-only functions with loops use liveness register coloring. Paired
+  measurements put `compute_loop` at 1.10x C, down from 3.45x, with RC
+  workload ratios unchanged. The frozen stage0 baseline was refreshed to
+  match.
+
 - Runtime error stubs intern their human-readable and JSON text with other
   string literals, so duplicate stubs share one read-only string and the
   frozen stage0 bootstrap fixpoint holds.

@@ -12,11 +12,14 @@ instruction sources are readable GNU assembly strings; data directives
 Each lowered `IrFunc` becomes a native function with a mangled label. The
 function builds a 16-byte-aligned frame on `%rsp`; it does not use a frame
 pointer. Slots use up to five callee-saved registers `%rbx`, `%r12`, `%r13`,
-`%r14` and `%r15`. For functions containing owned slots, `emit_func` computes
-all-slot liveness, colors the interference graph in descending use-count order
-so non-overlapping slots share registers, and coalesces conflict-free `Mov`
-copies into the same register. Scalar-only functions keep the original
-top-five selector for slots used more than twice. Single-definition
+`%r14` and `%r15`. For functions containing owned slots or a loop, `emit_func`
+computes all-slot liveness, colors the interference graph in descending
+use-count order so non-overlapping slots share registers, and coalesces
+conflict-free `Mov` copies into the same register. Other scalar-only functions
+keep the original top-five selector for slots used more than twice. Signed
+division and remainder by a compile-time constant positive divisor of two or
+more use a Granlund-Montgomery magic multiply and shift; other divisors keep
+the checked `cqto; idiv` path. Single-definition
 single-use slots folded or forwarded into consumers are excluded from
 register weights, so unused prologue saves are skipped. The prologue saves
 the distinct colors used, 0 to 4, at `0(%rsp)` upward. Remaining slots are
