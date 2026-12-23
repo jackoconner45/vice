@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `vice check --all` checks every non-generic function body in the loaded
+  modules, including bodies unreachable from `main` or test roots.
+  `--deny-warnings` makes `vice check` exit 1 when it reports a warning.
+
 - Execution and memory optimizations: non-`f64` slots use callee-saved
   registers with liveness reuse and `Mov` coalescing, single-definition
   single-use slots folded or forwarded into consumers are excluded from

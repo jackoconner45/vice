@@ -114,6 +114,18 @@ for vc in tests/compiler/modules/cycle/cyc.vc tests/compiler/modules/missing/mis
   ok
 done
 
+# --- Whole-project checking -------------------------------------------------
+"$VICE" check tests/compiler/cli/check_all.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/out" && ! -s "$work/err" ]]; then ok; else bad "check skips unreachable bodies by default"; fi
+"$VICE" check --all tests/compiler/cli/check_all.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0306" "$work/err"; then ok; else bad "check --all reports unreachable body errors (rc=$rc)"; fi
+"$VICE" --json check --all tests/compiler/cli/check_all.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -qF '"code":"E0306"' "$work/err"; then ok; else bad "check --all json error"; fi
+"$VICE" check tests/diagnostics/warnings/unreachable.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -q "E0313" "$work/err"; then ok; else bad "check accepts warnings (rc=$rc)"; fi
+"$VICE" check --deny-warnings tests/diagnostics/warnings/unreachable.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -q "E0313" "$work/err"; then ok; else bad "check --deny-warnings fails on warnings (rc=$rc)"; fi
+
 # --- Test runner ------------------------------------------------------------
 "$VICE" test tests/compiler/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi

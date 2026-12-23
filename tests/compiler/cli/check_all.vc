@@ -1,0 +1,6 @@
+fn dead() -> i64 {
+    return "not an integer";
+}
+fn main() {
+    print(1);
+}

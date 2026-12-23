@@ -40,7 +40,7 @@ is `src/main.vc`. See [library imports](stdlib/index.md) for dependency declarat
 | Invocation | Behavior |
 |---|---|
 | `vice create NAME` | Create a new directory, manifest and entry file. Use letters, digits, underscores or hyphens. |
-| `vice check [FILE]` | Check the program reachable from `main` without executing it. |
+| `vice check [--all] [--deny-warnings] [FILE]` | Check the program without executing it. `--all` also checks unreachable function bodies; `--deny-warnings` exits 1 when a warning is reported. |
 | `vice build [FILE] [-o PATH]` | Write a native executable. The default name is the file stem or the manifest project name. |
 | `vice run [FILE [ARGS...]]` | Build and run. Specify a file to pass arguments to the program. |
 | `vice test [FILE]` | Discover and run parameterless `fn test_*()` functions returning `()`. |

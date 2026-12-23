@@ -2,9 +2,9 @@
 
 Vice targets machine authors. This page records design proposals that improve
 the agent authoring loop: how many edits an agent needs per verified outcome,
-and how easily it can reach fast code without performance expertise. None of
-these proposals is accepted. Each entry names the blocker it removes and the
-cost it must justify under the [surface policy checklist](../decisions/surface.md).
+and how easily it can reach fast code without performance expertise. Implemented
+items are marked; the rest are proposals that must justify their cost under the
+[surface policy checklist](../decisions/surface.md).
 
 The current language already has the right foundation: explicit types,
 deterministic diagnostics, no null or exceptions, value semantics and
@@ -36,9 +36,10 @@ can contain a type error and still pass, as recorded in the
 this choice, but it creates a silent failure: an agent can verify a refactor
 and leave half the file broken.
 
-Proposal: add `check --all` that checks every loaded function body at every
-used concrete type, and `--deny warnings` for strict CI and agent loops. Keep
-the current reachable-only default for compile speed.
+**Implemented.** `vice check --all` reaches every non-generic function body in
+the loaded modules, and `--deny-warnings` fails the command when it reports a
+warning. The reachable-only default remains for compile speed. Generic
+functions are still checked only at the concrete types used.
 
 - Blocker: an agent cannot trust a green check after moving or editing code
   that is temporarily unreachable.

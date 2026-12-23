@@ -4772,7 +4772,7 @@ fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
         },
     };
 }
-fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOutput {
+fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool, check_all: bool) -> CheckOutput {
     var c = ck_new(require_main);
     var concrete_structs: Vec<StructDef> = Vec::new();
     var concrete_enums: Vec<EnumDef> = Vec::new();
@@ -5021,6 +5021,21 @@ fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool) -> CheckOu
         while (i<len(roots)) {
             let sr = reach_concrete(c, roots[i].name, roots[i].span);
             c = sr.ck;
+            i = i + 1;
+        }
+    }
+    if (check_all) {
+        i = 0;
+        while (i<len(c.concrete_order)) {
+            let nm = c.concrete_order[i];
+            match (raw_get(c, nm)) {
+                Option::Some(f) => {
+                    let ar = reach_concrete(c, nm, f.span);
+                    c = ar.ck;
+                }
+                Option::None => {
+                }
+            }
             i = i + 1;
         }
     }
