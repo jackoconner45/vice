@@ -1,4 +1,4 @@
-use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UnOp, UseDecl, VariantDef, WhileStmt, dummy_expr, empty_block, pattern_span};
+use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, ParamMode, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UnOp, UseDecl, VariantDef, WhileStmt, dummy_expr, empty_block, pattern_span};
 use diag::{Diag, Span, diag_new, diag_with_fixit, fixit_new};
 use lexer::{Token, tok_describe};
 struct Parser {
@@ -556,6 +556,20 @@ fn parse_params(p_in: Parser, toks: Vec<Token>) -> PParams {
     }
     var looping = true;
     while (looping && !(p.cur == 23) && !(p.cur == 51)) {
+        var mode = ParamMode::Normal;
+        if (p.cur == 4 && p.pos + 1<p.ntoks && toks[p.pos + 1].tag == 4) {
+            let w = toks[p.pos].sval;
+            if (w == "borrow") {
+                mode = ParamMode::Borrow;
+                p = p_skip(p, toks);
+            } else if (w == "own") {
+                mode = ParamMode::Own;
+                p = p_skip(p, toks);
+            } else if (w == "inout") {
+                mode = ParamMode::Inout;
+                p = p_skip(p, toks);
+            }
+        }
         p = p_expect_ident(p, toks, "parameter name");
         let __h2_val = p.v_ident;
         let __h2_span = p.v_span;
@@ -593,7 +607,7 @@ fn parse_params(p_in: Parser, toks: Vec<Token>) -> PParams {
             };
         }
         push(params, Param {
-            name: __h2_val, ty: __k20004_val, span: __h2_span
+            name: __h2_val, ty: __k20004_val, span: __h2_span, mode: mode
         });
         if ((p.cur == 28)) {
             p = p_skip(p, toks);

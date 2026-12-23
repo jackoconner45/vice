@@ -155,8 +155,43 @@ struct UseDecl {
 struct TypeParam {
     name: String, bounds: Vec<String>, span: Span,
 }
+enum ParamMode {
+    Normal, Borrow, Own, Inout,
+}
+fn param_mode_name(mode: ParamMode) -> String {
+    match (mode) {
+        ParamMode::Normal => {
+            return "value";
+        }
+        ParamMode::Borrow => {
+            return "borrow";
+        }
+        ParamMode::Own => {
+            return "own";
+        }
+        ParamMode::Inout => {
+            return "inout";
+        }
+    }
+}
+fn param_mode_code(mode: ParamMode) -> i64 {
+    match (mode) {
+        ParamMode::Normal => {
+            return 0;
+        }
+        ParamMode::Borrow => {
+            return 1;
+        }
+        ParamMode::Own => {
+            return 2;
+        }
+        ParamMode::Inout => {
+            return 3;
+        }
+    }
+}
 struct Param {
-    name: String, ty: Ty, span: Span,
+    name: String, ty: Ty, span: Span, mode: ParamMode,
 }
 struct Field {
     name: String, ty: Ty, span: Span,

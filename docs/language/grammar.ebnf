@@ -27,7 +27,8 @@ impl_decl      = "impl" trait_path "for" type "{" { fn_decl } "}" ;
 use_decl       = "use" ident "::" ( ident | "{" [ ident { "," ident } [ "," ] ] "}" ) ";" ;
 
 params         = param { "," param } [ "," ] ;
-param          = ident ":" type ;
+param          = [ effect ] ident ":" type ;
+effect         = "borrow" | "own" | "inout" ;
 
 fields         = field { "," field } [ "," ] ;
 field          = ident ":" type ;

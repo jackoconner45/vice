@@ -647,7 +647,7 @@ fn rewrite_expr(e: Expr, bindings: BindTable, base: i64) -> Expr {
             while (i<len(cl.params)) {
                 let p = cl.params[i];
                 push(params, Param {
-                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
                 });
                 i = i + 1;
             }
@@ -830,7 +830,7 @@ fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Ite
             while (i<len(f.params)) {
                 let p = f.params[i];
                 push(params, Param {
-                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
                 });
                 i = i + 1;
             }
@@ -886,7 +886,7 @@ fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Ite
                 while (pi<len(m.params)) {
                     let p = m.params[pi];
                     push(params, Param {
-                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
                     });
                     pi = pi + 1;
                 }
@@ -912,7 +912,7 @@ fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Ite
                 while (pi<len(f.params)) {
                     let p = f.params[pi];
                     push(params, Param {
-                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
                     });
                     pi = pi + 1;
                 }

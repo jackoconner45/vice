@@ -1,0 +1,6 @@
+fn keep(borrow s: String) -> String {
+    return s;
+}
+fn main() {
+    print(keep("x"));
+}

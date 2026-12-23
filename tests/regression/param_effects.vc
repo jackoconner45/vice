@@ -1,0 +1,93 @@
+struct Pair {
+    a: i64,
+    s: String,
+}
+fn read_pair(borrow p: Pair) -> i64 {
+    return p.a;
+}
+fn take(own p: Pair) -> String {
+    return p.s;
+}
+fn first(borrow v: Vec<String>) -> String {
+    return v[0];
+}
+fn longer(borrow s: String) -> String {
+    return s + "!";
+}
+fn swap(inout a: i64, inout b: i64) -> i64 {
+    let t = a;
+    a = b;
+    b = t;
+    return a;
+}
+fn result_cow(inout v: Vec<i64>, x: i64) -> Result<i64, String> {
+    if (x < 0) {
+        return Result::Err("neg");
+    }
+    push(v, x);
+    return Result::Ok(x);
+}
+fn hold<T>(inout x: T) -> T {
+    return x;
+}
+trait Inc {
+    fn inc(inout x: Self) -> i64;
+}
+impl Inc for i64 {
+    fn inc(inout x: i64) -> i64 {
+        x = x + 1;
+        return x;
+    }
+}
+fn main() {
+    let p = Pair {
+        a: 7, s: "pair"
+    };
+    print(read_pair(p));
+    let s = take(p);
+    print(s);
+    print(read_pair(p));
+    var names: Vec<String> = Vec::new();
+    push(names, "first");
+    print(first(names));
+    print(len(names));
+    let base = "ok";
+    print(longer(base));
+    print(base);
+    var a = 1;
+    var b = 2;
+    let r = swap(a, b);
+    print(r);
+    print(a);
+    print(b);
+    var v: Vec<i64> = Vec::new();
+    push(v, 5);
+    var alias = v;
+    match (result_cow(v, 6)) {
+        Result::Ok(n) => {
+            print(n);
+        }
+        Result::Err(e) => {
+            print("err");
+        }
+    }
+    print(len(v));
+    print(len(alias));
+    match (result_cow(v, -1)) {
+        Result::Ok(n) => {
+            print(n);
+        }
+        Result::Err(e) => {
+            print(e);
+        }
+    }
+    print(len(v));
+    var st = "hi";
+    let rt = hold(st);
+    print(st);
+    print(rt);
+    var n = 9;
+    let inc = Inc::inc(n);
+    print(n);
+    print(inc);
+}

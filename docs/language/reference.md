@@ -92,8 +92,24 @@ Use `return;` or fall through for unit. A function returning a value must
 return it explicitly on every path or terminate the process.
 
 A binding takes its type from its initializer unless annotated.
-`let` and parameters are immutable. Use `var` for reassignment or mutation.
-A block introduces a scope. An inner binding can shadow an outer one.
+`let` and parameters are immutable unless declared `inout`. Use `var` for
+reassignment or mutation. A block introduces a scope. An inner binding can
+shadow an outer one.
+
+Parameters may declare a transfer effect before the name:
+
+- `borrow name: T` borrows the caller's value for the call without transferring
+  ownership. The callee may read or borrow it, but moving or retaining the
+  borrowed value (returning, storing, capturing or passing it to a consuming
+  parameter) reports `E0205`.
+- `own name: T` states the ordinary consuming transfer explicitly. The callee
+  owns the argument and the caller's value remains valid under value semantics.
+- `inout name: T` makes the parameter binding mutable and writes its final value
+  back to the caller's mutable variable argument. The argument must be a mutable
+  variable; other arguments and immutable bindings report `E0205`. Early
+  returns, multiple `inout` parameters and non-unit return values are supported.
+
+Parameter effects are not allowed on closure parameters (`E0114`).
 
 Conditions in `if`, `else if` and `while` require parentheses and a `bool`.
 Bodies use braces. These constructs and `match` are statements. End bindings,

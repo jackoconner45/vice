@@ -1,4 +1,4 @@
-use ast::{BinOp, Block, CallExpr, Capture, EnumPattern, Expr, ExprKind, Field, Func, IfStmt, Item, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam};
+use ast::{BinOp, Block, CallExpr, Capture, EnumPattern, Expr, ExprKind, Field, Func, IfStmt, Item, MatchArm, MatchStmt, Param, ParamMode, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam, param_mode_code};
 use diag::{Span};
 use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, owned_flags};
 use ownership::{ownership_pass};
@@ -88,8 +88,87 @@ struct StepIndex {
 enum Step {
     Field(StepField), Index(StepIndex),
 }
+struct InoutSig {
+    struct_name: String, lowered_ret: Ty, fields: Vec<Ty>, ret_ty: Ty,
+}
+fn dummy_inout_sig() -> InoutSig {
+    var fields: Vec<Ty> = Vec::new();
+    return InoutSig {
+        struct_name: "", lowered_ret: Ty::Unit, fields: fields, ret_ty: Ty::Unit
+    };
+}
+fn zero_flags(n: i64) -> Vec<i64> {
+    var out: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<n) {
+        push(out, 0);
+        i = i + 1;
+    }
+    return out;
+}
 struct Ctx {
-    layouts: Layouts, field_names: Map<String, Vec<String>>,
+    layouts: Layouts, field_names: Map<String, Vec<String>>, func_modes: Map<String, Vec<i64>>, inout_sigs: Map<String, InoutSig>,
+}
+fn build_lower_ctx(items: Vec<Item>) -> Ctx {
+    var layouts = layouts_from_program(items);
+    let field_names = layout_field_names_from_program(items);
+    var func_modes: Map<String, Vec<i64>> = Map::new();
+    var inout_sigs: Map<String, InoutSig> = Map::new();
+    var counter = 0;
+    var i = 0;
+    while (i<len(items)) {
+        match (items[i]) {
+            Item::Func(f) => {
+                var modes: Vec<i64> = Vec::new();
+                var inout_types: Vec<Ty> = Vec::new();
+                var inout_count = 0;
+                var pi = 0;
+                while (pi<len(f.params)) {
+                    let p = f.params[pi];
+                    let mc = param_mode_code(p.mode);
+                    push(modes, mc);
+                    if (mc == 3) {
+                        push(inout_types, p.ty);
+                        inout_count = inout_count + 1;
+                    }
+                    pi = pi + 1;
+                }
+                var fm = func_modes;
+                func_modes = Map::new();
+                insert(fm, f.name, modes);
+                func_modes = fm;
+                if (inout_count> 0) {
+                    var sig = dummy_inout_sig();
+                    sig.ret_ty = f.ret;
+                    if (inout_count == 1 && f.ret == Ty::Unit) {
+                        sig.lowered_ret = inout_types[0];
+                    } else {
+                        var fields = inout_types;
+                        if (f.ret != Ty::Unit) {
+                            push(fields, f.ret);
+                        }
+                        let sname = "$vice_inout_" + to_string(counter);
+                        counter = counter + 1;
+                        sig.struct_name = sname;
+                        sig.fields = fields;
+                        var empty_args: Vec<Ty> = Vec::new();
+                        sig.lowered_ret = Ty::Struct(sname, empty_args);
+                        layouts = layouts_set_struct(layouts, sname, fields);
+                    }
+                    var im = inout_sigs;
+                    inout_sigs = Map::new();
+                    insert(im, f.name, sig);
+                    inout_sigs = im;
+                }
+            }
+            _ => {
+            }
+        }
+        i = i + 1;
+    }
+    return Ctx {
+        layouts: layouts, field_names: field_names, func_modes: func_modes, inout_sigs: inout_sigs
+    };
 }
 struct BindingIR {
     name: String, slot: i64,
@@ -854,7 +933,7 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
         }));
     }
     let irf = IrFunc {
-        name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), blocks: l_build_blocks(nl), entry: __h17_id
+        name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), borrowed: zero_flags(len(nl.slots)), blocks: l_build_blocks(nl), entry: __h17_id
     };
     let irf2 = ownership_pass(irf);
     l.lambda_counter = nl.lambda_counter;
@@ -1381,22 +1460,128 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
             }
         }
     }
+    var modes: Vec<i64> = Vec::new();
+    var has_modes = false;
+    match (get(l.ctx.func_modes, name)) {
+        Option::Some(ms) => {
+            modes = ms;
+            has_modes = true;
+        }
+        Option::None => {
+        }
+    }
+    var has_inout = false;
+    var inout_sig = dummy_inout_sig();
+    match (get(l.ctx.inout_sigs, name)) {
+        Option::Some(sg) => {
+            inout_sig = sg;
+            has_inout = true;
+        }
+        Option::None => {
+        }
+    }
+    var call_ret = ret_ty;
+    if (has_inout) {
+        call_ret = inout_sig.lowered_ret;
+    }
     var arg_slots2: Vec<i64> = Vec::new();
+    var borrow_args: Vec<i64> = Vec::new();
+    var inout_targets: Vec<i64> = Vec::new();
+    var any_borrow = false;
     var i2 = 0;
     while (i2<len(args)) {
-        l = lower_expr(l, args[i2]);
-        push(arg_slots2, l.r_val);
+        var mode = 0;
+        if (has_modes && i2<len(modes)) {
+            mode = modes[i2];
+        }
+        if (mode == 3) {
+            var target =- 1;
+            match (args[i2].kind) {
+                ExprKind::Var(vn) => {
+                    target = l_try_lookup(l, vn);
+                }
+                _ => {
+                }
+            }
+            l = lower_expr(l, args[i2]);
+            push(arg_slots2, l.r_val);
+            push(borrow_args, 0);
+            push(inout_targets, target);
+        } else {
+            l = lower_expr(l, args[i2]);
+            push(arg_slots2, l.r_val);
+            var bflag = 0;
+            if (mode == 1) {
+                bflag = 1;
+                any_borrow = true;
+            }
+            push(borrow_args, bflag);
+        }
         i2 = i2 + 1;
     }
-    l = l_alloc_slot(l, ret_ty);
-    let __h46_slot = l.r_val;
+    if (!any_borrow) {
+        borrow_args = Vec::new();
+    }
+    l = l_alloc_slot(l, call_ret);
+    let call_dst = l.r_val;
     l = l_emit(l, Inst::Call(IrCall {
-        dst: __h46_slot, callee: name, args: arg_slots2, ret_ty: ret_ty, span: span
+        dst: call_dst, callee: name, args: arg_slots2, borrow_args: borrow_args, ret_ty: call_ret, span: span
     }));
+    if (!has_inout) {
+        return l;
+    }
+    if (inout_sig.struct_name == "") {
+        let target = inout_targets[0];
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: target, src: call_dst
+        }));
+        l = l_alloc_slot(l, Ty::Unit);
+        let unit_slot = l.r_val;
+        l = l_emit(l, Inst::ConstUnit(unit_slot));
+        return l;
+    }
+    var k = 0;
+    while (k<len(inout_targets)) {
+        let fty = inout_sig.fields[k];
+        l = l_alloc_slot(l, fty);
+        let field_slot = l.r_val;
+        l = l_emit(l, Inst::LoadField(IrLoadField {
+            dst: field_slot, obj: call_dst, offset: 16 + 8 * k, ty: fty
+        }));
+        let target2 = inout_targets[k];
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: target2, src: field_slot
+        }));
+        k = k + 1;
+    }
+    if (inout_sig.ret_ty != Ty::Unit) {
+        let ridx = len(inout_targets);
+        let rty = inout_sig.fields[ridx];
+        l = l_alloc_slot(l, rty);
+        let rslot = l.r_val;
+        l = l_emit(l, Inst::LoadField(IrLoadField {
+            dst: rslot, obj: call_dst, offset: 16 + 8 * ridx, ty: rty
+        }));
+        l.r_val = rslot;
+    } else {
+        l = l_alloc_slot(l, Ty::Unit);
+        let unit_slot2 = l.r_val;
+        l = l_emit(l, Inst::ConstUnit(unit_slot2));
+    }
     return l;
 }
 fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) -> LFuncAll {
     var ret_ty = f.ret;
+    var has_inout = false;
+    var inout_sig = dummy_inout_sig();
+    match (get(ctx.inout_sigs, f.name)) {
+        Option::Some(sg) => {
+            inout_sig = sg;
+            has_inout = true;
+        }
+        Option::None => {
+        }
+    }
     var e_lams: Vec<IrFunc> = Vec::new();
     var e_params: Vec<i64> = Vec::new();
     var e_slots: Vec<Ty> = Vec::new();
@@ -1411,6 +1596,8 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
     let __h47_id = l.r_val;
     l.current = __h47_id;
     var param_scope: Vec<BindingIR> = Vec::new();
+    var borrow_slots: Vec<i64> = Vec::new();
+    var inout_slots: Vec<i64> = Vec::new();
     var fparams = f.params;
     var i = 0;
     while (i<len(fparams)) {
@@ -1418,6 +1605,12 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
         l = l_alloc_slot(l, p1.ty);
         let __k9049_slot = l.r_val;
         l = l_push_param(l, __k9049_slot);
+        if (p1.mode == ParamMode::Borrow) {
+            push(borrow_slots, __k9049_slot);
+        }
+        if (p1.mode == ParamMode::Inout) {
+            push(inout_slots, __k9049_slot);
+        }
         push(param_scope, BindingIR {
             name: p1.name, slot: __k9049_slot
         });
@@ -1430,8 +1623,72 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
             value: Option::None, ty: ret_ty
         }));
     }
+    var blocks = l_build_blocks(l);
+    var slots = l.slots;
+    l.slots = Vec::new();
+    var ir_ret_ty = ret_ty;
+    if (has_inout) {
+        ir_ret_ty = inout_sig.lowered_ret;
+        var bi = 0;
+        while (bi<len(blocks)) {
+            var blk = blocks[bi];
+            match (blk.terminator) {
+                Option::Some(t) => {
+                    match (t) {
+                        Terminator::Ret(rt) => {
+                            if (inout_sig.struct_name == "") {
+                                blk.terminator = Option::Some(Terminator::Ret(IrRet {
+                                    value: Option::Some(inout_slots[0]), ty: ir_ret_ty
+                                }));
+                            } else {
+                                let sslot = len(slots);
+                                push(slots, ir_ret_ty);
+                                var sargs: Vec<i64> = Vec::new();
+                                var k = 0;
+                                while (k<len(inout_slots)) {
+                                    push(sargs, inout_slots[k]);
+                                    k = k + 1;
+                                }
+                                if (inout_sig.ret_ty != Ty::Unit) {
+                                    match (rt.value) {
+                                        Option::Some(v) => {
+                                            push(sargs, v);
+                                        }
+                                        Option::None => {
+                                        }
+                                    }
+                                }
+                                var ins = blk.instructions;
+                                push(ins, Inst::MakeStruct(IrMakeStruct {
+                                    dst: sslot, name: inout_sig.struct_name, args: sargs
+                                }));
+                                blk.instructions = ins;
+                                blk.terminator = Option::Some(Terminator::Ret(IrRet {
+                                    value: Option::Some(sslot), ty: ir_ret_ty
+                                }));
+                            }
+                        }
+                        _ => {
+                        }
+                    }
+                }
+                Option::None => {
+                }
+            }
+            blocks[bi] = blk;
+            bi = bi + 1;
+        }
+    }
+    var owned = owned_flags(slots);
+    var borrowed = zero_flags(len(slots));
+    var bsi = 0;
+    while (bsi<len(borrow_slots)) {
+        owned[borrow_slots[bsi]] = 0;
+        borrowed[borrow_slots[bsi]] = 1;
+        bsi = bsi + 1;
+    }
     let irf = IrFunc {
-        name: f.name, params: l.params, ret: ret_ty, slots: l.slots, owned: owned_flags(l.slots), blocks: l_build_blocks(l), entry: __h47_id
+        name: f.name, params: l.params, ret: ir_ret_ty, slots: slots, owned: owned, borrowed: borrowed, blocks: blocks, entry: __h47_id
     };
     let irf2 = ownership_pass(irf);
     return LFuncAll {
@@ -1455,6 +1712,14 @@ fn si_is_param(params: Vec<i64>, slot: i64) -> bool {
     return false;
 }
 fn si_qualifies(f: IrFunc) -> bool {
+    let borrowed = f.borrowed;
+    var bq_i = 0;
+    while (bq_i<len(borrowed)) {
+        if (borrowed[bq_i] != 0) {
+            return false;
+        }
+        bq_i = bq_i + 1;
+    }
     if (f.ret != Ty::I64) {
         return false;
     }
@@ -1643,7 +1908,7 @@ fn si_remap_inst(inst: Inst, slot_map: Vec<i64>) -> Inst {
                 i = i + 1;
             }
             return Inst::Call(IrCall {
-                dst: slot_map[c.dst], callee: c.callee, args: args2, ret_ty: c.ret_ty, span: c.span
+                dst: slot_map[c.dst], callee: c.callee, args: args2, borrow_args: c.borrow_args, ret_ty: c.ret_ty, span: c.span
             });
         }
         _ => {
@@ -1766,7 +2031,7 @@ fn si_inline_func(f: IrFunc) -> IrFunc {
         bi = bi + 1;
     }
     return IrFunc {
-        name: orig.name, params: orig.params, ret: orig.ret, slots: out_slots, owned: owned_flags(out_slots), blocks: out_blocks, entry: orig.entry
+        name: orig.name, params: orig.params, ret: orig.ret, slots: out_slots, owned: owned_flags(out_slots), borrowed: zero_flags(len(out_slots)), blocks: out_blocks, entry: orig.entry
     };
 }
 fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
@@ -1779,11 +2044,8 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     return out;
 }
 fn lower(items: Vec<Item>) -> IrProgram {
-    let layouts = layouts_from_program(items);
-    let field_names = layout_field_names_from_program(items);
-    let ctx = Ctx {
-        layouts: layouts, field_names: field_names
-    };
+    let ctx = build_lower_ctx(items);
+    let layouts = ctx.layouts;
     var funcs: Vec<IrFunc> = Vec::new();
     var lambda_counter = 0;
     var lambdas: Vec<IrFunc> = Vec::new();
@@ -1924,11 +2186,8 @@ fn te_selector_stmts(tests: Vec<TestEntry>) -> Vec<Stmt> {
     return out;
 }
 fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
-    let layouts = layouts_from_program(items);
-    let field_names = layout_field_names_from_program(items);
-    let ctx = Ctx {
-        layouts: layouts, field_names: field_names
-    };
+    let ctx = build_lower_ctx(items);
+    let layouts = ctx.layouts;
     var funcs: Vec<IrFunc> = Vec::new();
     var lambda_counter = 0;
     var lambdas: Vec<IrFunc> = Vec::new();

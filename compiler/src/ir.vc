@@ -280,7 +280,7 @@ struct IrBinary {
     dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_ty: Ty, span: Span
 }
 struct IrCall {
-    dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span
+    dst: i64, callee: String, args: Vec<i64>, borrow_args: Vec<i64>, ret_ty: Ty, span: Span
 }
 struct IrMutCall {
     dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span
@@ -346,7 +346,7 @@ struct BasicBlock {
     instructions: Vec<Inst>, terminator: Option<Terminator>,
 }
 struct IrFunc {
-    name: String, params: Vec<i64>, ret: Ty, slots: Vec<Ty>, owned: Vec<i64>, blocks: Vec<BasicBlock>, entry: i64,
+    name: String, params: Vec<i64>, ret: Ty, slots: Vec<Ty>, owned: Vec<i64>, borrowed: Vec<i64>, blocks: Vec<BasicBlock>, entry: i64,
 }
 struct IrProgram {
     funcs: Vec<IrFunc>, layouts: Layouts,

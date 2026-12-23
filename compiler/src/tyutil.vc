@@ -640,7 +640,7 @@ fn subst_expr_types(e: Expr, subst: Map<String, Ty>) -> Expr {
             while (i<len(cl.params)) {
                 let p = cl.params[i];
                 push(params, Param {
-                    name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span
+                    name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span, mode: p.mode
                 });
                 i = i + 1;
             }
@@ -759,7 +759,7 @@ fn subst_func_types(f: Func, subst: Map<String, Ty>) -> Func {
     while (i<len(f.params)) {
         let p = f.params[i];
         push(params, Param {
-            name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span
+            name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span, mode: p.mode
         });
         i = i + 1;
     }

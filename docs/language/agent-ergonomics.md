@@ -254,10 +254,8 @@ returning `None` on absence. The error-type rule for `Result` is unchanged.
 
 ### 4.1 Parameter effects: `borrow`, `own`, `inout`
 
-Uniqueness is inferred today: a `var` argument may be updated in place when the
-reference count allows it, otherwise the runtime copies. Agents cannot state
-intent, so they cannot request in-place mutation or promise not to retain a
-value.
+**Implemented.** Uniqueness is inferred by default; annotations let authors
+state transfer intent visibly in the signature:
 
 ```text
 fn sort(inout v: Vec<i64>) { ... }        // mutate the caller's value in place
@@ -265,14 +263,15 @@ fn hash(borrow text: String) -> i64 { ... } // borrow, never retain
 fn consume(own name: String) { ... }      // transfer ownership
 ```
 
-These are transfer annotations, not references: no lifetime appears in the
-signature, and no alias can escape. Lowering already tracks these transfers in
-the ownership pass and the [native ABI](../architecture/native-abi.md).
-
-- Blocker: hot paths pay for copies the agent cannot rule out.
-- Cost: checker and ownership annotations; no new runtime operations.
-- Tradeoff: the default stays inferred. Annotations let an agent guarantee the
-  fast form and make cost visible in the signature, which is what agents read.
+`borrow` keeps caller ownership and rejects moving or retaining the value
+(`E0205`); `own` states the ordinary consuming transfer; `inout` requires a
+mutable variable argument and writes the final value back, including early
+returns, multiple `inout` parameters and non-unit results. `inout` parameters
+are mutable bindings; closure parameter effects are rejected (`E0114`). These
+are transfer annotations, not references: no lifetime appears in the signature,
+and no alias can escape. Lowering tracks borrowed arguments per call, marks
+borrowed parameter slots non-owning and returns updated `inout` values through
+the existing value-transfer ABI. The default remains inferred.
 
 ### 4.2 Optimizer passes, in measured payoff order
 
@@ -337,8 +336,8 @@ collections, named and default arguments, interpolation and raw strings,
 `defer`, and `Option` `?`. Each needs an owner decision and a stage0 subset
 check.
 
-**Phase C — cost-visible performance.** `borrow`, `own` and `inout`, followed
-by the optimizer passes above.
+**Phase C — cost-visible performance.** `borrow`, `own` and `inout` are
+implemented; the optimizer passes above remain.
 
 ## 8. Open questions
 

@@ -1,0 +1,10 @@
+fn h(borrow s: String) -> i64 {
+    let f = fn () -> i64 {
+        let y = s;
+        return len(y);
+    };
+    return f();
+}
+fn main() {
+    print(h("x"));
+}

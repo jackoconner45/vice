@@ -110,7 +110,12 @@ managed reference. The ownership pass makes every path balance references:
 - A function call's owned arguments are consumed and an owned return value
   transfers to the caller's destination slot. Owned parameters belong to
   the callee and must be dropped or returned; an `owned` return value
-  transfers back to the caller.
+  transfers back to the caller. Parameters declared `borrow` are non-owning
+  slots: call sites pass a borrow mask on the IR call so the caller retains
+  and releases its reference, while the callee may read but not retain it.
+  `inout` parameters consume the argument and return updated values through
+  the ordinary return path (a single unit-returning `inout` returns the value
+  directly; other shapes use an internal result struct).
 - `Drop` releases a live reference and clears its slot, with generated sites
   decrementing inline and branching to the type drop helper at zero. `Dup`
   increments the reference count and defines a second owned slot. `Mov` of an owned value

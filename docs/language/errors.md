@@ -60,6 +60,7 @@ Keep published codes stable. Never renumber or reuse them.
 | `E0111` | Unknown type, wrong type-argument count, invalid array length or unsupported map key type. |
 | `E0112` | Duplicate struct field. |
 | `E0113` | Duplicate enum variant. |
+| `E0114` | `borrow`, `own` or `inout` parameter effect on a closure parameter. |
 | `E0120` | Imported module file not found. |
 | `E0121` | Import cycle. |
 | `E0122` | Import collides with a local or previously imported name. |
@@ -75,6 +76,7 @@ Keep published codes stable. Never renumber or reuse them.
 | `E0202` | Undefined function. |
 | `E0203` | Wrong number of arguments to a builtin, user function, trait method, generic function type-argument list, or enum variant constructor. |
 | `E0204` | Wrong argument type, or `print` given a `()` value. |
+| `E0205` | Invalid parameter-effect use: an `inout` argument is not a mutable variable, or a borrowed value is moved, retained or captured. |
 
 ## Statements and patterns
 
