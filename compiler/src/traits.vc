@@ -1,4 +1,4 @@
-use ast::{ImplDef, Param, TraitDef, TraitMethod, Ty, TypeParam, ty_is_error, ty_name};
+use ast::{param_mode_code, ImplDef, Param, TraitDef, TraitMethod, Ty, TypeParam, ty_is_error, ty_name};
 use checkstate::{Checker, ck_push_diag, ck_set_concrete_raw, ck_set_used_name, un_has};
 use diag::{Span, diag_new};
 use generics::{resolve_ty};
@@ -52,6 +52,7 @@ fn dummy_trait_method() -> TraitMethod {
 }
 struct ExpectedSig {
     params: Vec<Ty>,
+    modes: Vec<i64>,
     ret: Ty,
 }
 fn check_trait_methods(c_in: Checker, t: TraitDef) -> Checker {
@@ -128,6 +129,7 @@ fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
                     while (mi<len(tdef.methods)) {
                         let m = tdef.methods[mi];
                         var eparams: Vec<Ty> = Vec::new();
+                        var emodes: Vec<i64> = Vec::new();
                         var pi = 0;
                         while (pi<len(m.params)) {
                             let p = m.params[pi];
@@ -135,6 +137,7 @@ fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
                             let r = resolve_ty(c, st, empty_m, p.span);
                             c = r.ck;
                             push(eparams, r.ty);
+                            push(emodes, param_mode_code(p.mode));
                             pi = pi + 1;
                         }
                         let sret = subst_ty_vars(m.ret, self_subst);
@@ -144,7 +147,7 @@ fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
                         var em = expected;
                         expected = Map::new();
                         insert(em, m.name, ExpectedSig {
-                            params: eparams, ret: __k20169_ty
+                            params: eparams, modes: emodes, ret: __k20169_ty
                         });
                         expected = em;
                         mi = mi + 1;
@@ -184,7 +187,7 @@ fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
                                         let __k20170_ty = r.ty;
                                         c = r.ck;
                                         push(params, Param {
-                                            name: p.name, ty: __k20170_ty, span: p.span
+                                            name: p.name, ty: __k20170_ty, span: p.span, mode: p.mode
                                         });
                                         pi2 = pi2 + 1;
                                     }
@@ -202,7 +205,7 @@ fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
                                     if (!mismatch) {
                                         var ci = 0;
                                         while (ci<len(ps)) {
-                                            if (ps[ci] != esig.params[ci]) {
+                                            if (ps[ci] != esig.params[ci] || param_mode_code(params[ci].mode) != esig.modes[ci]) {
                                                 mismatch = true;
                                             }
                                             ci = ci + 1;

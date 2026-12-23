@@ -1,0 +1,6 @@
+fn main() {
+    let f = fn (inout x: i64) {
+        x = x + 1;
+    };
+    print("x");
+}

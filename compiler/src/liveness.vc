@@ -54,6 +54,8 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             }
             if (owned[b.lhs] != 0) {
                 live = set_add(live, b.lhs);
+            }
+            if (owned[b.rhs] != 0) {
                 live = set_add(live, b.rhs);
             }
         }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Function parameters accept explicit transfer effects: `borrow` (borrow
+  without retaining), `own` (explicit consuming transfer) and `inout` (mutable
+  write-back parameter). Call sites enforce mutable variable arguments for
+  `inout` and reject moving/retaining borrowed values; closure parameter
+  effects report `E0114`, and effect misuse reports `E0205`.
 - `vice test --json` reports per-test names, status, duration and captured
   stdout/stderr in a schema 1 object, running each test separately so failures
   keep their captured output. `vice bench --json` runs the checkout benchmark

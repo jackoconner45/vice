@@ -138,6 +138,13 @@ if [[ $rc -eq 1 ]] && grep -q "E0413" "$work/err"; then ok; else bad "todo hole 
 "$VICE" build tests/compiler/cli/todo_hole.vc -o "$work/todobin" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 1 && ! -e "$work/todobin" ]] && grep -q "E0413" "$work/err"; then ok; else bad "build rejects todo holes (rc=$rc)"; fi
 
+# --- Parameter effects -------------------------------------------------------
+for case in "param_borrow_retain E0205" "param_borrow_capture E0205" "param_inout_arg E0205" "param_closure_effect E0114"; do
+  name=${case%% *}; code=${case##* }
+  "$VICE" --json check "tests/compiler/cli/$name.vc" >"$work/out" 2>"$work/err"; rc=$?
+  if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -qF "\"code\":\"$code\"" "$work/err"; then ok; else bad "parameter effect $name (rc=$rc err=$(<"$work/err"))"; fi
+done
+
 # --- Documentation index -----------------------------------------------------
 "$VICE" doc tests/compiler/cli/doc_sample.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "struct Point { x: i64, y: i64 }" "$work/out" && grep -q "fn id<T>(x: T) -> T" "$work/out"; then ok; else bad "doc text listing (rc=$rc)"; fi

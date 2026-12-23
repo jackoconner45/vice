@@ -429,13 +429,20 @@ fn verify_ir(prog: IrProgram) -> VerifyRes {
             }
             pi = pi + 1;
         }
+        if (len(f.borrowed) != nslots) {
+            return v_err("`" + f.name + "`: borrowed layout mismatch");
+        }
         var oi = 0;
         while (oi<nslots) {
             var expected_owned = 0;
             if (is_owned(f.slots[oi])) {
                 expected_owned = 1;
             }
-            if (f.owned[oi] != expected_owned) {
+            if (f.borrowed[oi] != 0) {
+                if (f.owned[oi] != 0) {
+                    return v_err("`" + f.name + "`: borrowed slot owned flag mismatch at slot " + to_string(oi));
+                }
+            } else if (f.owned[oi] != expected_owned) {
                 return v_err("`" + f.name + "`: owned flag mismatch at slot " + to_string(oi));
             }
             oi = oi + 1;
@@ -623,9 +630,35 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
                     i = i + 1;
                 }
             } else {
-                state = ow_consume_list(f, c.args, state, sentinel);
-                if (ow_err(state, sentinel)) {
-                    return state;
+                let mask = c.borrow_args;
+                if (len(mask) == 0) {
+                    state = ow_consume_list(f, c.args, state, sentinel);
+                    if (ow_err(state, sentinel)) {
+                        return state;
+                    }
+                } else {
+                    var k = 0;
+                    while (k<len(c.args)) {
+                        let a = c.args[k];
+                        var is_b = false;
+                        if (k<len(mask) && mask[k] != 0) {
+                            is_b = true;
+                        }
+                        if (is_b) {
+                            if (f.owned[a] != 0) {
+                                state = ow_require(state, a, sentinel);
+                                if (ow_err(state, sentinel)) {
+                                    return state;
+                                }
+                            }
+                        } else {
+                            state = ow_consume(f, state, a, sentinel);
+                            if (ow_err(state, sentinel)) {
+                                return state;
+                            }
+                        }
+                        k = k + 1;
+                    }
                 }
             }
             if (is_owned(c.ret_ty)) {
@@ -778,16 +811,16 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
             return state;
         }
         Inst::Binary(b) => {
-            if (is_owned(b.operand_ty)) {
+            if (f.owned[b.lhs] != 0) {
                 state = ow_require(state, b.lhs, sentinel);
                 if (ow_err(state, sentinel)) {
                     return state;
                 }
-                if (b.rhs != b.lhs) {
-                    state = ow_require(state, b.rhs, sentinel);
-                    if (ow_err(state, sentinel)) {
-                        return state;
-                    }
+            }
+            if (b.rhs != b.lhs && f.owned[b.rhs] != 0) {
+                state = ow_require(state, b.rhs, sentinel);
+                if (ow_err(state, sentinel)) {
+                    return state;
                 }
             }
             if (f.owned[b.dst] != 0) {

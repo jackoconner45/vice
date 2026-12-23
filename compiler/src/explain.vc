@@ -66,6 +66,9 @@ fn explain_entries() -> Vec<Explain> {
         code: "E0113", summary: "Duplicate enum variant", section: "declarations-imports-and-types"
     });
     push(out, Explain {
+        code: "E0114", summary: "`borrow`, `own`, or `inout` parameter effect on a closure parameter", section: "declarations-imports-and-types"
+    });
+    push(out, Explain {
         code: "E0120", summary: "Imported module file not found", section: "declarations-imports-and-types"
     });
     push(out, Explain {
@@ -94,6 +97,9 @@ fn explain_entries() -> Vec<Explain> {
     });
     push(out, Explain {
         code: "E0204", summary: "Wrong argument type, or `print` given a `()` value", section: "names-and-calls"
+    });
+    push(out, Explain {
+        code: "E0205", summary: "Invalid parameter-effect use: `inout` argument is not a mutable variable, or a borrowed value is moved, retained or captured", section: "names-and-calls"
     });
     push(out, Explain {
         code: "E0301", summary: "Variable already declared in this scope", section: "statements-and-patterns"

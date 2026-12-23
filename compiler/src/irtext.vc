@@ -13,6 +13,15 @@ fn ir_slots(slots: Vec<i64>) -> String {
     }
     return join(parts, ", ");
 }
+fn ir_flags(vals: Vec<i64>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(vals)) {
+        push(parts, to_string(vals[i]));
+        i = i + 1;
+    }
+    return "[" + join(parts, ", ") + "]";
+}
 fn ir_tys(tys: Vec<Ty>) -> String {
     var parts: Vec<String> = Vec::new();
     var i = 0;
@@ -65,7 +74,11 @@ fn ir_inst(inst: Inst) -> String {
             return ir_slot(b.dst) + " = binary `" + binop_sym(b.op) + "` " + ir_slot(b.lhs) + " " + ir_slot(b.rhs) + " : " + ty_name(b.operand_ty);
         }
         Inst::Call(c) => {
-            return ir_slot(c.dst) + " = call " + c.callee + "(" + ir_slots(c.args) + ") -> " + ty_name(c.ret_ty);
+            var borrows = "";
+            if (len(c.borrow_args)> 0) {
+                borrows = " borrows " + ir_flags(c.borrow_args);
+            }
+            return ir_slot(c.dst) + " = call " + c.callee + "(" + ir_slots(c.args) + ")" + borrows + " -> " + ty_name(c.ret_ty);
         }
         Inst::MutCall(c) => {
             return ir_slot(c.dst) + " = mutcall " + c.op + " recv " + ir_slot(c.recv_in) + " -> " + ir_slot(c.recv_out) + " args (" + ir_slots(c.args) + ") : " + ty_name(c.recv_ty) + " -> " + ty_name(c.ret_ty);
@@ -179,6 +192,17 @@ fn ir_func(lines_in: Vec<String>, f: IrFunc) -> Vec<String> {
         si = si + 1;
     }
     push(lines, "  slots: " + join(slots, ", "));
+    var borrowed_slots: Vec<String> = Vec::new();
+    var bj = 0;
+    while (bj<len(f.borrowed)) {
+        if (f.borrowed[bj] != 0) {
+            push(borrowed_slots, ir_slot(bj));
+        }
+        bj = bj + 1;
+    }
+    if (len(borrowed_slots)> 0) {
+        push(lines, "  borrowed: " + join(borrowed_slots, ", "));
+    }
     let blocks = f.blocks;
     var bi = 0;
     while (bi<len(blocks)) {

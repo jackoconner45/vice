@@ -11,11 +11,13 @@ fn mono_kind_debug(k: i64) -> String {
 }
 struct Sig {
     params: Vec<Ty>,
+    modes: Vec<i64>,
     ret: Ty,
 }
 struct VarInfo {
     ty: Ty,
     mutable: bool,
+    borrowed: bool,
 }
 struct NameTy {
     name: String,
@@ -371,8 +373,9 @@ fn q_grow(c_in: Checker) -> Checker {
 }
 fn empty_sig() -> Sig {
     var ps: Vec<Ty> = Vec::new();
+    var modes: Vec<i64> = Vec::new();
     return Sig {
-        params: ps, ret: Ty::Unit
+        params: ps, modes: modes, ret: Ty::Unit
     };
 }
 fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {

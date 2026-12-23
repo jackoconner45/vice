@@ -13,16 +13,19 @@ fn ir_test_block(insts: Vec<Inst>, term: Terminator) -> BasicBlock {
         terminator: Option::Some(term)
     };
 }
+fn ir_test_zero_flags(n: i64) -> Vec<i64> {
+    var out: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<n) {
+        push(out, 0);
+        i = i + 1;
+    }
+    return out;
+}
 fn ir_test_func(name: String, params: Vec<i64>, ret: Ty, slots: Vec<Ty>, blocks: Vec<BasicBlock>, entry: i64) -> IrFunc {
     let owned = owned_flags(slots);
     return IrFunc {
-        name: name,
-        params: params,
-        ret: ret,
-        slots: slots,
-        owned: owned,
-        blocks: blocks,
-        entry: entry
+        name: name, params: params, ret: ret, slots: slots, owned: owned, borrowed: ir_test_zero_flags(len(slots)), blocks: blocks, entry: entry
     };
 }
 fn ir_test_verify(f: IrFunc) -> VerifyRes {
@@ -43,7 +46,7 @@ fn test_ir_verifier_accepts_borrowed_calls() {
     push(args, 0);
     var insts: Vec<Inst> = Vec::new();
     push(insts, Inst::Call(IrCall {
-        dst: 1, callee: "len", args: args, ret_ty: Ty::I64, span: Span {
+        dst: 1, callee: "len", args: args, borrow_args: ir_test_zero_flags(len(args)), ret_ty: Ty::I64, span: Span {
             start: 0, end: 0
         }
     }));
@@ -107,13 +110,7 @@ fn test_ir_verifier_rejects_malformed_ir() {
     var blocks5: Vec<BasicBlock> = Vec::new();
     push(blocks5, ir_test_block(Vec::new(), ir_test_ret_unit()));
     let bad_owned = IrFunc {
-        name: "bad_owned",
-        params: params4,
-        ret: Ty::Unit,
-        slots: slots5,
-        owned: wrong_owned,
-        blocks: blocks5,
-        entry: 0
+        name: "bad_owned", params: params4, ret: Ty::Unit, slots: slots5, owned: wrong_owned, borrowed: ir_test_zero_flags(1), blocks: blocks5, entry: 0
     };
     vr = ir_test_verify(bad_owned);
     assert(!vr.ok, "owned layout mismatch must fail");
@@ -159,7 +156,7 @@ fn test_ir_verifier_rejects_duplicate_owned_argument() {
     push(args, 0);
     var insts: Vec<Inst> = Vec::new();
     push(insts, Inst::Call(IrCall {
-        dst: 1, callee: "consume_arg", args: args, ret_ty: Ty::Unit, span: Span {
+        dst: 1, callee: "consume_arg", args: args, borrow_args: ir_test_zero_flags(len(args)), ret_ty: Ty::Unit, span: Span {
             start: 0, end: 0
         }
     }));
