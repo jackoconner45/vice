@@ -393,13 +393,86 @@ fn compute_all_liveness(f: &IrFunc) -> (Vec<HashSet<Slot>>, Vec<HashSet<Slot>>) 
     (live_in, live_out)
 }
 
+fn u64_lt(a: i64, b: i64) -> bool {
+    (a as u64) < (b as u64)
+}
+
+fn udiv_two63(ad: i64) -> (i64, i64) {
+    // Unsigned floor(2^63 / ad) and remainder for 2 <= ad <= 2^63-1.
+    const TWO62: i64 = 4611686018427387904;
+    if ad > TWO62 {
+        return (1, 9223372036854775807i64.wrapping_sub(ad).wrapping_add(1));
+    }
+    let q62 = TWO62 / ad;
+    let r62 = TWO62 % ad;
+    let t = r62.wrapping_add(r62);
+    if t >= ad {
+        return (q62.wrapping_mul(2).wrapping_add(1), t - ad);
+    }
+    (q62.wrapping_mul(2), t)
+}
+
+fn sdiv_magic(d: i64) -> (i64, i64, bool) {
+    // Granlund-Montgomery magic for truncated signed division by d >= 2.
+    let ad = d;
+    let ad_rem = udiv_two63(ad).1;
+    let anc = 9223372036854775807i64.wrapping_sub(ad_rem);
+    let (mut q1, mut r1) = udiv_two63(anc);
+    let (mut q2, mut r2) = udiv_two63(ad);
+    let mut p = 63i64;
+    loop {
+        p += 1;
+        q1 = q1.wrapping_add(q1);
+        r1 = r1.wrapping_add(r1);
+        if !u64_lt(r1, anc) {
+            q1 = q1.wrapping_add(1);
+            r1 = r1.wrapping_sub(anc);
+        }
+        q2 = q2.wrapping_add(q2);
+        r2 = r2.wrapping_add(r2);
+        if !u64_lt(r2, ad) {
+            q2 = q2.wrapping_add(1);
+            r2 = r2.wrapping_sub(ad);
+        }
+        let delta = ad.wrapping_sub(r2);
+        if !u64_lt(q1, delta) {
+            if q1 != delta || r1 != 0 {
+                break;
+            }
+        }
+    }
+    let m = q2.wrapping_add(1);
+    (m, p - 64, m < 0)
+}
+
+fn func_has_loop(f: &IrFunc) -> bool {
+    for (bi, blk) in f.blocks.iter().enumerate() {
+        if let Some(t) = &blk.terminator {
+            match t {
+                Terminator::Jmp(target) => {
+                    if *target <= bi {
+                        return true;
+                    }
+                }
+                Terminator::Br { then_block, else_block, .. } => {
+                    if *then_block <= bi || *else_block <= bi {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 fn assign_slot_regs(f: &IrFunc, slots: &[Ty], weights: &[i64]) -> Vec<i64> {
     let nslots = slots.len();
     let mut slot_regs = vec![-1i64; nslots];
     if nslots == 0 {
         return slot_regs;
     }
-    if !slots.iter().any(|t| is_owned(t)) {
+    if !slots.iter().any(|t| is_owned(t)) && !func_has_loop(f) {
         let mut reg_count = 0i64;
         while reg_count < 5 {
             let mut best = -1i64;
@@ -563,6 +636,8 @@ struct Emitter<'a> {
     cur_slots: Vec<Ty>,
     cur_tids: Vec<usize>,
     cur_regs: Vec<i64>,
+    cur_const_valid: Vec<i64>,
+    cur_const_val: Vec<i64>,
 }
 
 impl<'a> Emitter<'a> {
@@ -586,6 +661,8 @@ impl<'a> Emitter<'a> {
             cur_slots: Vec::new(),
             cur_tids: Vec::new(),
             cur_regs: Vec::new(),
+            cur_const_valid: Vec::new(),
+            cur_const_val: Vec::new(),
         };
         // String is always type id 0; runtime helpers reference its ops/type functions.
         e.register_ty(&Ty::String);
@@ -916,6 +993,9 @@ impl<'a> Emitter<'a> {
         let nblocks = blocks.len();
         let tagrw = find_tagless_tags(f, &slots, &self.cur_tids, &self.prog.layouts);
         let spill = find_spill_slots(f, &slots);
+        let (const_valid, const_val) = function_const_slots(f, nslots);
+        self.cur_const_valid = const_valid;
+        self.cur_const_val = const_val;
         let mut mentions: Vec<Slot> = Vec::new();
         for b in blocks {
             for inst in &b.instructions {
@@ -2234,6 +2314,34 @@ impl<'a> Emitter<'a> {
             }
             self.store_rax(dst);
             return;
+        }
+        if !is_owned(operand_ty) && *operand_ty == Ty::I64 && matches!(op, Div | Rem) {
+            let ri = rhs.idx();
+            if ri < self.cur_const_valid.len() && self.cur_const_valid[ri] == 1 {
+                let d = self.cur_const_val[ri];
+                if d >= 2 {
+                    let (m, s, add) = sdiv_magic(d);
+                    let mut out = self.fg(lhs, 0);
+                    out.push_str(&format!(
+                        "mov    %rax,%r8\nmovabsq ${m},%r11\nimulq  %r11\nmov    %rdx,%rax\n"
+                    ));
+                    if add {
+                        out.push_str("add    %r8,%rax\n");
+                    }
+                    if s > 0 {
+                        out.push_str(&format!("sar    ${s},%rax\n"));
+                    }
+                    out.push_str("mov    %r8,%rcx\nshr    $63,%rcx\nadd    %rcx,%rax\n");
+                    if op == Rem {
+                        out.push_str(&format!(
+                            "movabsq ${d},%r11\nimulq  %r11,%rax\nmov    %r8,%rdx\nsub    %rax,%rdx\nmov    %rdx,%rax\n"
+                        ));
+                    }
+                    self.text.push_str(&out);
+                    self.store_rax(dst);
+                    return;
+                }
+            }
         }
         if op != BinOp::Div && op != BinOp::Rem {
             let rid_dst = self.slot_reg(dst);
@@ -5159,6 +5267,39 @@ fn find_tagless_tags(f: &IrFunc, slots: &[Ty], tids: &[usize], layouts: &Layouts
         valid[i] = cand[i] == 1 && bad[i] == 0;
     }
     TagRewrite { valid, obj: objv, unit: unitv, tid: tidv }
+}
+
+fn function_const_slots(f: &IrFunc, nslots: usize) -> (Vec<i64>, Vec<i64>) {
+    // Marks slots set exactly once by a ConstInt so codegen can fold constant operands.
+    let mut valid = vec![0i64; nslots];
+    let mut vals = vec![0i64; nslots];
+    for blk in &f.blocks {
+        for inst in &blk.instructions {
+            match inst {
+                Inst::ConstInt { dst, val } => {
+                    let d = dst.idx();
+                    if d < nslots {
+                        if valid[d] == 0 {
+                            valid[d] = 1;
+                            vals[d] = *val;
+                        } else {
+                            valid[d] = 2;
+                        }
+                    }
+                }
+                _ => {
+                    let (_, defs) = all_inst_ud(f, inst);
+                    for d in &defs {
+                        let di = d.idx();
+                        if di < nslots {
+                            valid[di] = 2;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (valid, vals)
 }
 
 fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> Vec<bool> {
