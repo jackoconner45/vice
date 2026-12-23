@@ -1,0 +1,298 @@
+use ast::{EnumDef, Func, Item, Param, StructDef, TraitDef, TraitMethod, Ty, TypeParam, VariantDef, ty_name};
+use diag::{LineIndex, Span, json_quote, line_col, line_index_new};
+use loader::{FileSrc, SourceMap};
+use util::{path_stem};
+fn doc_local(name: String) -> String {
+    var i = len(name) - 1;
+    while (i >= 0) {
+        if (byte_at(name, i) == 36) {
+            return slice(name, i + 1, len(name));
+        }
+        i = i - 1;
+    }
+    return name;
+}
+fn doc_item_span(it: Item) -> Span {
+    match (it) {
+        Item::Func(f) => {
+            return f.span;
+        }
+        Item::Struct(s) => {
+            return s.span;
+        }
+        Item::Enum(e) => {
+            return e.span;
+        }
+        Item::Trait(t) => {
+            return t.span;
+        }
+        Item::Impl(im) => {
+            return im.span;
+        }
+    }
+}
+fn doc_pos(idx: LineIndex, src: String, base: i64, span: Span) -> String {
+    let lc = line_col(idx, src, span.start - base);
+    return "\"line\":" + to_string(lc.line) + ",\"col\":" + to_string(lc.col);
+}
+fn doc_type_params_json(tps: Vec<TypeParam>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(tps)) {
+        push(parts, json_quote(tps[i].name));
+        i = i + 1;
+    }
+    return "[" + join(parts, ",") + "]";
+}
+fn doc_params_json(params: Vec<Param>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(params)) {
+        push(parts, "{\"name\":" + json_quote(params[i].name) + ",\"type\":" + json_quote(ty_name(params[i].ty)) + "}");
+        i = i + 1;
+    }
+    return "[" + join(parts, ",") + "]";
+}
+fn doc_sig_json(name: String, params: Vec<Param>, ret: Ty) -> String {
+    return "{\"name\":" + json_quote(doc_local(name)) + ",\"params\":" + doc_params_json(params) + ",\"returns\":" + json_quote(ty_name(ret)) + "}";
+}
+fn doc_methods_json(methods: Vec<TraitMethod>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(methods)) {
+        let m = methods[i];
+        push(parts, doc_sig_json(m.name, m.params, m.ret));
+        i = i + 1;
+    }
+    return "[" + join(parts, ",") + "]";
+}
+fn doc_funcs_json(methods: Vec<Func>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(methods)) {
+        let m = methods[i];
+        push(parts, doc_sig_json(m.name, m.params, m.ret));
+        i = i + 1;
+    }
+    return "[" + join(parts, ",") + "]";
+}
+fn doc_fields_json(fields_in: Vec<Ty>, names: Vec<String>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(fields_in)) {
+        push(parts, "{\"name\":" + json_quote(names[i]) + ",\"type\":" + json_quote(ty_name(fields_in[i])) + "}");
+        i = i + 1;
+    }
+    return "[" + join(parts, ",") + "]";
+}
+fn doc_variants_json(variants: Vec<VariantDef>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(variants)) {
+        var fparts: Vec<String> = Vec::new();
+        var fi = 0;
+        while (fi<len(variants[i].fields)) {
+            push(fparts, json_quote(ty_name(variants[i].fields[fi])));
+            fi = fi + 1;
+        }
+        push(parts, "{\"name\":" + json_quote(doc_local(variants[i].name)) + ",\"fields\":[" + join(fparts, ",") + "]}");
+        i = i + 1;
+    }
+    return "[" + join(parts, ",") + "]";
+}
+fn doc_fn_json(f: Func, idx: LineIndex, src: String, base: i64) -> String {
+    var parts: Vec<String> = Vec::new();
+    push(parts, "{\"kind\":\"fn\"");
+    push(parts, ",\"name\":" + json_quote(doc_local(f.name)));
+    push(parts, "," + doc_pos(idx, src, base, f.span));
+    push(parts, ",\"type_params\":" + doc_type_params_json(f.type_params));
+    push(parts, ",\"params\":" + doc_params_json(f.params));
+    push(parts, ",\"returns\":" + json_quote(ty_name(f.ret)));
+    push(parts, "}");
+    return join(parts, "");
+}
+fn doc_struct_json(s: StructDef, idx: LineIndex, src: String, base: i64) -> String {
+    var names: Vec<String> = Vec::new();
+    var types: Vec<Ty> = Vec::new();
+    var i = 0;
+    while (i<len(s.fields)) {
+        push(names, s.fields[i].name);
+        push(types, s.fields[i].ty);
+        i = i + 1;
+    }
+    var parts: Vec<String> = Vec::new();
+    push(parts, "{\"kind\":\"struct\"");
+    push(parts, ",\"name\":" + json_quote(doc_local(s.name)));
+    push(parts, "," + doc_pos(idx, src, base, s.span));
+    push(parts, ",\"type_params\":" + doc_type_params_json(s.type_params));
+    push(parts, ",\"fields\":" + doc_fields_json(types, names));
+    push(parts, "}");
+    return join(parts, "");
+}
+fn doc_enum_json(e: EnumDef, idx: LineIndex, src: String, base: i64) -> String {
+    var parts: Vec<String> = Vec::new();
+    push(parts, "{\"kind\":\"enum\"");
+    push(parts, ",\"name\":" + json_quote(doc_local(e.name)));
+    push(parts, "," + doc_pos(idx, src, base, e.span));
+    push(parts, ",\"type_params\":" + doc_type_params_json(e.type_params));
+    push(parts, ",\"variants\":" + doc_variants_json(e.variants));
+    push(parts, "}");
+    return join(parts, "");
+}
+fn doc_trait_json(t: TraitDef, idx: LineIndex, src: String, base: i64) -> String {
+    var parts: Vec<String> = Vec::new();
+    push(parts, "{\"kind\":\"trait\"");
+    push(parts, ",\"name\":" + json_quote(doc_local(t.name)));
+    push(parts, "," + doc_pos(idx, src, base, t.span));
+    push(parts, ",\"methods\":" + doc_methods_json(t.methods));
+    push(parts, "}");
+    return join(parts, "");
+}
+fn doc_decl_json(it: Item, idx: LineIndex, src: String, base: i64) -> String {
+    match (it) {
+        Item::Func(f) => {
+            return doc_fn_json(f, idx, src, base);
+        }
+        Item::Struct(s) => {
+            return doc_struct_json(s, idx, src, base);
+        }
+        Item::Enum(e) => {
+            return doc_enum_json(e, idx, src, base);
+        }
+        Item::Trait(t) => {
+            return doc_trait_json(t, idx, src, base);
+        }
+        Item::Impl(im) => {
+            var parts: Vec<String> = Vec::new();
+            push(parts, "{\"kind\":\"impl\"");
+            push(parts, ",\"trait\":" + json_quote(doc_local(im.trait_name)));
+            push(parts, ",\"target\":" + json_quote(ty_name(im.target_ty)));
+            push(parts, "," + doc_pos(idx, src, base, im.span));
+            push(parts, ",\"methods\":" + doc_funcs_json(im.methods));
+            push(parts, "}");
+            return join(parts, "");
+        }
+    }
+}
+fn doc_json(sm: SourceMap, items: Vec<Item>) -> String {
+    var mods: Vec<String> = Vec::new();
+    var fi = 0;
+    while (fi<len(sm.files)) {
+        let f = sm.files[fi];
+        let idx = line_index_new(f.src);
+        var decls: Vec<String> = Vec::new();
+        var ii = 0;
+        while (ii<len(items)) {
+            let it = items[ii];
+            let sp = doc_item_span(it);
+            if (sp.start >= f.base && sp.start<f.end) {
+                push(decls, doc_decl_json(it, idx, f.src, f.base));
+            }
+            ii = ii + 1;
+        }
+        push(mods, "{\"name\":" + json_quote(path_stem(f.path)) + ",\"path\":" + json_quote(f.path) + ",\"declarations\":[" + join(decls, ",") + "]}");
+        fi = fi + 1;
+    }
+    return "{\"schema\":1,\"modules\":[" + join(mods, ",") + "]}";
+}
+fn doc_type_params_text(tps: Vec<TypeParam>) -> String {
+    if (len(tps) == 0) {
+        return "";
+    }
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(tps)) {
+        var p = tps[i].name;
+        if (len(tps[i].bounds)> 0) {
+            p = p + ": " + join(tps[i].bounds, " + ");
+        }
+        push(parts, p);
+        i = i + 1;
+    }
+    return "<" + join(parts, ", ") + ">";
+}
+fn doc_params_text(params: Vec<Param>) -> String {
+    var parts: Vec<String> = Vec::new();
+    var i = 0;
+    while (i<len(params)) {
+        push(parts, params[i].name + ": " + ty_name(params[i].ty));
+        i = i + 1;
+    }
+    return join(parts, ", ");
+}
+fn doc_decl_text(it: Item) -> String {
+    match (it) {
+        Item::Func(f) => {
+            return "fn " + doc_local(f.name) + doc_type_params_text(f.type_params) + "(" + doc_params_text(f.params) + ") -> " + ty_name(f.ret);
+        }
+        Item::Struct(s) => {
+            var parts: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(s.fields)) {
+                push(parts, s.fields[i].name + ": " + ty_name(s.fields[i].ty));
+                i = i + 1;
+            }
+            return "struct " + doc_local(s.name) + doc_type_params_text(s.type_params) + " { " + join(parts, ", ") + " }";
+        }
+        Item::Enum(e) => {
+            var parts: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(e.variants)) {
+                var v = doc_local(e.variants[i].name);
+                if (len(e.variants[i].fields)> 0) {
+                    var fparts: Vec<String> = Vec::new();
+                    var fi = 0;
+                    while (fi<len(e.variants[i].fields)) {
+                        push(fparts, ty_name(e.variants[i].fields[fi]));
+                        fi = fi + 1;
+                    }
+                    v = v + "(" + join(fparts, ", ") + ")";
+                }
+                push(parts, v);
+                i = i + 1;
+            }
+            return "enum " + doc_local(e.name) + doc_type_params_text(e.type_params) + " { " + join(parts, ", ") + " }";
+        }
+        Item::Trait(t) => {
+            var parts: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(t.methods)) {
+                let m = t.methods[i];
+                push(parts, "fn " + doc_local(m.name) + "(" + doc_params_text(m.params) + ") -> " + ty_name(m.ret));
+                i = i + 1;
+            }
+            return "trait " + doc_local(t.name) + " { " + join(parts, "; ") + " }";
+        }
+        Item::Impl(im) => {
+            var parts: Vec<String> = Vec::new();
+            var i = 0;
+            while (i<len(im.methods)) {
+                let m = im.methods[i];
+                push(parts, "fn " + doc_local(m.name) + "(" + doc_params_text(m.params) + ") -> " + ty_name(m.ret));
+                i = i + 1;
+            }
+            return "impl " + doc_local(im.trait_name) + " for " + ty_name(im.target_ty) + " { " + join(parts, "; ") + " }";
+        }
+    }
+}
+fn doc_text(sm: SourceMap, items: Vec<Item>) -> String {
+    var lines: Vec<String> = Vec::new();
+    var fi = 0;
+    while (fi<len(sm.files)) {
+        let f = sm.files[fi];
+        if (fi> 0) {
+            push(lines, "");
+        }
+        push(lines, "module " + path_stem(f.path) + " (" + f.path + ")");
+        var ii = 0;
+        while (ii<len(items)) {
+            let sp = doc_item_span(items[ii]);
+            if (sp.start >= f.base && sp.start<f.end) {
+                push(lines, "  " + doc_decl_text(items[ii]));
+            }
+            ii = ii + 1;
+        }
+        fi = fi + 1;
+    }
+    return join(lines, "\n");
+}

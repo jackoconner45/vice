@@ -696,16 +696,6 @@ fn e_intern(e_in: Emitter, s: String) -> EStr {
         e: e, val: label
     };
 }
-fn e_new_str_label(e_in: Emitter, escaped: String) -> EStr {
-    var e = e_in;
-    let nr = e_next_label(e, "str");
-    let lbl = nr.val;
-    e = nr.e;
-    e = e_push_rod(e, lbl + ":;.asciz \"" + escaped + "\"\n");
-    return EStr {
-        e: e, val: lbl
-    };
-}
 fn e_intern_float(e_in: Emitter, text: String) -> EStr {
     var e = e_in;
     let nr = e_next_label(e, "flt");

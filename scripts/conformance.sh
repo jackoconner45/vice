@@ -138,6 +138,24 @@ if [[ $rc -eq 1 ]] && grep -q "E0413" "$work/err"; then ok; else bad "todo hole 
 "$VICE" build tests/compiler/cli/todo_hole.vc -o "$work/todobin" >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 1 && ! -e "$work/todobin" ]] && grep -q "E0413" "$work/err"; then ok; else bad "build rejects todo holes (rc=$rc)"; fi
 
+# --- Documentation index -----------------------------------------------------
+"$VICE" doc tests/compiler/cli/doc_sample.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "struct Point { x: i64, y: i64 }" "$work/out" && grep -q "fn id<T>(x: T) -> T" "$work/out"; then ok; else bad "doc text listing (rc=$rc)"; fi
+"$VICE" doc --json tests/compiler/cli/doc_sample.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] \
+    && grep -qF '"schema":1' "$work/out" \
+    && grep -qF '"kind":"struct"' "$work/out" \
+    && grep -qF '"name":"Point"' "$work/out" \
+    && grep -qF '"fields":[{"name":"x","type":"i64"}' "$work/out" \
+    && grep -qF '"kind":"enum"' "$work/out" \
+    && grep -qF '"kind":"trait"' "$work/out" \
+    && grep -qF '"kind":"impl"' "$work/out" \
+    && grep -qF '"type_params":["T"]' "$work/out"; then ok; else bad "doc json declarations"; fi
+"$VICE" --json doc tests/compiler/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -qF '"name":"util"' "$work/out" && grep -qF '"name":"clamp"' "$work/out"; then ok; else bad "doc json modules"; fi
+"$VICE" doc tests/compiler/cli/no_such_file.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 && ! -s "$work/out" ]]; then ok; else bad "doc missing file exits 2 (rc=$rc)"; fi
+
 # --- Test runner ------------------------------------------------------------
 "$VICE" test tests/compiler/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi

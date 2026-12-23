@@ -41,6 +41,10 @@ file argument still triggers dependency checks if the loader finds a
 valid manifest in the file’s directory or along its parent path (up to
 eight directories including the starting directory).
 
+Use `vice doc [--json]` to list the declarations, signatures and declared
+types of the loaded modules without checking function bodies. See the
+[CLI guide](../cli.md) for the output shape.
+
 ## What gets checked
 
 Stage1 parses the entry file and its transitive imports. It registers names,
