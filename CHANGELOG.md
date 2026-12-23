@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Runtime error stubs intern their human-readable and JSON text with other
+  string literals, so duplicate stubs share one read-only string and the
+  frozen stage0 bootstrap fixpoint holds.
+
+- `vice doc [--json]` lists function, struct, enum, trait and implementation
+  declarations with signatures, declared types and source locations. The JSON
+  output is a versioned module index for agent and editor tooling.
+
 - `todo("reason")` typechecks as any type and reports the reason in an
   `E0413` warning during `vice check`. `build`, `run`, `test` and
   `--deny-warnings` reject holes.

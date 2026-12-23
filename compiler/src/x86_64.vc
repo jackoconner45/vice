@@ -1,6 +1,6 @@
 use ast::{BinOp, Ty, UnOp};
 use diag::{LineIndex, Span, line_col};
-use emitter::{Emitter, dec_str, e_add_closure, e_finish, e_intern, e_intern_float, e_mangle_fn, e_new, e_new_str_label, e_next_label, e_ops_label, e_push_rod, e_push_stub, e_push_text, e_register_ty, e_tid, fld_frag, imm_frag};
+use emitter::{Emitter, dec_str, e_add_closure, e_finish, e_intern, e_intern_float, e_mangle_fn, e_new, e_next_label, e_ops_label, e_push_rod, e_push_stub, e_push_text, e_register_ty, e_tid, fld_frag, imm_frag};
 use ir::{BasicBlock, Inst, IrBr, IrFunc, IrProgram, Layouts, Terminator, call_borrows, enum_compact, is_compact_enum, is_owned, layouts_enum_variants, layouts_tagless_info, set_add, set_remove, uses_typed_drop};
 use liveness::{all_inst_ud, all_term_live, compute_all_liveness};
 use runtime::{emit_closure_helpers, emit_runtime, emit_type_funcs};
@@ -2195,12 +2195,12 @@ fn make_error_stub(e_in: Emitter, code: String, message: String, json_message: S
     var e = e_in;
     let lc = line_col(e.index, e.src, span.start);
     let ec = line_col(e.index, e.src, span.end);
-    let human = "error[" + code + "]: " + message + " (at line " + dec_str(e, lc.line) + ", col " + dec_str(e, lc.col) + ")\\n";
-    let json = "{\\\"severity\\\":\\\"error\\\",\\\"code\\\":\\\"" + code + "\\\",\\\"message\\\":\\\"" + json_message + "\\\",\\\"line\\\":" + dec_str(e, lc.line) + ",\\\"col\\\":" + dec_str(e, lc.col) + ",\\\"end_line\\\":" + dec_str(e, ec.line) + ",\\\"end_col\\\":" + dec_str(e, ec.col) + ",\\\"notes\\\":[]}\\n";
-    let hr = e_new_str_label(e, human);
+    let human = "error[" + code + "]: " + message + " (at line " + dec_str(e, lc.line) + ", col " + dec_str(e, lc.col) + ")\n";
+    let json = "{\"severity\":\"error\",\"code\":\"" + code + "\",\"message\":\"" + json_message + "\",\"line\":" + dec_str(e, lc.line) + ",\"col\":" + dec_str(e, lc.col) + ",\"end_line\":" + dec_str(e, ec.line) + ",\"end_col\":" + dec_str(e, ec.col) + ",\"notes\":[]}\n";
+    let hr = e_intern(e, human);
     e = hr.e;
     let human_lbl = hr.val;
-    let jr = e_new_str_label(e, json);
+    let jr = e_intern(e, json);
     e = jr.e;
     let json_lbl = jr.val;
     var env_lbl = e.env_json_lbl;

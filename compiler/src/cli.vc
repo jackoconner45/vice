@@ -2,6 +2,7 @@ use ast::{Func, Item, Ty};
 use backend::{backend_build};
 use checker::{check_full, rsplit_dollar};
 use diag::{Diag, diag_new, diag_to_human, diag_to_json};
+use docgen::{doc_json, doc_text};
 use format::{format_source};
 use ir::{IrProgram};
 use loader::{LoadResult, SourceMap, load_project, source_combined, source_line_index, source_resolve};
@@ -551,6 +552,61 @@ fn run_cli() {
                 }
                 if (deny_warnings && len(cr.diags)> 0) {
                     exit(1);
+                }
+                return;
+            }
+            Result::Err(e) => {
+                eprint("error: cannot read `" + path + "`: " + e);
+                exit(2);
+            }
+        }
+    }
+    if (cmd == "doc") {
+        var path = "";
+        var as_json = json;
+        var idx = 1;
+        var valid = true;
+        while (idx<len(rest)) {
+            let arg = rest[idx];
+            if (arg == "--json") {
+                as_json = true;
+            } else if (str_starts_with(arg, "-")) {
+                valid = false;
+            } else if (len(path) == 0) {
+                path = arg;
+            } else {
+                valid = false;
+            }
+            idx = idx + 1;
+        }
+        if (!valid) {
+            usage();
+            exit(2);
+        }
+        if (len(path) == 0) {
+            match (get_manifest()) {
+                Option::Some(m) => {
+                    path = m.entry;
+                }
+                Option::None => {
+                    usage();
+                    exit(2);
+                }
+            }
+        }
+        match (read_file(path)) {
+            Result::Ok(src) => {
+                let lr = load_entry(path, src, false);
+                if (!lr.ok) {
+                    print_diags(lr.diags, as_json);
+                    exit(1);
+                }
+                let sm = lr.project.sources;
+                let items = lr.project.program.items;
+                if (as_json) {
+                    print(doc_json(sm, items));
+                } else {
+                    print(doc_text(sm, items));
                 }
                 return;
             }

@@ -105,10 +105,15 @@ Agents read rules well but guess poorly from message text alone.
 
 ### 2.3 `vice doc --json` and symbol queries
 
-The [tooling decision](../decisions/tooling.md) defers machine-readable symbol
-and type queries until a consumer appears. Agents are that consumer. Add a
-deterministic query interface over the checked program: module and declaration
-names, kinds, signatures, resolved types, doc comments and reachability.
+**Implemented for declarations.** `vice doc [--json]` lists function, struct,
+enum, trait and implementation declarations with names, signatures, declared
+types, source locations and module grouping. The JSON object is versioned with
+`schema: 1`. It reads the loaded program without type checking, so it covers
+unreachable and generic declarations as written.
+
+The [tooling decision](../decisions/tooling.md) defers broader symbol and type
+queries until a consumer appears. Agents are that consumer. Remaining work is
+resolved and inferred types beyond declared signatures and doc comments.
 
 - Blocker: discovering a standard-library API currently requires reading
   `libs/` source, which consumes an agent's context and invites invented
@@ -117,8 +122,8 @@ names, kinds, signatures, resolved types, doc comments and reachability.
 - Cost: the checker already holds declaration, signature and type tables.
   Version the schema and add query tests against a small project and the
   bundled libraries.
-- Revisit condition: a measured agent workflow that needs types beyond
-  diagnostics, as required by the tooling decision.
+- Revisit condition: a measured agent workflow that needs inferred types or
+  doc comments beyond the declaration index.
 
 ### 2.4 Structured test and benchmark output
 
