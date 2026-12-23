@@ -59,9 +59,9 @@ Agents edit large programs in steps. Today a half-finished function must be
 given a plausible return value before the file type-checks, which hides the
 unfinished work and invites copy-paste mistakes.
 
-Proposal: a builtin expression `todo("reason")` that takes the expected type
-from context, emits a warning during `check`, and fails `build` and `run` with
-a distinct diagnostic.
+**Implemented.** `todo("reason")` typechecks as any type and reports the
+reason in an `E0413` warning during `vice check`. `vice build`, `vice run` and
+`vice test` reject a hole, and `--deny-warnings` turns the warning into exit 1.
 
 ```text
 fn load_config(path: String) -> Result<Config, String> {

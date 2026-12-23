@@ -61,6 +61,9 @@ fn is_builtin_fn(name: String) -> bool {
         return false;
     }
     if (b == 116) {
+        if (l == 4 && name == "todo") {
+            return true;
+        }
         if (l == 6 && name == "to_i64") {
             return true;
         }
