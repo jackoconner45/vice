@@ -49,6 +49,25 @@ The bootstrap fixpoint (`stage1 == stage2 == stage3`) and the deep-list
 regression were re-verified. Future baseline changes still require the
 [approval process](../development/self-hosting.md#changing-the-baseline).
 
+## Stage0 baseline update for constant division and scalar-loop coloring
+
+**Accepted for v0.7.** Signed `i64` division and remainder by a compile-time
+constant positive divisor of two or more now emit a Granlund-Montgomery
+magic multiply and shift with sign correction instead of `cqto; idiv`.
+Runtime divisors and divisors of zero or one keep the existing checked path,
+including `E0601` for a zero divisor and the minimum integer with -1.
+Scalar-only functions containing a loop now use the same liveness register
+coloring as owned-value functions, so loop temporaries stay in callee-saved
+registers instead of stack slots. Both transforms change emitted instructions
+for the compiler source, so frozen stage0 was refreshed in the same approved
+update: `src/backend.rs` implements the same magic generation, constant-slot
+analysis and coloring decision, the `stage0-freeze` tag moved to the refresh
+commit and the pin in `scripts/fetch_stage0.sh` was updated. The full
+bootstrap fixpoint (`stage1 == stage2 == stage3`), conformance, differential
+parity and full verification pass. Paired CPU measurements put the
+`compute_loop` workload at 1.10x C, down from 3.45x. Future baseline changes
+still require the [approval process](../development/self-hosting.md#changing-the-baseline).
+
 ## Stage0 baseline update for execution and memory optimizations
 
 **Accepted for v0.7.** Further execution and memory work changed compiler

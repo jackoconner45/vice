@@ -47,6 +47,8 @@ struct Emitter {
     cur_slots: Vec<Ty>,
     cur_tids: Vec<i64>,
     cur_regs: Vec<i64>,
+    cur_const_valid: Vec<i64>,
+    cur_const_val: Vec<i64>,
     empty_strs: Vec<String>,
     empty_tys: Vec<Ty>,
     empty_i64s: Vec<i64>,
@@ -133,6 +135,8 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
     var cs0: Vec<Ty> = Vec::new();
     var ct0: Vec<i64> = Vec::new();
     var cr0: Vec<i64> = Vec::new();
+    var cc0: Vec<i64> = Vec::new();
+    var cv0: Vec<i64> = Vec::new();
     var dec0: Vec<String> = Vec::new();
     var empty_strs: Vec<String> = Vec::new();
     var empty_tys: Vec<Ty> = Vec::new();
@@ -152,7 +156,7 @@ fn e_new(prog: IrProgram, src: String, index: LineIndex) -> Emitter {
         d0 = d0 + 1;
     }
     var e = Emitter {
-        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_objs: ty_objs, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, off_vals: off_vals0, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, cur_regs: cr0, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_keys: fn_keys, fn_vals: fn_vals, fn_hashes: fn_hashes, fn_buckets: fn_buckets, fn_cap: 512, fn_count: 0, uses_extra: false, env_json_lbl: "", res_id: 0,
+        prog: prog, src: src, index: index, text: text, stubs: stubs, rodata: rodata, str_keys: str_keys, str_vals: str_vals, str_hashes: str_hashes, str_buckets: str_buckets, label_counter: 0, types: types, ty_objs: ty_objs, ty_vals: ty_vals, ty_hashes: ty_hashes, ty_buckets: ty_buckets, pid_string: - 1, pid_i64: - 1, pid_f64: - 1, pid_bool: - 1, pid_unit: - 1, pid_vi64: - 1, pid_vstr: - 1, pid_vbool: - 1, pid_vf64: - 1, closures: closures, closure_ids: closure_ids, byte_parts: byte_parts, off_strs: off_strs, off_frags: off_frags, off_vals: off_vals0, dec_small: dec0, str_count: 0, str_cap: 1024, ty_count: 0, ty_cap: 256, type_count: 0, cur_owned: co0, cur_slots: cs0, cur_tids: ct0, cur_regs: cr0, cur_const_valid: cc0, cur_const_val: cv0, empty_strs: empty_strs, empty_tys: empty_tys, empty_i64s: empty_i64s, fn_keys: fn_keys, fn_vals: fn_vals, fn_hashes: fn_hashes, fn_buckets: fn_buckets, fn_cap: 512, fn_count: 0, uses_extra: false, env_json_lbl: "", res_id: 0,
     };
     return e_register_ty(e, Ty::String);
 }

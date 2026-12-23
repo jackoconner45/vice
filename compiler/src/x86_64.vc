@@ -141,6 +141,111 @@ fn phys_reg(id: i64) -> String {
     }
     return "%r15";
 }
+struct UDiv {
+    q: i64, r: i64,
+}
+fn u64_lt(a: i64, b: i64) -> bool {
+    let sa = a<0;
+    let sb = b<0;
+    if (sa != sb) {
+        return!sa;
+    }
+    return a<b;
+}
+fn udiv_two63(ad: i64) -> UDiv {
+    // Unsigned floor(2^63 / ad) and remainder for 2 <= ad <= 2^63-1.
+    let two62 = 4611686018427387904;
+    if (ad> two62) {
+        return UDiv {
+            q: 1, r: 9223372036854775807 - ad + 1
+        };
+    }
+    let q62 = two62 / ad;
+    let r62 = two62 % ad;
+    let t = r62 + r62;
+    if (t >= ad) {
+        return UDiv {
+            q: q62 + q62 + 1, r: t - ad
+        };
+    }
+    return UDiv {
+        q: q62 + q62, r: t
+    };
+}
+struct SdivMagic {
+    m: i64, s: i64, add: bool,
+}
+fn sdiv_magic(d: i64) -> SdivMagic {
+    // Granlund-Montgomery magic for truncated signed division by d >= 2.
+    let ad = d;
+    let ad_rem = udiv_two63(ad).r;
+    let anc = 9223372036854775807 - ad_rem;
+    let ud1 = udiv_two63(anc);
+    var q1 = ud1.q;
+    var r1 = ud1.r;
+    let ud2 = udiv_two63(ad);
+    var q2 = ud2.q;
+    var r2 = ud2.r;
+    var p = 63;
+    var looping = true;
+    while (looping) {
+        p = p + 1;
+        q1 = q1 + q1;
+        r1 = r1 + r1;
+        if (!u64_lt(r1, anc)) {
+            q1 = q1 + 1;
+            r1 = r1 - anc;
+        }
+        q2 = q2 + q2;
+        r2 = r2 + r2;
+        if (!u64_lt(r2, ad)) {
+            q2 = q2 + 1;
+            r2 = r2 - ad;
+        }
+        let delta = ad - r2;
+        if (!u64_lt(q1, delta)) {
+            if (q1 != delta || r1 != 0) {
+                looping = false;
+            }
+        }
+    }
+    let m = q2 + 1;
+    var add = false;
+    if (m<0) {
+        add = true;
+    }
+    return SdivMagic {
+        m: m, s: p - 64, add: add
+    };
+}
+fn func_has_loop(f: IrFunc) -> bool {
+    let blocks = f.blocks;
+    var bi = 0;
+    while (bi<len(blocks)) {
+        match (blocks[bi].terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(target) => {
+                        if (target <= bi) {
+                            return true;
+                        }
+                    }
+                    Terminator::Br(br) => {
+                        if (br.then_block <= bi || br.else_block <= bi) {
+                            return true;
+                        }
+                    }
+                    _ => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+        bi = bi + 1;
+    }
+    return false;
+}
 fn slot_reg(e: Emitter, slot: i64) -> i64 {
     let regs = e.cur_regs;
     if (slot >= 0 && slot<len(regs)) {
@@ -243,7 +348,7 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
         }
         hi = hi + 1;
     }
-    if (!has_owned) {
+    if (!has_owned && !func_has_loop(f)) {
         var reg_count = 0;
         var picking = true;
         while (picking && reg_count<5) {
@@ -963,6 +1068,57 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> Vec<i64> {
     }
     return spill;
 }
+struct ConstSlots {
+    valid: Vec<i64>, val: Vec<i64>,
+}
+fn function_const_slots(f: IrFunc, nslots: i64) -> ConstSlots {
+    // Marks slots set exactly once by a ConstInt so codegen can fold constant operands.
+    var valid: Vec<i64> = Vec::new();
+    var vals: Vec<i64> = Vec::new();
+    var zi = 0;
+    while (zi<nslots) {
+        push(valid, 0);
+        push(vals, 0);
+        zi = zi + 1;
+    }
+    let blocks = f.blocks;
+    var bi = 0;
+    while (bi<len(blocks)) {
+        let ins = blocks[bi].instructions;
+        var ii = 0;
+        while (ii<len(ins)) {
+            let inst = ins[ii];
+            match (inst) {
+                Inst::ConstInt(c) => {
+                    if (c.dst >= 0 && c.dst<nslots) {
+                        if (valid[c.dst] == 0) {
+                            valid[c.dst] = 1;
+                            vals[c.dst] = c.val;
+                        } else {
+                            valid[c.dst] = 2;
+                        }
+                    }
+                }
+                _ => {
+                    let ud = all_inst_ud(f, inst);
+                    var di = 0;
+                    while (di<len(ud.defs)) {
+                        let d = ud.defs[di];
+                        if (d >= 0 && d<nslots) {
+                            valid[d] = 2;
+                        }
+                        di = di + 1;
+                    }
+                }
+            }
+            ii = ii + 1;
+        }
+        bi = bi + 1;
+    }
+    return ConstSlots {
+        valid: valid, val: vals
+    };
+}
 fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     var e = e_in;
     let slots = f.slots;
@@ -975,6 +1131,9 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     let nblocks = len(blocks);
     let tagrw = find_tagless_tags(f, nslots, e.cur_tids, e.prog.layouts);
     let spill = find_spill_slots(f, slots, nslots);
+    let cslots = function_const_slots(f, nslots);
+    e.cur_const_valid = cslots.valid;
+    e.cur_const_val = cslots.val;
     var mentions: Vec<i64> = Vec::new();
     var bi = 0;
     while (bi<nblocks) {
@@ -2752,6 +2911,30 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
         }
         e = e_store_rax(e, dst);
         return e;
+    }
+    if (!is_owned(operand_ty) && operand_ty == Ty::I64 &&(op == BinOp::Div || op == BinOp::Rem)) {
+        let cvalid = e.cur_const_valid;
+        let cvals = e.cur_const_val;
+        if (rhs >= 0 && rhs<len(cvalid) && cvalid[rhs] == 1) {
+            let d = cvals[rhs];
+            if (d >= 2) {
+                let mg = sdiv_magic(d);
+                e = e_push_text(e, fgs[lhs * 8 + 0]);
+                e = e_push_text(e, "mov    %rax,%r8\nmovabsq $" + dec_str(e, mg.m) + ",%r11\nimulq  %r11\nmov    %rdx,%rax\n");
+                if (mg.add) {
+                    e = e_push_text(e, "add    %r8,%rax\n");
+                }
+                if (mg.s> 0) {
+                    e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rax\n");
+                }
+                e = e_push_text(e, "mov    %r8,%rcx\nshr    $63,%rcx\nadd    %rcx,%rax\n");
+                if (op == BinOp::Rem) {
+                    e = e_push_text(e, "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rax\nmov    %r8,%rdx\nsub    %rax,%rdx\nmov    %rdx,%rax\n");
+                }
+                e = e_store_rax(e, dst);
+                return e;
+            }
+        }
     }
     if (op != BinOp::Div && op != BinOp::Rem) {
         let rid_dst = slot_reg(e, dst);
