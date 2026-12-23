@@ -44,6 +44,7 @@ struct PendingBound {
 }
 struct Checker {
     require_main: bool,
+    allow_holes: bool,
     diags: Vec<Diag>,
     diag_count: i64,
     sig_keys: Vec<String>,

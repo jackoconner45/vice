@@ -1,0 +1,7 @@
+fn half() -> i64 {
+    return todo("finish the calculation");
+}
+fn main() {
+    let name: String = todo("choose a name");
+    print(name);
+}

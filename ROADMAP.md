@@ -30,6 +30,11 @@ These are proposed engineering priorities without release dates.
    [TRENDS.md](bench/results/TRENDS.md) with host, toolchain, input and median
    details, and keep compile speed, RC overhead, memory use and throughput
    separate.
+6. **Improve the agent authoring loop.** Assess the
+   [agent ergonomics proposals](docs/language/agent-ergonomics.md) — truthful
+   whole-project checking, machine-readable symbol queries and syntax that
+   removes common agent errors — against the surface checklist and compile
+   budget.
 
 ## Open decisions
 

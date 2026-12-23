@@ -114,6 +114,48 @@ for vc in tests/compiler/modules/cycle/cyc.vc tests/compiler/modules/missing/mis
   ok
 done
 
+# --- Whole-project checking -------------------------------------------------
+"$VICE" check tests/compiler/cli/check_all.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/out" && ! -s "$work/err" ]]; then ok; else bad "check skips unreachable bodies by default"; fi
+"$VICE" check --all tests/compiler/cli/check_all.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0306" "$work/err"; then ok; else bad "check --all reports unreachable body errors (rc=$rc)"; fi
+"$VICE" --json check --all tests/compiler/cli/check_all.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -qF '"code":"E0306"' "$work/err"; then ok; else bad "check --all json error"; fi
+"$VICE" check tests/diagnostics/warnings/unreachable.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -q "E0313" "$work/err"; then ok; else bad "check accepts warnings (rc=$rc)"; fi
+"$VICE" check --deny-warnings tests/diagnostics/warnings/unreachable.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -q "E0313" "$work/err"; then ok; else bad "check --deny-warnings fails on warnings (rc=$rc)"; fi
+
+# --- Todo holes -------------------------------------------------------------
+"$VICE" check tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/out" ]] && grep -q 'E0413.*choose a name' "$work/err"; then ok; else bad "todo hole warns during check (rc=$rc)"; fi
+"$VICE" check --all tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && $(grep -c "E0413" "$work/err") -eq 2 ]]; then ok; else bad "check --all reports every todo hole (rc=$rc)"; fi
+"$VICE" --json check tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -qF '"severity":"warning"' "$work/err" && grep -qF '"code":"E0413"' "$work/err"; then ok; else bad "todo hole json warning"; fi
+"$VICE" check --deny-warnings tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -q "E0413" "$work/err"; then ok; else bad "todo hole fails --deny-warnings (rc=$rc)"; fi
+"$VICE" build tests/compiler/cli/todo_hole.vc -o "$work/todobin" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -e "$work/todobin" ]] && grep -q "E0413" "$work/err"; then ok; else bad "build rejects todo holes (rc=$rc)"; fi
+
+# --- Documentation index -----------------------------------------------------
+"$VICE" doc tests/compiler/cli/doc_sample.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "struct Point { x: i64, y: i64 }" "$work/out" && grep -q "fn id<T>(x: T) -> T" "$work/out"; then ok; else bad "doc text listing (rc=$rc)"; fi
+"$VICE" doc --json tests/compiler/cli/doc_sample.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/err" ]] \
+    && grep -qF '"schema":1' "$work/out" \
+    && grep -qF '"kind":"struct"' "$work/out" \
+    && grep -qF '"name":"Point"' "$work/out" \
+    && grep -qF '"fields":[{"name":"x","type":"i64"}' "$work/out" \
+    && grep -qF '"kind":"enum"' "$work/out" \
+    && grep -qF '"kind":"trait"' "$work/out" \
+    && grep -qF '"kind":"impl"' "$work/out" \
+    && grep -qF '"type_params":["T"]' "$work/out"; then ok; else bad "doc json declarations"; fi
+"$VICE" --json doc tests/compiler/modules/ok/main.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -qF '"name":"util"' "$work/out" && grep -qF '"name":"clamp"' "$work/out"; then ok; else bad "doc json modules"; fi
+"$VICE" doc tests/compiler/cli/no_such_file.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 2 && ! -s "$work/out" ]]; then ok; else bad "doc missing file exits 2 (rc=$rc)"; fi
+
 # --- Test runner ------------------------------------------------------------
 "$VICE" test tests/compiler/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi

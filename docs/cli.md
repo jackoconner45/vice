@@ -40,7 +40,8 @@ is `src/main.vc`. See [library imports](stdlib/index.md) for dependency declarat
 | Invocation | Behavior |
 |---|---|
 | `vice create NAME` | Create a new directory, manifest and entry file. Use letters, digits, underscores or hyphens. |
-| `vice check [FILE]` | Check the program reachable from `main` without executing it. |
+| `vice check [--all] [--deny-warnings] [FILE]` | Check the program without executing it. `--all` also checks unreachable function bodies; `--deny-warnings` exits 1 when a warning is reported. |
+| `vice doc [--json] [FILE]` | List the declarations and signatures of the loaded modules without checking bodies. `--json` emits a versioned index for agent and editor tooling. |
 | `vice build [FILE] [-o PATH]` | Write a native executable. The default name is the file stem or the manifest project name. |
 | `vice run [FILE [ARGS...]]` | Build and run. Specify a file to pass arguments to the program. |
 | `vice test [FILE]` | Discover and run parameterless `fn test_*()` functions returning `()`. |
@@ -50,6 +51,17 @@ is `src/main.vc`. See [library imports](stdlib/index.md) for dependency declarat
 Omit the file in a project to use the manifest entry. Project formatting
 covers `src/*.vc` without descending into subdirectories. Without a manifest,
 `test` also looks for `main.vc` and then `src/main.vc`.
+
+`vice check` accepts `todo("reason")` holes and reports each one as an
+`E0413` warning. `--deny-warnings` exits 1 on that warning, and `build`, `run`
+and `test` reject holes as errors.
+
+`vice doc` lists function, struct, enum, trait and implementation declarations
+from the loaded modules without running the checker. It reports declared names,
+signatures and types, plus the source line and column. With `--json` the output
+is a versioned object: `{"schema":1,"modules":[{"name","path","declarations":[...]}]}`.
+Entry files use their file stem as the module name; imported modules keep
+their module name.
 
 Place `--json` before `check`, `run`, `build` or `test` for line-delimited
 [diagnostics](language/errors.md) on stderr. Program stdout stays separate.

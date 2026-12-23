@@ -6,7 +6,7 @@ the entry wrapper. The modules group the frontend (`loader`, `lexer`,
 `parser`, `ast`, `diag`, `format`), checking (`checker`, `checkstate`,
 `generics`, `traits`, `tyutil`), typed IR and analysis (`ir`, `liveness`,
 `ownership`, `verify`, `lower`), code generation (`emitter`, `x86_64`,
-`runtime`, `backend`) and command helpers (`cli`, `manifest`, `util`).
+`runtime`, `backend`) and command helpers (`cli`, `docgen`, `manifest`, `util`).
 Search for the names below to follow a program through the modules. The
 phases share data structures within one invocation. See the
 [decision records](../decisions/index.md) for design constraints and the
@@ -117,6 +117,8 @@ Slots hold eight-byte words. Managed objects have a reference count and
 a pointer to type operations in a 16-byte header. `emit_runtime` supplies
 the reference counting and allocator routines. `emit_type_funcs` emits
 type-specific helpers for operations such as cloning, equality and dropping.
+Runtime error stubs embed their human-readable and JSON text through the
+string intern table, so duplicate stubs share one read-only string.
 When a count reaches zero, cleanup can recursively release owned fields.
 Very deep values can exhaust the stack.
 
