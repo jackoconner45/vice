@@ -16,8 +16,10 @@ pointer. Slots use up to five callee-saved registers `%rbx`, `%r12`, `%r13`,
 all-slot liveness, colors the interference graph in descending use-count order
 so non-overlapping slots share registers, and coalesces conflict-free `Mov`
 copies into the same register. Scalar-only functions keep the original
-top-five selector for slots used more than twice. The prologue saves the
-distinct colors used, 0 to 4, at `0(%rsp)` upward. Remaining slots are
+top-five selector for slots used more than twice. Single-definition
+single-use slots folded or forwarded into consumers are excluded from
+register weights, so unused prologue saves are skipped. The prologue saves
+the distinct colors used, 0 to 4, at `0(%rsp)` upward. Remaining slots are
 eight-byte words at `frame - 8 * (i + 1)(%rsp)`, where `frame` is
 `((stack_slots * 8 + saved * 8 + 23) / 16) * 16 - 8`. The epilogue restores
 the saved registers, adds `frame` to `%rsp` and returns.

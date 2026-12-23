@@ -128,7 +128,9 @@ helpers; string-key map lookups and scalar gets have leaf fast paths, and
 bucket growth frees the replaced table. `emit_func` colors non-`f64` slots
 across the five callee-saved registers using all-slot liveness for functions
 with owned values, coalescing compatible `Mov` copies, while scalar-only
-functions keep the top-five hot-slot selector. Blocks are emitted in trace
+functions keep the top-five hot-slot selector. Single-definition single-use
+slots folded or forwarded into consumers are excluded from register weights,
+avoiding unused prologue saves. Blocks are emitted in trace
 order so jump and branch successors can fall through, and allocations try
 inline free-list and bump paths with the slow path out of line. Owned-field
 duplication increments the reference count inline instead of calling

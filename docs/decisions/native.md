@@ -54,7 +54,9 @@ regression were re-verified. Future baseline changes still require the
 **Accepted for v0.7.** Further execution and memory work changed compiler
 output: non-`f64` slots may use callee-saved registers, stack frames only
 cover stack-resident slots, owned-slot functions use liveness interference
-coloring with `Mov` copy coalescing, direct singleton-pointer branches for
+coloring with `Mov` copy coalescing, single-definition single-use slots
+folded or forwarded into consumers are excluded from register weights,
+direct singleton-pointer branches for
 tagless enum matches, direct `%rax` constant/singleton returns, inline typed
 drop checks and fixed-size free-list pushes
 in drop helpers, allocation slow paths sit out of line,

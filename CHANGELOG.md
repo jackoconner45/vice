@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Execution and memory optimizations: non-`f64` slots use callee-saved
-  registers with liveness reuse and `Mov` coalescing, frames only reserve
+  registers with liveness reuse and `Mov` coalescing, single-definition
+  single-use slots folded or forwarded into consumers are excluded from
+  register weights so unused registers are not saved, frames only reserve
   stack-resident slots, blocks are laid out in trace order for fallthrough,
   owned-field reference duplication and typed drop checks are inlined,
   fixed-size drop helpers push directly onto the free list, tagless enum
