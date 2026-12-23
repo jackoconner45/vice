@@ -750,6 +750,241 @@ pub fn layouts_from_program(prog: &Program) -> Layouts {
     layouts
 }
 
+fn si_qualifies(f: &IrFunc) -> bool {
+    if f.ret != Ty::I64 {
+        return false;
+    }
+    let params = &f.params;
+    if params.is_empty() || params.len() > 4 {
+        return false;
+    }
+    for t in &f.slots {
+        if *t != Ty::I64 && *t != Ty::Bool {
+            return false;
+        }
+    }
+    let blocks = &f.blocks;
+    let nb = blocks.len();
+    if nb == 0 || nb > 16 || f.entry >= nb {
+        return false;
+    }
+    let mut ninstr = 0usize;
+    let mut ncall = 0usize;
+    for blk in blocks {
+        for inst in &blk.instructions {
+            ninstr += 1;
+            if ninstr > 48 {
+                return false;
+            }
+            match inst {
+                Inst::ConstInt { dst, .. } => {
+                    if params.contains(dst) {
+                        return false;
+                    }
+                }
+                Inst::ConstBool { dst, .. } => {
+                    if params.contains(dst) {
+                        return false;
+                    }
+                }
+                Inst::Mov { dst, .. } => {
+                    if params.contains(dst) {
+                        return false;
+                    }
+                }
+                Inst::Binary { dst, op, operand_ty, .. } => {
+                    if params.contains(dst) {
+                        return false;
+                    }
+                    let okop = matches!(
+                        *op,
+                        BinOp::Add
+                            | BinOp::Sub
+                            | BinOp::Mul
+                            | BinOp::And
+                            | BinOp::Or
+                            | BinOp::Lt
+                            | BinOp::Le
+                            | BinOp::Gt
+                            | BinOp::Ge
+                            | BinOp::Eq
+                            | BinOp::Ne
+                    );
+                    if !okop || (*operand_ty != Ty::I64 && *operand_ty != Ty::Bool) {
+                        return false;
+                    }
+                }
+                Inst::Call { dst, callee, args, ret_ty, .. } => {
+                    if params.contains(dst) {
+                        return false;
+                    }
+                    if callee != &f.name || *ret_ty != Ty::I64 || args.len() != params.len() {
+                        return false;
+                    }
+                    ncall += 1;
+                }
+                _ => return false,
+            }
+        }
+        match &blk.terminator {
+            Some(Terminator::Jmp(t)) => {
+                if *t >= nb || *t == f.entry {
+                    return false;
+                }
+            }
+            Some(Terminator::Br { then_block, else_block, .. }) => {
+                if *then_block >= nb
+                    || *else_block >= nb
+                    || *then_block == f.entry
+                    || *else_block == f.entry
+                {
+                    return false;
+                }
+            }
+            Some(Terminator::Ret { value, ty }) => {
+                if *ty != Ty::I64 {
+                    return false;
+                }
+                match value {
+                    Some(v) => {
+                        if v.idx() >= f.slots.len() || f.slots[v.idx()] != Ty::I64 {
+                            return false;
+                        }
+                    }
+                    None => return false,
+                }
+            }
+            _ => return false,
+        }
+    }
+    ncall > 0
+}
+
+fn si_remap_inst(inst: &Inst, slot_map: &[Slot]) -> Inst {
+    match inst {
+        Inst::ConstInt { dst, val } => Inst::ConstInt { dst: slot_map[dst.idx()], val: *val },
+        Inst::ConstBool { dst, val } => Inst::ConstBool { dst: slot_map[dst.idx()], val: *val },
+        Inst::Mov { dst, src } => Inst::Mov {
+            dst: slot_map[dst.idx()],
+            src: slot_map[src.idx()],
+        },
+        Inst::Binary { dst, op, lhs, rhs, operand_ty, span } => Inst::Binary {
+            dst: slot_map[dst.idx()],
+            op: *op,
+            lhs: slot_map[lhs.idx()],
+            rhs: slot_map[rhs.idx()],
+            operand_ty: operand_ty.clone(),
+            span: span.clone(),
+        },
+        Inst::Call { dst, callee, args, ret_ty, span } => Inst::Call {
+            dst: slot_map[dst.idx()],
+            callee: callee.clone(),
+            args: args.iter().map(|a| slot_map[a.idx()]).collect(),
+            ret_ty: ret_ty.clone(),
+            span: span.clone(),
+        },
+        _ => inst.clone(),
+    }
+}
+
+fn si_inline_func(f: IrFunc) -> IrFunc {
+    if !si_qualifies(&f) {
+        return f;
+    }
+    let orig = f;
+    let orig_blocks = orig.blocks.clone();
+    let n0 = orig_blocks.len();
+    let orig_slots = orig.slots.clone();
+    let mut out_slots = orig_slots.clone();
+    let mut out_blocks = orig_blocks.clone();
+    for bi in 0..n0 {
+        let ob = orig_blocks[bi].clone();
+        let mut cur_id = bi;
+        let mut seg: Vec<Inst> = Vec::new();
+        for inst in &ob.instructions {
+            match inst {
+                Inst::Call { dst, args, .. } => {
+                    let mut slot_map: Vec<Slot> = Vec::new();
+                    for s in 0..orig_slots.len() {
+                        if let Some(pi) = orig.params.iter().position(|p| p.idx() == s) {
+                            slot_map.push(args[pi]);
+                        } else {
+                            slot_map.push(Slot(out_slots.len() as u32));
+                            out_slots.push(orig_slots[s].clone());
+                        }
+                    }
+                    let cont_id = out_blocks.len();
+                    out_blocks.push(BasicBlock::default());
+                    let mut block_map: Vec<BlockId> = Vec::new();
+                    for _oj in 0..n0 {
+                        block_map.push(out_blocks.len());
+                        out_blocks.push(BasicBlock::default());
+                    }
+                    for oj in 0..n0 {
+                        let cb = &orig_blocks[oj];
+                        let mut ninsts: Vec<Inst> = Vec::new();
+                        for ci in &cb.instructions {
+                            ninsts.push(si_remap_inst(ci, &slot_map));
+                        }
+                        let nterm: Option<Terminator> = match &cb.terminator {
+                            Some(Terminator::Jmp(tt)) => Some(Terminator::Jmp(block_map[*tt])),
+                            Some(Terminator::Br { cond, then_block, else_block }) => {
+                                Some(Terminator::Br {
+                                    cond: slot_map[cond.idx()],
+                                    then_block: block_map[*then_block],
+                                    else_block: block_map[*else_block],
+                                })
+                            }
+                            Some(Terminator::Ret { value, .. }) => {
+                                if let Some(v) = value {
+                                    ninsts.push(Inst::Mov {
+                                        dst: *dst,
+                                        src: slot_map[v.idx()],
+                                    });
+                                }
+                                Some(Terminator::Jmp(cont_id))
+                            }
+                            _ => None,
+                        };
+                        let clone_id = block_map[oj];
+                        out_blocks[clone_id] = BasicBlock {
+                            instructions: ninsts,
+                            terminator: nterm,
+                        };
+                    }
+                    out_blocks[cur_id] = BasicBlock {
+                        instructions: seg,
+                        terminator: Some(Terminator::Jmp(block_map[orig.entry])),
+                    };
+                    seg = Vec::new();
+                    cur_id = cont_id;
+                }
+                _ => seg.push(inst.clone()),
+            }
+        }
+        out_blocks[cur_id] = BasicBlock {
+            instructions: seg,
+            terminator: ob.terminator.clone(),
+        };
+    }
+    IrFunc {
+        name: orig.name,
+        params: orig.params,
+        ret: orig.ret,
+        slots: out_slots,
+        blocks: out_blocks,
+        entry: orig.entry,
+    }
+}
+
+fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let mut out = Vec::new();
+    for f in funcs {
+        out.push(si_inline_func(f));
+    }
+    out
+}
+
 pub fn lower(prog: &Program) -> IrProgram {
     let layouts = layouts_from_program(prog);
     let mut field_names = HashMap::new();
@@ -783,6 +1018,7 @@ pub fn lower(prog: &Program) -> IrProgram {
         }
     }
     funcs.extend(lambdas);
+    let funcs = si_inline_all(funcs);
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
@@ -862,6 +1098,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ownership_pass(&mut irf);
     funcs.push(irf);
     funcs.extend(lambdas);
+    let funcs = si_inline_all(funcs);
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");

@@ -49,6 +49,32 @@ The bootstrap fixpoint (`stage1 == stage2 == stage3`) and the deep-list
 regression were re-verified. Future baseline changes still require the
 [approval process](../development/self-hosting.md#changing-the-baseline).
 
+## Stage0 baseline update for execution and memory optimizations
+
+**Accepted for v0.7.** Further execution and memory work changed compiler
+output: non-`f64` slots may use callee-saved registers, stack frames only
+cover stack-resident slots, owned-slot functions use liveness interference
+coloring with `Mov` copy coalescing, direct singleton-pointer branches for
+tagless enum matches, direct `%rax` constant/singleton returns, inline typed
+drop checks and fixed-size free-list pushes
+in drop helpers, allocation slow paths sit out of line,
+vector push (including call-site fast paths), registerized vector drop loops
+with inline small String frees, collection drop loops, registerized short
+string-join copies and short integer-string allocation/copies use inline fast
+paths, string-key map lookup/get use leaf
+fast paths, map bucket growth frees the
+replaced bucket table, block layout follows a trace order to expose
+fallthrough, owned-field reference duplication is inlined at generated call
+sites, and lowering inlines one level of small pure scalar self-recursion.
+Because these change emitted instructions and generated runtime helpers for
+the compiler source, frozen stage0 was refreshed in the same approved update.
+`src/backend.rs` and `src/ir.rs` now implement the same behavior; the
+`stage0-freeze` tag moved to the refresh commits and the pin in
+`scripts/fetch_stage0.sh` was updated. The full
+bootstrap fixpoint (`stage1 == stage2 == stage3`), conformance, differential
+parity and full verification pass. Future baseline changes still require
+the [approval process](../development/self-hosting.md#changing-the-baseline).
+
 ## Self-hosting
 
 **Accepted in v0.5.** Keep Rust stage0 frozen for offline bootstrap and

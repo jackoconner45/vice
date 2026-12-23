@@ -11,12 +11,16 @@ instruction sources are readable GNU assembly strings; data directives
 
 Each lowered `IrFunc` becomes a native function with a mangled label. The
 function builds a 16-byte-aligned frame on `%rsp`; it does not use a frame
-pointer. Up to five scalar (`i64`/`bool`) slots used more than twice are
-assigned in descending use-count order to `%rbx`, `%r12`, `%r13`, `%r14` and
-`%r15`; the prologue saves the chosen registers at `0(%rsp)` upward.
-Remaining slots are eight-byte words at `frame - 8 * (i + 1)(%rsp)`, where
-`frame` is `((slots * 8 + saved * 8 + 23) / 16) * 16 - 8`. The epilogue
-restores the saved registers, adds `frame` to `%rsp` and returns.
+pointer. Slots use up to five callee-saved registers `%rbx`, `%r12`, `%r13`,
+`%r14` and `%r15`. For functions containing owned slots, `emit_func` computes
+all-slot liveness, colors the interference graph in descending use-count order
+so non-overlapping slots share registers, and coalesces conflict-free `Mov`
+copies into the same register. Scalar-only functions keep the original
+top-five selector for slots used more than twice. The prologue saves the
+distinct colors used, 0 to 4, at `0(%rsp)` upward. Remaining slots are
+eight-byte words at `frame - 8 * (i + 1)(%rsp)`, where `frame` is
+`((stack_slots * 8 + saved * 8 + 23) / 16) * 16 - 8`. The epilogue restores
+the saved registers, adds `frame` to `%rsp` and returns.
 
 - The caller passes the first six argument words in `%rdi`, `%rsi`, `%rdx`,
   `%rcx`, `%r8` and `%r9`. Remaining arguments are pushed from argument 6
@@ -25,8 +29,9 @@ restores the saved registers, adds `frame` to `%rsp` and returns.
 - The callee copies register-passed arguments into their parameter slots.
   Argument `i >= 6` is loaded from `frame + 8 + 8 * (n - 1 - i)(%rsp)`.
   Closure calls pass the closure pointer as argument 0 in `%rdi`.
-- A result returns in `%rax`; `f64` returns in `%xmm0`. Unit results zero
-  `%rax` (or `%xmm0`). `Unreachable` terminates with `ud2`.
+- A result returns in `%rax`; `f64` returns in `%xmm0`. Constant returns and
+  zero-argument unit-variant constructors load directly into `%rax`. Unit
+  results zero `%rax` (or `%xmm0`). `Unreachable` terminates with `ud2`.
 - Runtime helpers (`vice_*`, `vtype_t*`, lambda helpers) use the System V
   AMD64 integer argument registers (`%rdi`, `%rsi`, `%rdx`, `%rcx`, `%r8`,
   `%r9`), `%rax` for integer results and `%xmm0` for floating-point results.
@@ -35,9 +40,10 @@ restores the saved registers, adds `frame` to `%rsp` and returns.
 
 The emitter folds immediate operands into arithmetic and comparisons, forwards
 scalar binary results into a following call argument, return or branch, omits
-jumps to the next block and inverts branches to fall through. Struct and enum
-allocations up to 256 bytes try the free-list and bump fast paths inline, and
-`len` reads object lengths directly for `String`, `Vec<T>` and `Map<K, V>`.
+same-location `Mov` copies and jumps to the next block, and inverts branches
+to fall through. Struct and enum allocations up to 256 bytes try the free-list
+and bump fast paths inline with the slow path out of line, and `len` reads
+object lengths directly for `String`, `Vec<T>` and `Map<K, V>`.
 
 ## Managed value layouts
 
@@ -61,17 +67,30 @@ operations table has six function words in this order: `dup`, `drop`, `clone`,
 
 Every owned type except `Fn` also emits a `vtype_t*_fulldrop` wrapper that
 decrements the reference count and jumps to the type's `_drop` helper only when
-the count reaches zero. Slots and operations tables use the typed wrapper, so
-compact objects without an operations pointer still drop correctly; a single
-unit tagless value uses a static singleton pointer.
+the count reaches zero. Generated `Drop` sites inline the decrement and call
+the `_drop` helper only when the count reaches zero; operations tables use the
+typed wrapper, so compact objects without an operations pointer still drop
+correctly. Fixed-size drop helpers for objects up to 256 bytes push directly
+onto the size-class free list; owned vector drop loops keep state in
+callee-saved registers and inline small String frees, and other element drop
+loops inline the decrement check.
+`vice_vec_push` has a leaf fast path for unique vectors with spare capacity,
+and generated push calls inline the same unique-capacity check before falling
+back to the helper.
+`vice_str_join` keeps loop state in callee-saved registers, copies short
+elements and single-byte separators inline, and uses `memcpy` for longer runs;
+`vice_i64_to_string` inlines the small-object
+allocation and copies up to eight digits with one 8-byte store. A single unit
+tagless value uses a static singleton pointer.
 
 Small objects up to 256 bytes use the runtime free lists and a bump pool;
 larger objects use libc allocation. The runtime frees returned pool blocks
 through the same size-class free lists. Scalar values (`i64`, `bool`,
 `()`) stay in slots; `f64` is stored in slots and moved through `%xmm0`.
 Two-variant tagless layouts are detected by pointer comparison with the
-static unit singleton, so constructors, patterns and type helpers must
-agree on that representation.
+static unit singleton; pattern tests branch on that comparison directly
+instead of materializing a tag boolean, so constructors, patterns and type
+helpers must agree on that representation.
 
 ## Ownership transfers
 
@@ -87,8 +106,9 @@ managed reference. The ownership pass makes every path balance references:
   transfers to the caller's destination slot. Owned parameters belong to
   the callee and must be dropped or returned; an `owned` return value
   transfers back to the caller.
-- `Drop` releases a live reference and clears its slot. `Dup` increments the
-  reference count and defines a second owned slot. `Mov` of an owned value
+- `Drop` releases a live reference and clears its slot, with generated sites
+  decrementing inline and branching to the type drop helper at zero. `Dup`
+  increments the reference count and defines a second owned slot. `Mov` of an owned value
   transfers the reference to the destination, requiring it to be live.
   Closure captures consume owned captured values; the closure object itself
   is owned and released with the normal rules.

@@ -123,6 +123,26 @@ Very deep values can exhaust the stack.
 A unique receiver can be updated in place. Shared receivers require a
 copy so existing values stay unchanged. The small-object pool recycles
 blocks up to 256 bytes by size class. Larger allocations use libc.
+`emit_runtime` supplies reference counting, allocator and collection
+helpers; string-key map lookups and scalar gets have leaf fast paths, and
+bucket growth frees the replaced table. `emit_func` colors non-`f64` slots
+across the five callee-saved registers using all-slot liveness for functions
+with owned values, coalescing compatible `Mov` copies, while scalar-only
+functions keep the top-five hot-slot selector. Blocks are emitted in trace
+order so jump and branch successors can fall through, and allocations try
+inline free-list and bump paths with the slow path out of line. Owned-field
+duplication increments the reference count inline instead of calling
+`vice_dup`; generated drop sites inline the decrement, tagless enum matches
+branch directly on the singleton pointer, constant and singleton returns are
+fused into `%rax`, fixed-size drop helpers push small
+objects directly onto the free list, vector push fast paths are inlined at
+call sites, owned vector drop loops keep state in registers and inline small
+String frees, collection element drop loops have inline fast paths, string joins
+keep loop state in registers and copy short elements and single-byte
+separators inline, and integer formatting inlines
+small-string allocation and copies short results with an 8-byte store. Lowering inlines one
+level of small pure scalar self-recursive functions; the frozen stage0 mirrors
+implement the same transforms.
 Two-variant enums with exactly one unit variant can omit a tag by testing
 against a static unit singleton. Keep constructor, pattern test, field
 offsets and type helpers consistent when changing layouts; the concrete

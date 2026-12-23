@@ -1,3 +1,4 @@
+use ast::{Ty};
 use ir::{Inst, IrFunc, Terminator, is_owned, set_add, set_remove, set_union};
 struct Liveness {
     live_in: Vec<Vec<i64>>,
@@ -166,6 +167,312 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
         }
     }
     return live;
+}
+struct AllUD {
+    uses: Vec<i64>,
+    defs: Vec<i64>,
+}
+fn all_ud_add(f: IrFunc, out: Vec<i64>, slot: i64) -> Vec<i64> {
+    var res = out;
+    if (f.slots[slot] != Ty::F64) {
+        push(res, slot);
+    }
+    return res;
+}
+fn all_ud_add_list(f: IrFunc, out: Vec<i64>, slots: Vec<i64>) -> Vec<i64> {
+    var res = out;
+    var i = 0;
+    while (i<len(slots)) {
+        res = all_ud_add(f, res, slots[i]);
+        i = i + 1;
+    }
+    return res;
+}
+fn all_inst_ud(f: IrFunc, inst: Inst) -> AllUD {
+    var uses: Vec<i64> = Vec::new();
+    var defs: Vec<i64> = Vec::new();
+    match (inst) {
+        Inst::ConstInt(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::ConstFloat(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::ConstBool(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::ConstUnit(dst) => {
+            defs = all_ud_add(f, defs, dst);
+        }
+        Inst::ConstStr(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::Mov(m) => {
+            uses = all_ud_add(f, uses, m.src);
+            defs = all_ud_add(f, defs, m.dst);
+        }
+        Inst::Dup(d) => {
+            uses = all_ud_add(f, uses, d.src);
+            defs = all_ud_add(f, defs, d.dst);
+        }
+        Inst::Drop(slot) => {
+            uses = all_ud_add(f, uses, slot);
+        }
+        Inst::Unary(u) => {
+            uses = all_ud_add(f, uses, u.src);
+            defs = all_ud_add(f, defs, u.dst);
+        }
+        Inst::Binary(b) => {
+            uses = all_ud_add(f, uses, b.lhs);
+            uses = all_ud_add(f, uses, b.rhs);
+            defs = all_ud_add(f, defs, b.dst);
+        }
+        Inst::Call(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add_list(f, uses, c.args);
+        }
+        Inst::MutCall(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            defs = all_ud_add(f, defs, c.recv_out);
+            uses = all_ud_add(f, uses, c.recv_in);
+            uses = all_ud_add_list(f, uses, c.args);
+        }
+        Inst::Print(p) => {
+            uses = all_ud_add(f, uses, p.arg);
+        }
+        Inst::MakeClosure(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add_list(f, uses, c.captures);
+        }
+        Inst::CallClosure(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add(f, uses, c.closure);
+            uses = all_ud_add_list(f, uses, c.args);
+        }
+        Inst::MakeStruct(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add_list(f, uses, c.args);
+        }
+        Inst::MakeEnum(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add_list(f, uses, c.args);
+        }
+        Inst::MakeArray(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add_list(f, uses, c.elems);
+        }
+        Inst::ArrayRepeat(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add(f, uses, c.elem);
+        }
+        Inst::VecNew(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::VecWithCapacity(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+            uses = all_ud_add(f, uses, c.cap);
+        }
+        Inst::MapNew(c) => {
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::LoadField(c) => {
+            uses = all_ud_add(f, uses, c.obj);
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::LoadTag(c) => {
+            uses = all_ud_add(f, uses, c.obj);
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::StoreField(c) => {
+            uses = all_ud_add(f, uses, c.obj);
+            uses = all_ud_add(f, uses, c.value);
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::LoadIndex(c) => {
+            uses = all_ud_add(f, uses, c.obj);
+            uses = all_ud_add(f, uses, c.index);
+            defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::StoreIndex(c) => {
+            uses = all_ud_add(f, uses, c.obj);
+            uses = all_ud_add(f, uses, c.index);
+            uses = all_ud_add(f, uses, c.value);
+            defs = all_ud_add(f, defs, c.dst);
+        }
+    }
+    return AllUD {
+        uses: uses, defs: defs
+    };
+}
+fn all_live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
+    let ud = all_inst_ud(f, inst);
+    var live = live_in;
+    var i = 0;
+    while (i<len(ud.defs)) {
+        live = set_remove(live, ud.defs[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while (i<len(ud.uses)) {
+        live = set_add(live, ud.uses[i]);
+        i = i + 1;
+    }
+    return live;
+}
+fn all_term_live(f: IrFunc, term: Terminator, live: Vec<i64>) -> Vec<i64> {
+    var out = live;
+    match (term) {
+        Terminator::Br(br) => {
+            if (f.slots[br.cond] != Ty::F64) {
+                out = set_add(out, br.cond);
+            }
+        }
+        Terminator::Ret(rt) => {
+            match (rt.value) {
+                Option::Some(v) => {
+                    if (f.slots[v] != Ty::F64) {
+                        out = set_add(out, v);
+                    }
+                }
+                Option::None => {
+                }
+            }
+        }
+        _ => {
+        }
+    }
+    return out;
+}
+fn compute_all_liveness(f: IrFunc) -> Liveness {
+    let n = len(f.blocks);
+    var empty: Vec<i64> = Vec::new();
+    var live_in: Vec<Vec<i64>> = Vec::new();
+    var live_out: Vec<Vec<i64>> = Vec::new();
+    var zi = 0;
+    while (zi<n) {
+        push(live_in, empty);
+        push(live_out, empty);
+        zi = zi + 1;
+    }
+    var preds: Vec<Vec<i64>> = Vec::new();
+    var pj = 0;
+    while (pj<n) {
+        push(preds, empty);
+        pj = pj + 1;
+    }
+    var pb = 0;
+    while (pb<n) {
+        match (f.blocks[pb].terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(target) => {
+                        var pv1 = preds[target];
+                        preds[target] = empty;
+                        push(pv1, pb);
+                        preds[target] = pv1;
+                    }
+                    Terminator::Br(br) => {
+                        var pv2 = preds[br.then_block];
+                        preds[br.then_block] = empty;
+                        push(pv2, pb);
+                        preds[br.then_block] = pv2;
+                        if (br.else_block != br.then_block) {
+                            var pv3 = preds[br.else_block];
+                            preds[br.else_block] = empty;
+                            push(pv3, pb);
+                            preds[br.else_block] = pv3;
+                        }
+                    }
+                    _ => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+        pb = pb + 1;
+    }
+    var in_work: Vec<i64> = Vec::new();
+    var work: Vec<i64> = Vec::new();
+    var wi = 0;
+    while (wi<n) {
+        push(in_work, 1);
+        push(work, wi);
+        wi = wi + 1;
+    }
+    while (len(work)> 0) {
+        var bi = 0;
+        match (pop(work)) {
+            Option::Some(v) => {
+                bi = v;
+            }
+            Option::None => {
+                bi =- 1;
+            }
+        }
+        if (bi >= 0) {
+            in_work[bi] = 0;
+            var out = empty;
+            let b = f.blocks[bi];
+            match (b.terminator) {
+                Option::Some(t) => {
+                    match (t) {
+                        Terminator::Jmp(target) => {
+                            out = live_in[target];
+                        }
+                        Terminator::Br(br) => {
+                            let l1 = live_in[br.then_block];
+                            let l2 = live_in[br.else_block];
+                            if (len(l1) == 0) {
+                                out = l2;
+                            } else if (len(l2) == 0) {
+                                out = l1;
+                            } else {
+                                out = set_union(l1, l2);
+                            }
+                        }
+                        Terminator::Ret(_) => {
+                        }
+                        Terminator::Unreachable => {
+                        }
+                    }
+                }
+                Option::None => {
+                }
+            }
+            live_out[bi] = out;
+            var live = out;
+            match (b.terminator) {
+                Option::Some(t) => {
+                    live = all_term_live(f, t, live);
+                }
+                Option::None => {
+                }
+            }
+            let binsts = b.instructions;
+            var ri = len(binsts) - 1;
+            while (ri >= 0) {
+                live = all_live_update(f, binsts[ri], live);
+                ri = ri - 1;
+            }
+            if (live != live_in[bi]) {
+                live_in[bi] = live;
+                let pk = preds[bi];
+                var pi = 0;
+                while (pi<len(pk)) {
+                    let p = pk[pi];
+                    if (in_work[p] == 0) {
+                        in_work[p] = 1;
+                        push(work, p);
+                    }
+                    pi = pi + 1;
+                }
+            }
+        }
+    }
+    return Liveness {
+        live_in: live_in, live_out: live_out
+    };
 }
 fn compute_liveness(f: IrFunc) -> Liveness {
     let n = len(f.blocks);

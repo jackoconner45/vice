@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Execution and memory optimizations: non-`f64` slots use callee-saved
+  registers with liveness reuse and `Mov` coalescing, frames only reserve
+  stack-resident slots, blocks are laid out in trace order for fallthrough,
+  owned-field reference duplication and typed drop checks are inlined,
+  fixed-size drop helpers push directly onto the free list, tagless enum
+  matches branch directly on the singleton pointer, constant and zero-argument
+  singleton returns are emitted directly in `%rax`, vector pushes and element
+  drop loops have inline fast paths, vector push fast paths are inlined at
+  call sites, owned vector drops keep loop state in registers and inline
+  small string frees, string joins keep loop state in registers and copy short
+  elements and single-byte separators inline, integer string conversion uses an inline
+  small allocation and 8-byte copy for short results, small pure scalar
+  self-recursive functions inline one
+  level, and string-map lookup/get plus bucket growth use leaf fast paths and
+  free replaced bucket tables.
+
 - The compiler backend retains the accumulated execution and memory
   optimizations; the maintainer approved refreshing the frozen stage0 baseline
   to match its codegen, layouts, calling convention and runtime helpers
