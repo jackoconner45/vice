@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `todo("reason")` typechecks as any type and reports the reason in an
+  `E0413` warning during `vice check`. `build`, `run`, `test` and
+  `--deny-warnings` reject holes.
+
 - `vice check --all` checks every non-generic function body in the loaded
   modules, including bodies unreachable from `main` or test roots.
   `--deny-warnings` makes `vice check` exit 1 when it reports a warning.

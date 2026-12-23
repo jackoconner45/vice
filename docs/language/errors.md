@@ -101,6 +101,7 @@ Keep published codes stable. Never renumber or reuse them.
 | `E0409` | Type does not support equality. |
 | `E0410` | Invalid `?` (non-`Result`, outside a `Result` function, or error-type mismatch). |
 | `E0412` | Duplicate, unknown, or missing field in a struct literal. |
+| `E0413` | `todo("reason")` hole. A warning during `vice check`; an error in `vice build`, `vice run`, `vice test` and under `--deny-warnings`. |
 
 ## Runtime
 

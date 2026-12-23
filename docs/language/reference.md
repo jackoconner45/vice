@@ -311,3 +311,4 @@ character counts.
 | `net_random_bytes(count)` | Return `count` random bytes from `getrandom` as `Result<String, String>`; negative counts fail. |
 | `exit(code)`, `exit_now(code)` | Terminate with the given integer status. Both count as terminating control flow. |
 | `assert(condition, message)`, `assert_eq(a, b, message)` | Abort with `E0703` and a string message on a false condition or unequal values. |
+| `todo(reason)` | Typecheck as any type and report a warning with the reason during `vice check`. `vice build`, `vice run` and `vice test` reject a hole with `E0413`. |

@@ -51,6 +51,10 @@ Omit the file in a project to use the manifest entry. Project formatting
 covers `src/*.vc` without descending into subdirectories. Without a manifest,
 `test` also looks for `main.vc` and then `src/main.vc`.
 
+`vice check` accepts `todo("reason")` holes and reports each one as an
+`E0413` warning. `--deny-warnings` exits 1 on that warning, and `build`, `run`
+and `test` reject holes as errors.
+
 Place `--json` before `check`, `run`, `build` or `test` for line-delimited
 [diagnostics](language/errors.md) on stderr. Program stdout stays separate.
 Usage and tool failures can still produce plain text. Success returns 0,

@@ -92,7 +92,7 @@ fn sig_has(c: Checker, k: String) -> bool {
 fn raw_has(c: Checker, k: String) -> bool {
     return raw_find(c, k) >= 0;
 }
-fn ck_new(require_main: bool) -> Checker {
+fn ck_new(require_main: bool, allow_holes: bool) -> Checker {
     var diags: Vec<Diag> = Vec::new();
     var sig_keys: Vec<String> = Vec::new();
     var sig_vals: Vec<Sig> = Vec::new();
@@ -137,6 +137,7 @@ fn ck_new(require_main: bool) -> Checker {
     var empty_scopes: Vec<Map<String, VarInfo>> = Vec::new();
     return Checker {
         require_main: require_main,
+        allow_holes: allow_holes,
         diags: diags,
         diag_count: 0,
         sig_keys: sig_keys,
@@ -4122,6 +4123,39 @@ fn check_builtin(ck_in: Checker, name: String, args_in: Vec<Expr>, span: Span) -
             }
         }
     }
+    if (name == "todo") {
+        let ar = builtin_arity(c, name, args, 1, span);
+        let ok = ar.ok;
+        c = ar.ck;
+        args = ar.args;
+        if (!ok) {
+            return ArgRes {
+                ck: c, args: args, ty: Ty::Error
+            };
+        }
+        let s0 = args[0].span;
+        c = expr(c, args[0], Option::Some(Ty::String));
+        let e0 = c.v_expr;
+        args[0] = e0;
+        let k0 = expect_ty(c, "todo", "reason", e0.ty, Ty::String, s0);
+        c = k0.ck;
+        var reason = "unfinished `todo` hole";
+        match (e0.kind) {
+            ExprKind::Str(s) => {
+                reason = "unfinished `todo` hole: \"" + s + "\"";
+            }
+            _ => {
+            }
+        }
+        if (c.allow_holes) {
+            c = ck_push_diag(c, diag_warning("E0413", reason, span));
+        } else {
+            c = ck_push_diag(c, diag_new("E0413", "`todo` hole is only allowed in `vice check`: " + reason, span));
+        }
+        return ArgRes {
+            ck: c, args: args, ty: Ty::Error
+        };
+    }
     if (name == "assert") {
         let ar = builtin_arity(c, name, args, 2, span);
         let __h88_ok = ar.ok;
@@ -4772,8 +4806,8 @@ fn check_func_body(ck_in: Checker, f: Func) -> FuncRes {
         },
     };
 }
-fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool, check_all: bool) -> CheckOutput {
-    var c = ck_new(require_main);
+fn check_full(items_in: Vec<Item>, require_main: bool, exit_ok: bool, check_all: bool, allow_holes: bool) -> CheckOutput {
+    var c = ck_new(require_main, allow_holes);
     var concrete_structs: Vec<StructDef> = Vec::new();
     var concrete_enums: Vec<EnumDef> = Vec::new();
     var concrete_funcs: Vec<Func> = Vec::new();

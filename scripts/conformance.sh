@@ -126,6 +126,18 @@ if [[ $rc -eq 0 ]] && grep -q "E0313" "$work/err"; then ok; else bad "check acce
 "$VICE" check --deny-warnings tests/diagnostics/warnings/unreachable.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 1 ]] && grep -q "E0313" "$work/err"; then ok; else bad "check --deny-warnings fails on warnings (rc=$rc)"; fi
 
+# --- Todo holes -------------------------------------------------------------
+"$VICE" check tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && ! -s "$work/out" ]] && grep -q 'E0413.*choose a name' "$work/err"; then ok; else bad "todo hole warns during check (rc=$rc)"; fi
+"$VICE" check --all tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 && $(grep -c "E0413" "$work/err") -eq 2 ]]; then ok; else bad "check --all reports every todo hole (rc=$rc)"; fi
+"$VICE" --json check tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 0 ]] && grep -qF '"severity":"warning"' "$work/err" && grep -qF '"code":"E0413"' "$work/err"; then ok; else bad "todo hole json warning"; fi
+"$VICE" check --deny-warnings tests/compiler/cli/todo_hole.vc >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 ]] && grep -q "E0413" "$work/err"; then ok; else bad "todo hole fails --deny-warnings (rc=$rc)"; fi
+"$VICE" build tests/compiler/cli/todo_hole.vc -o "$work/todobin" >"$work/out" 2>"$work/err"; rc=$?
+if [[ $rc -eq 1 && ! -e "$work/todobin" ]] && grep -q "E0413" "$work/err"; then ok; else bad "build rejects todo holes (rc=$rc)"; fi
+
 # --- Test runner ------------------------------------------------------------
 "$VICE" test tests/compiler/test_suite.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 ]]; then ok; else bad "test test_suite.vc exit $rc: $(<"$work/err")"; fi

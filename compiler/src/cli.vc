@@ -203,7 +203,7 @@ fn build_executable(path: String, src: String, target: NativeTarget, json: bool)
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
-    let cr = check_full(items, true, false, false);
+    let cr = check_full(items, true, false, false, false);
     print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
@@ -218,7 +218,7 @@ fn run_tests(path: String, src: String, json: bool) -> i64 {
     }
     let sm = lr.project.sources;
     let items = lr.project.program.items;
-    let cr = check_full(items, false, false, false);
+    let cr = check_full(items, false, false, false, false);
     print_resolved(sm, cr.diags, json);
     if (!cr.ok) {
         return 1;
@@ -544,7 +544,7 @@ fn run_cli() {
                 }
                 let sm = lr.project.sources;
                 let items = lr.project.program.items;
-                let cr = check_full(items, true, true, all);
+                let cr = check_full(items, true, true, all, true);
                 print_resolved(sm, cr.diags, json);
                 if (!cr.ok) {
                     exit(1);
