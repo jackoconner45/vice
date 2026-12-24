@@ -308,16 +308,16 @@ fn obj_new_fast(e_in: Emitter, size: i64, ops: String, has_ops: bool) -> ObjNewF
     if (has_ops) {
         s = s + "leaq " + ops + "(%rip), %rsi\n";
     }
-    s = s + "movq   vice_free_lists+" + idx + "(%rip), %rax\ntest   %rax, %rax\nje " + l1 + "\nmov    (%rax), %rdx\nmov    %rdx, vice_free_lists+" + idx + "(%rip)\nmovq   $1, (%rax)\n";
-    if (has_ops) {
-        s = s + "mov    %rsi, 8(%rax)\n";
-    }
-    s = s + "jmp " + l3 + "\n" + l1 + ":;mov vice_pool_cur(%rip), %rax\nlea " + sz + "(%rax), %rdx\ncmp vice_pool_end(%rip), %rdx\nja " + l2 + "\nmov %rdx, vice_pool_cur(%rip)\nmovq $1, (%rax)\n";
+    s = s + "movq vice_pool_cur(%rip), %rax\nlea " + sz + "(%rax), %rdx\ncmp vice_pool_end(%rip), %rdx\nja " + l1 + "\nmov %rdx, vice_pool_cur(%rip)\nmovq $1, (%rax)\n";
     if (has_ops) {
         s = s + "mov    %rsi, 8(%rax)\n";
     }
     s = s + l3 + ":\n";
-    var slow = l2 + ":;";
+    var slow = l1 + ":;movq   vice_free_lists+" + idx + "(%rip), %rax\ntest   %rax, %rax\nje " + l2 + "\nmov    (%rax), %rdx\nmov    %rdx, vice_free_lists+" + idx + "(%rip)\nmovq   $1, (%rax)\n";
+    if (has_ops) {
+        slow = slow + "mov    %rsi, 8(%rax)\n";
+    }
+    slow = slow + "jmp " + l3 + "\n" + l2 + ":;";
     if (!has_ops) {
         slow = slow + "xor    %esi,%esi\n";
     }
@@ -1850,6 +1850,49 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                     pc_val = c.val;
                     ii2 = ii2 + 1;
                     handled = true;
+                }
+                Inst::Unary(u) => {
+                    if (u.op == UnOp::Not && u.operand_ty == Ty::Bool && ii2 == nins2 - 1) {
+                        match (b2.terminator) {
+                            Option::Some(tb) => {
+                                match (tb) {
+                                    Terminator::Br(br) => {
+                                        if (br.cond == u.dst && !is_owned(slots[u.dst])) {
+                                            if (has_pc) {
+                                                e = emit_const_int(e, fg, pc_slot, pc_val);
+                                                has_pc = false;
+                                            }
+                                            let br_then = resolve_jmp(br.then_block, jump_to);
+                                            let br_else = resolve_jmp(br.else_block, jump_to);
+                                            let sr0 = slot_reg(e, u.src);
+                                            var ts = "";
+                                            if (sr0 >= 0) {
+                                                ts = "testq " + phys_reg(sr0) + ", " + phys_reg(sr0) + "\n";
+                                            } else {
+                                                let offs3 = e.off_strs;
+                                                ts = "cmpq $0, " + offs3[u.src] + "(%rsp)\n";
+                                            }
+                                            if (br_then == nextb) {
+                                                ts = ts + "jne .L" + slab + "_b" + dec_str(e, br_else) + "\n";
+                                            } else if (br_else == nextb) {
+                                                ts = ts + "je .L" + slab + "_b" + dec_str(e, br_then) + "\n";
+                                            } else {
+                                                ts = ts + "je .L" + slab + "_b" + dec_str(e, br_then) + "\njmp .L" + slab + "_b" + dec_str(e, br_else) + "\n";
+                                            }
+                                            e = e_push_text(e, ts);
+                                            skip_term = true;
+                                            handled = true;
+                                            ii2 = ii2 + 1;
+                                        }
+                                    }
+                                    _ => {
+                                    }
+                                }
+                            }
+                            Option::None => {
+                            }
+                        }
+                    }
                 }
                 Inst::Binary(b) => {
                     var tag_bin_done = false;
