@@ -191,7 +191,7 @@ if [[ $rc -eq 1 && ! -s "$work/out" ]] && grep -q "E0106" "$work/err"; then ok; 
 "$VICE" test tests/compiler/cli/reach_test.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && cmp -s "$work/out" tests/compiler/cli/reach_test.stdout; then ok; else bad "test roots skip main"; fi
 VICE_LIBS="$repo_libs" "$VICE" test compiler/src/main.vc >"$work/out" 2>"$work/err"; rc=$?
-if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "7 tests passed" "$work/out"; then ok; else bad "compiler IR verifier tests (rc=$rc err=$(<"$work/err"))"; fi
+if [[ $rc -eq 0 && ! -s "$work/err" ]] && grep -q "8 tests passed" "$work/out"; then ok; else bad "compiler IR verifier tests (rc=$rc err=$(<"$work/err"))"; fi
 "$VICE" test --json tests/compiler/cli/test_order.vc >"$work/out" 2>"$work/err"; rc=$?
 if [[ $rc -eq 0 && ! -s "$work/err" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"]==1 and [t["name"] for t in d["tests"]]==["test_first","test_second"] and all(t["status"]=="passed" and t["duration_ms"]>=0 and t["stdout"]=="" and t["stderr"]=="" for t in d["tests"]) and d["passed"]==2 and d["failed"]==0' "$work/out"; then ok; else bad "test --json result contract (rc=$rc err=$(<"$work/err"))"; fi
 "$VICE" test --json tests/compiler/cli/test_json.vc >"$work/out" 2>"$work/err"; rc=$?

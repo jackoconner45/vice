@@ -1,6 +1,6 @@
 use ast::{BinOp, Block, CallExpr, Capture, EnumPattern, Expr, ExprKind, Field, Func, IfStmt, Item, MatchArm, MatchStmt, Param, ParamMode, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam, param_mode_code};
 use diag::{Span};
-use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, owned_flags};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrUnpackStruct, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, owned_flags};
 use ownership::{ownership_pass};
 use tyutil::{is_mutating_builtin};
 use verify::{run_ir_verifier};
@@ -1540,29 +1540,35 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
         l = l_emit(l, Inst::ConstUnit(unit_slot));
         return l;
     }
+    var field_slots: Vec<i64> = Vec::new();
     var k = 0;
     while (k<len(inout_targets)) {
         let fty = inout_sig.fields[k];
         l = l_alloc_slot(l, fty);
-        let field_slot = l.r_val;
-        l = l_emit(l, Inst::LoadField(IrLoadField {
-            dst: field_slot, obj: call_dst, offset: 16 + 8 * k, ty: fty
-        }));
-        let target2 = inout_targets[k];
-        l = l_emit(l, Inst::Mov(IrMov {
-            dst: target2, src: field_slot
-        }));
+        push(field_slots, l.r_val);
         k = k + 1;
     }
+    var ret_slot =- 1;
     if (inout_sig.ret_ty != Ty::Unit) {
         let ridx = len(inout_targets);
         let rty = inout_sig.fields[ridx];
         l = l_alloc_slot(l, rty);
-        let rslot = l.r_val;
-        l = l_emit(l, Inst::LoadField(IrLoadField {
-            dst: rslot, obj: call_dst, offset: 16 + 8 * ridx, ty: rty
+        ret_slot = l.r_val;
+        push(field_slots, ret_slot);
+    }
+    l = l_emit(l, Inst::UnpackStruct(IrUnpackStruct {
+        obj: call_dst, dsts: field_slots
+    }));
+    k = 0;
+    while (k<len(inout_targets)) {
+        let target2 = inout_targets[k];
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: target2, src: field_slots[k]
         }));
-        l.r_val = rslot;
+        k = k + 1;
+    }
+    if (inout_sig.ret_ty != Ty::Unit) {
+        l.r_val = ret_slot;
     } else {
         l = l_alloc_slot(l, Ty::Unit);
         let unit_slot2 = l.r_val;

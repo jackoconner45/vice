@@ -1278,6 +1278,14 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                     push(mentions, c.value);
                     push(mentions, c.dst);
                 }
+                Inst::UnpackStruct(c) => {
+                    push(mentions, c.obj);
+                    var ak = 0;
+                    while (ak<len(c.dsts)) {
+                        push(mentions, c.dsts[ak]);
+                        ak = ak + 1;
+                    }
+                }
             }
             ii = ii + 1;
         }
@@ -3415,6 +3423,16 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
         Inst::StoreField(c) => {
             let fops = "vops_t" + dec_str(e, e.cur_tids[c.value]);
             e = e_push_text(e, fgs[c.obj * 8 + 2] + imm_frag(e, c.offset, 0) + ";" + fgs[c.value * 8 + 6] + ";leaq " + fops + "(%rip), %rcx;call vice_struct_store\n" + fgs[c.dst * 8 + 1]);
+        }
+        Inst::UnpackStruct(c) => {
+            var s = slot_load_reg(e, c.obj, "%rdx");
+            var k = 0;
+            while (k<len(c.dsts)) {
+                s = s + "mov    " + dec_str(e, 16 + 8 * k) + "(%rdx),%rcx\n" + fgs[c.dsts[k] * 8 + 4];
+                k = k + 1;
+            }
+            s = s + "mov    %rdx,%rdi\nmov    $" + dec_str(e, 16 + 8 * len(c.dsts)) + ",%rsi\ncall vice_obj_free\n";
+            e = e_push_text(e, s);
         }
         Inst::LoadIndex(c) => {
             let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span);

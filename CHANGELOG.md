@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Multi-parameter `inout` calls and non-unit `inout` results unpack their
+  internal result struct without reference-count duplication or per-field
+  drops; the temporary shell is freed directly after owned fields transfer.
 - Function parameters accept explicit transfer effects: `borrow` (borrow
   without retaining), `own` (explicit consuming transfer) and `inout` (mutable
   write-back parameter). Call sites enforce mutable variable arguments for

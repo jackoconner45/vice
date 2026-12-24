@@ -99,6 +99,17 @@ fn live_update(f: IrFunc, inst: Inst, live_in: Vec<i64>) -> Vec<i64> {
             live = live_add_owned(owned, c.obj, live);
             live = live_add_owned(owned, c.value, live);
         }
+        Inst::UnpackStruct(c) => {
+            var k = 0;
+            while (k<len(c.dsts)) {
+                let d = c.dsts[k];
+                if (owned[d] != 0) {
+                    live = set_remove(live, d);
+                }
+                k = k + 1;
+            }
+            live = live_add_owned(owned, c.obj, live);
+        }
         Inst::Unary(u) => {
             if (owned[u.src] != 0) {
                 live = set_add(live, u.src);
@@ -299,6 +310,14 @@ fn all_inst_ud(f: IrFunc, inst: Inst) -> AllUD {
             uses = all_ud_add(f, uses, c.index);
             uses = all_ud_add(f, uses, c.value);
             defs = all_ud_add(f, defs, c.dst);
+        }
+        Inst::UnpackStruct(c) => {
+            uses = all_ud_add(f, uses, c.obj);
+            var k = 0;
+            while (k<len(c.dsts)) {
+                defs = all_ud_add(f, defs, c.dsts[k]);
+                k = k + 1;
+            }
         }
     }
     return AllUD {
