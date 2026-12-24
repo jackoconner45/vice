@@ -96,6 +96,25 @@ bootstrap fixpoint (`stage1 == stage2 == stage3`), conformance, differential
 parity and full verification pass. Future baseline changes still require
 the [approval process](../development/self-hosting.md#changing-the-baseline).
 
+## Stage0 baseline update for codegen and runtime cleanup
+
+**Accepted for v0.7.** Further execution and memory improvements changed
+compiler output: template-based self-recursive scalar inlining under a
+bounded 256-block/512-instruction budget (up to four levels), direct
+register/stack `Mov` instructions and `MakeStruct`/`MakeEnum` field stores,
+dead unit-result store elision, constant `Div`/`Rem` divisor folding and
+direct remainder stores, small-function early-return shrink-wrapping with
+tagless singleton drops, `Unary(Not)` branch fusion, bump-first inline
+object allocation with a cold free-list fallback, short-key string hash
+fast paths, two-digit `i64` string formatting, and unreachable-block
+pruning. Frozen stage0 was refreshed in the same approved update:
+`src/backend.rs` and `src/ir.rs` implement the same codegen and lowering
+behavior, the `stage0-freeze` tag moved to the refresh commit and the pin in
+`scripts/fetch_stage0.sh` was updated. The full bootstrap fixpoint
+(`stage1 == stage2 == stage3`), conformance, differential parity and full
+verification pass. Future baseline changes still require the
+[approval process](../development/self-hosting.md#changing-the-baseline).
+
 ## Self-hosting
 
 **Accepted in v0.5.** Keep Rust stage0 frozen for offline bootstrap and

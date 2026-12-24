@@ -13,6 +13,7 @@ implementation and the [roadmap](../../ROADMAP.md) for open work.
 | [Native output and bootstrap](native.md) | Accepted |
 | [Stage0 baseline update for optimized codegen and runtime](native.md#stage0-baseline-update-for-optimized-codegen-and-runtime) | Accepted for v0.7 |
 | Stage0 baseline update for execution and memory optimizations | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-execution-and-memory-optimizations)) |
+| Stage0 baseline update for codegen and runtime cleanup | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-codegen-and-runtime-cleanup)) |
 | Stage0 baseline update for iterative destruction | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-iterative-destruction)) |
 | [Compile and runtime budgets](performance.md) | Accepted |
 | Tree interpreter and proposed C99 output | Superseded by [direct native output](native.md) |

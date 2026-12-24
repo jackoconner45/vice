@@ -68,6 +68,16 @@
   level, and string-map lookup/get plus bucket growth use leaf fast paths and
   free replaced bucket tables.
 
+- Further execution and memory optimizations: template-based self-recursive
+  scalar inlining uses a bounded four-level expansion, dead unit-result stores
+  are elided, `Div`/`Rem` constant divisors are folded without materializing
+  dead constants, enum/struct construction stores fields directly, small
+  functions shrink-wrap scalar and tagless-singleton early returns,
+  `Unary(Not)` branches test their source directly, inline object allocation
+  prefers bumping with a cold free-list fallback, short string map keys skip
+  the hash finalizer, integer-to-string converts two digits per multiply, and
+  unreachable blocks are omitted from assembly. The frozen stage0 baseline was
+  refreshed to match ([native decision](docs/decisions/native.md#stage0-baseline-update-for-codegen-and-runtime-cleanup)).
 - The compiler backend retains the accumulated execution and memory
   optimizations; the maintainer approved refreshing the frozen stage0 baseline
   to match its codegen, layouts, calling convention and runtime helpers
