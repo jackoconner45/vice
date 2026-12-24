@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Recorded optimizer experiment outcomes for agent-ergonomics §4.2: loop-invariant
+  hoisting, canonical-loop bounds-check elimination, and general small-function
+  inlining/`#[inline]` were measured as regressions and removed; scalar
+  escape-analysis replacement passed tests and benchmarks but requires an
+  approved stage0 baseline refresh to preserve the bootstrap fixpoint. See
+  [the decision record](docs/decisions/optimizer-experiments.md).
 - Multi-parameter `inout` calls and non-unit `inout` results unpack their
   internal result struct without reference-count duplication or per-field
   drops; the temporary shell is freed directly after owned fields transfer.

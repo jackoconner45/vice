@@ -13,6 +13,14 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNS = 15
 
 
+def compiler_display(vice):
+    p = Path(vice).resolve()
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return str(vice)
+
+
 def ensure_compiler():
     vice = os.environ.get("VICE", "")
     if vice:
@@ -74,7 +82,7 @@ def main():
         "# Compute-heavy loop result",
         "",
         f"- Environment: {cpu}, {os.cpu_count()} cores, {platform.platform()}",
-        f"- Compiler: `{cc}`; vice compiler: `{vice}`",
+        f"- Compiler: `{cc}`; vice compiler: `{compiler_display(vice)}`",
         "- Input: 5,000,000-iteration wrapping arithmetic recurrence; output validated against C",
         f"- Method: perf_counter wall median ({RUNS} runs); warm binaries",
         "",

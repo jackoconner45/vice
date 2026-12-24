@@ -1,0 +1,25 @@
+fn swap(inout a: String, inout b: String) -> i64 {
+    let t = a;
+    a = b;
+    b = t;
+    return len(a) + len(b);
+}
+fn step(inout v: Vec<i64>, x: i64) -> i64 {
+    push(v, x);
+    return x;
+}
+fn take(own s: String) -> i64 {
+    return len(s);
+}
+fn main() {
+    var a = "a";
+    var b = "bb";
+    print(swap(a, b));
+    print(a);
+    print(b);
+    var v: Vec<i64> = Vec::new();
+    print(step(v, 7));
+    print(v[0]);
+    let s = "xyz";
+    print(take(s));
+}

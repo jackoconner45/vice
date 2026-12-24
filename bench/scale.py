@@ -25,6 +25,14 @@ def configuration():
     return cpu, cc
 
 
+def compiler_display(vice):
+    p = Path(vice).resolve()
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return str(vice)
+
+
 def ensure_compiler():
     vice = os.environ.get("VICE", "")
     if vice:
@@ -82,7 +90,7 @@ def main():
         "# Large-map scaling results",
         "",
         f"- Environment: {cpu}, {os.cpu_count()} cores, {platform.platform()}",
-        f"- Compiler: `{cc}`; vice compiler: `{vice}`",
+        f"- Compiler: `{cc}`; vice compiler: `{compiler_display(vice)}`",
         "- Input: insert then look up N distinct string keys in the builtin Map; output validated against C",
         f"- Method: perf_counter wall median ({RUNS} runs); warm binaries",
         "",
