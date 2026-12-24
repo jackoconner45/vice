@@ -265,6 +265,20 @@ fn transform_inst(f_in: IrFunc, inst_in: Inst, live_after: Vec<i64>, la_start: i
                 f: f, out: out
             };
         }
+        Inst::UnpackStruct(c) => {
+            push(out, inst);
+            var k = 0;
+            while (k<len(c.dsts)) {
+                let d = c.dsts[k];
+                if (f.owned[d] != 0 && !la_has(live_after, la_start, la_len, d)) {
+                    push(out, Inst::Drop(d));
+                }
+                k = k + 1;
+            }
+            return TransRes {
+                f: f, out: out
+            };
+        }
         Inst::LoadField(c) => {
             push(out, inst);
             let b1_slot = c.obj;

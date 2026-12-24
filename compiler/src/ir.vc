@@ -330,8 +330,11 @@ struct IrLoadIndex {
 struct IrStoreIndex {
     dst: i64, obj: i64, index: i64, elem_ty: Ty, is_vec: bool, value: i64, span: Span
 }
+struct IrUnpackStruct {
+    obj: i64, dsts: Vec<i64>,
+}
 enum Inst {
-    ConstInt(IrConstInt), ConstFloat(IrConstFloat), ConstBool(IrConstBool), ConstUnit(i64), ConstStr(IrConstStr), Mov(IrMov), Dup(IrDup), Drop(i64), Unary(IrUnary), Binary(IrBinary), Call(IrCall), MutCall(IrMutCall), Print(IrPrint), MakeClosure(IrMakeClosure), CallClosure(IrCallClosure), MakeStruct(IrMakeStruct), MakeEnum(IrMakeEnum), MakeArray(IrMakeArray), ArrayRepeat(IrArrayRepeat), VecNew(IrVecNew), VecWithCapacity(IrVecWithCapacity), MapNew(IrMapNew), LoadField(IrLoadField), LoadTag(IrLoadTag), StoreField(IrStoreField), LoadIndex(IrLoadIndex), StoreIndex(IrStoreIndex),
+    ConstInt(IrConstInt), ConstFloat(IrConstFloat), ConstBool(IrConstBool), ConstUnit(i64), ConstStr(IrConstStr), Mov(IrMov), Dup(IrDup), Drop(i64), Unary(IrUnary), Binary(IrBinary), Call(IrCall), MutCall(IrMutCall), Print(IrPrint), MakeClosure(IrMakeClosure), CallClosure(IrCallClosure), MakeStruct(IrMakeStruct), MakeEnum(IrMakeEnum), MakeArray(IrMakeArray), ArrayRepeat(IrArrayRepeat), VecNew(IrVecNew), VecWithCapacity(IrVecWithCapacity), MapNew(IrMapNew), LoadField(IrLoadField), LoadTag(IrLoadTag), StoreField(IrStoreField), LoadIndex(IrLoadIndex), StoreIndex(IrStoreIndex), UnpackStruct(IrUnpackStruct),
 }
 struct IrBr {
     cond: i64, then_block: i64, else_block: i64

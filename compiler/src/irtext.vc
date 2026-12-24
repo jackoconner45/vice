@@ -132,6 +132,9 @@ fn ir_inst(inst: Inst) -> String {
         Inst::StoreIndex(i) => {
             return ir_slot(i.dst) + " = store_index " + ir_slot(i.obj) + "[" + ir_slot(i.index) + "] value " + ir_slot(i.value) + " vec " + to_string(i.is_vec) + " : " + ty_name(i.elem_ty);
         }
+        Inst::UnpackStruct(u) => {
+            return "unpack_struct " + ir_slot(u.obj) + " -> (" + ir_slots(u.dsts) + ")";
+        }
     }
 }
 fn ir_term(t: Terminator) -> String {

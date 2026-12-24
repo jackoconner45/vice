@@ -1,6 +1,6 @@
 use ast::{Ty};
 use diag::{Span};
-use ir::{BasicBlock, Inst, IrBr, IrCall, IrConstBool, IrConstInt, IrConstStr, IrFunc, IrMakeClosure, IrMutCall, IrProgram, IrRet, Terminator, layouts_empty, owned_flags};
+use ir::{BasicBlock, Inst, IrBr, IrCall, IrConstBool, IrConstInt, IrConstStr, IrFunc, IrMakeClosure, IrMutCall, IrProgram, IrRet, IrUnpackStruct, Terminator, layouts_empty, owned_flags};
 use verify::{VerifyRes, verify_ir};
 fn ir_test_ret_unit() -> Terminator {
     return Terminator::Ret(IrRet {
@@ -288,4 +288,31 @@ fn test_ir_verifier_checks_early_returns() {
     })));
     vr = ir_test_verify(ir_test_func("own_return", params, Ty::String, slots, ret_blocks, 0));
     assert(vr.ok, "owned return transfer should verify: " + vr.msg);
+}
+fn test_ir_verifier_handles_unpack_struct() {
+    var params: Vec<i64> = Vec::new();
+    push(params, 0);
+    var st_args: Vec<Ty> = Vec::new();
+    var slots: Vec<Ty> = Vec::new();
+    push(slots, Ty::Struct("Shell", st_args));
+    push(slots, Ty::String);
+    var dsts: Vec<i64> = Vec::new();
+    push(dsts, 1);
+    var insts: Vec<Inst> = Vec::new();
+    push(insts, Inst::UnpackStruct(IrUnpackStruct {
+        obj: 0, dsts: dsts
+    }));
+    push(insts, Inst::Drop(1));
+    var blocks: Vec<BasicBlock> = Vec::new();
+    push(blocks, ir_test_block(insts, ir_test_ret_unit()));
+    var vr = ir_test_verify(ir_test_func("unpack_ok", params, Ty::Unit, slots, blocks, 0));
+    assert(vr.ok, "unpack transfer should verify: " + vr.msg);
+    var leak_insts: Vec<Inst> = Vec::new();
+    push(leak_insts, Inst::UnpackStruct(IrUnpackStruct {
+        obj: 0, dsts: dsts
+    }));
+    var leak_blocks: Vec<BasicBlock> = Vec::new();
+    push(leak_blocks, ir_test_block(leak_insts, ir_test_ret_unit()));
+    vr = ir_test_verify(ir_test_func("unpack_leak", params, Ty::Unit, slots, leak_blocks, 0));
+    assert(!vr.ok, "unpacked owned field must be dropped or returned");
 }

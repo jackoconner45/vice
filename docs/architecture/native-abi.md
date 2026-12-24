@@ -115,7 +115,9 @@ managed reference. The ownership pass makes every path balance references:
   and releases its reference, while the callee may read but not retain it.
   `inout` parameters consume the argument and return updated values through
   the ordinary return path (a single unit-returning `inout` returns the value
-  directly; other shapes use an internal result struct).
+  directly; other shapes use an internal result struct). An `unpack_struct`
+  instruction moves all owned fields out of that temporary shell without
+  reference-count increments and frees only the empty object allocation.
 - `Drop` releases a live reference and clears its slot, with generated sites
   decrementing inline and branching to the type drop helper at zero. `Dup`
   increments the reference count and defines a second owned slot. `Mov` of an owned value

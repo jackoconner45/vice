@@ -215,6 +215,19 @@ fn verify_inst_slots(nslots: i64, inst: Inst) -> bool {
             }
             return(c.value >= 0 && c.value<nslots);
         }
+        Inst::UnpackStruct(c) => {
+            if (!(c.obj >= 0 && c.obj<nslots)) {
+                return false;
+            }
+            var k = 0;
+            while (k<len(c.dsts)) {
+                if (!(c.dsts[k] >= 0 && c.dsts[k]<nslots)) {
+                    return false;
+                }
+                k = k + 1;
+            }
+            return true;
+        }
     }
 }
 fn is_fn_type(ty: Ty) -> bool {
@@ -405,6 +418,16 @@ fn verify_inst_types(f: IrFunc, inst: Inst) -> bool {
                 return false;
             }
             return f.slots[c.dst] == f.slots[c.obj];
+        }
+        Inst::UnpackStruct(c) => {
+            var k = 0;
+            while (k<len(c.dsts)) {
+                if (c.dsts[k] == c.obj) {
+                    return false;
+                }
+                k = k + 1;
+            }
+            return true;
         }
     }
 }
@@ -746,6 +769,24 @@ fn apply_ownership(f: IrFunc, inst: Inst, state_in_in: Vec<i64>, sentinel: i64) 
                 return state;
             }
             return ow_define(state, c.dst, sentinel);
+        }
+        Inst::UnpackStruct(c) => {
+            state = ow_consume(f, state, c.obj, sentinel);
+            if (ow_err(state, sentinel)) {
+                return state;
+            }
+            var k = 0;
+            while (k<len(c.dsts)) {
+                let d = c.dsts[k];
+                if (f.owned[d] != 0) {
+                    state = ow_define(state, d, sentinel);
+                    if (ow_err(state, sentinel)) {
+                        return state;
+                    }
+                }
+                k = k + 1;
+            }
+            return state;
         }
         Inst::MakeClosure(c) => {
             var i = 0;

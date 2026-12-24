@@ -74,7 +74,9 @@ contains the development verifier.
 AST are recorded in `Ctx.func_modes` and `Ctx.inout_sigs`; calls carry a
 per-argument borrow mask, borrowed parameters have non-owning slots recorded in
 `IrFunc.borrowed`, and `inout` calls write updated values back to their mutable
-variable arguments. Each live owned value must have a reference to transfer or
+variable arguments. General `inout` result shells are unpacked with
+`unpack_struct`, which transfers owned fields without reference-count
+increments and frees the shell directly. Each live owned value must have a reference to transfer or
 release on every normal path.
 `is_owned` includes strings, arrays, vectors, maps, structs, enums and
 function values, even aggregates with only scalar fields.

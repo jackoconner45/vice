@@ -295,6 +295,14 @@ Each pass must preserve deterministic output, the bootstrap fixpoint and the
 compile budget, and must add native regression cases to
 `tests/language/pass/` or `tests/regression/`.
 
+**Implemented for `own` and `inout` transfers.** Ordinary `own` calls and
+single unit-returning `inout` calls already consume and return ownership
+without duplicate/release churn when the caller does not retain the value.
+Multi-parameter or non-unit `inout` results use an IR `unpack_struct`
+operation: owned fields move out of the temporary result shell without
+reference-count increments and the bare shell is freed directly, avoiding
+duplicate/release pairs and per-field drop loops.
+
 ## 5. Library surface for agent workloads
 
 The largest practical gap is data interchange and text building. Proposed
