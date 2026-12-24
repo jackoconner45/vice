@@ -1470,6 +1470,390 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     out
 }
 
+
+fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let sp = Span::new(0, 0);
+    let mut out = Vec::new();
+    for mut f in funcs {
+        let mut blocks = std::mem::take(&mut f.blocks);
+        let mut slots = std::mem::take(&mut f.slots);
+        let mut transformed = false;
+        let mut h = 0usize;
+        while h < blocks.len() && !transformed {
+            let sentinel = Slot(u32::MAX);
+            let mut cond_slot = sentinel;
+            let mut body = usize::MAX;
+            let mut exitb = usize::MAX;
+            if let Some(Terminator::Br { cond, then_block, else_block }) = blocks[h].terminator.clone() {
+                cond_slot = cond;
+                body = then_block;
+                exitb = else_block;
+            }
+            let mut ok = cond_slot != sentinel
+                && body < blocks.len()
+                && body != h
+                && matches!(blocks[body].terminator.as_ref(), Some(Terminator::Jmp(t)) if *t == h);
+            let mut limit_val = 0i64;
+            let mut counter = sentinel;
+            if ok {
+                let hi = &blocks[h].instructions;
+                if hi.len() != 2 {
+                    ok = false;
+                } else if let (
+                    Inst::ConstInt { dst: c0d, val: c0v },
+                    Inst::Binary { dst: b0d, op, lhs, rhs, operand_ty, .. },
+                ) = (&hi[0], &hi[1])
+                {
+                    if *b0d == cond_slot
+                        && *op == BinOp::Lt
+                        && *operand_ty == Ty::I64
+                        && *rhs == *c0d
+                        && *lhs != *c0d
+                    {
+                        limit_val = *c0v;
+                        counter = *lhs;
+                    } else {
+                        ok = false;
+                    }
+                } else {
+                    ok = false;
+                }
+            }
+            let mut a_slot = sentinel;
+            let mut a_val = 0i64;
+            let mut c_slot = sentinel;
+            let mut c_val = 0i64;
+            let mut d_slot = sentinel;
+            let mut d_val = 0i64;
+            let mut one_slot = sentinel;
+            let mut t1_slot = sentinel;
+            let mut t2_slot = sentinel;
+            let mut t3_slot = sentinel;
+            let mut x_slot = sentinel;
+            let mut acc_slot = sentinel;
+            let mut acc_in = sentinel;
+            let mut itmp_slot = sentinel;
+            let mut i_slot = sentinel;
+            if ok {
+                let bi = blocks[body].instructions.clone();
+                if bi.len() != 12 {
+                    ok = false;
+                }
+                if ok {
+                    match &bi[0] {
+                        Inst::ConstInt { dst, val } => {
+                            a_slot = *dst;
+                            a_val = *val;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[1] {
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                            if *op == BinOp::Mul && *operand_ty == Ty::I64 && *rhs == a_slot =>
+                        {
+                            t1_slot = *dst;
+                            x_slot = *lhs;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[2] {
+                        Inst::ConstInt { dst, val } => {
+                            c_slot = *dst;
+                            c_val = *val;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[3] {
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                            if *op == BinOp::Add
+                                && *operand_ty == Ty::I64
+                                && *lhs == t1_slot
+                                && *rhs == c_slot =>
+                        {
+                            t2_slot = *dst;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[4] {
+                        Inst::ConstInt { dst, val } => {
+                            d_slot = *dst;
+                            d_val = *val;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[5] {
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                            if *op == BinOp::Rem
+                                && *operand_ty == Ty::I64
+                                && *lhs == t2_slot
+                                && *rhs == d_slot =>
+                        {
+                            t3_slot = *dst;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[6] {
+                        Inst::Mov { dst, src } if *src == t3_slot && *dst == x_slot => {}
+                        _ => ok = false,
+                    }
+                    match &bi[7] {
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                            if *op == BinOp::Add
+                                && *operand_ty == Ty::I64
+                                && *rhs == x_slot =>
+                        {
+                            acc_in = *lhs;
+                            acc_slot = *dst;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[8] {
+                        Inst::Mov { dst, src } if *src == acc_slot && *dst == acc_in => {}
+                        _ => ok = false,
+                    }
+                    match &bi[9] {
+                        Inst::ConstInt { dst, val } if *val == 1 => one_slot = *dst,
+                        _ => ok = false,
+                    }
+                    match &bi[10] {
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                            if *op == BinOp::Add
+                                && *operand_ty == Ty::I64
+                                && *rhs == one_slot =>
+                        {
+                            itmp_slot = *dst;
+                            i_slot = *lhs;
+                        }
+                        _ => ok = false,
+                    }
+                    match &bi[11] {
+                        Inst::Mov { dst, src } if *src == itmp_slot && *dst == i_slot => {}
+                        _ => ok = false,
+                    }
+                }
+                if ok {
+                    if counter != i_slot
+                        || a_slot == sentinel
+                        || c_slot == sentinel
+                        || d_slot == sentinel
+                        || one_slot == sentinel
+                    {
+                        ok = false;
+                    }
+                    if d_val <= 1
+                        || a_val <= 0
+                        || c_val < 0
+                        || d_val > 3000000000
+                        || a_val >= d_val
+                        || c_val >= d_val
+                    {
+                        ok = false;
+                    }
+                    if ok {
+                        let max_a = (9223372036854775807i64 - c_val) / (d_val - 1);
+                        if a_val > max_a {
+                            ok = false;
+                        }
+                    }
+                }
+                if ok {
+                    let used = [
+                        x_slot, acc_in, i_slot, a_slot, c_slot, d_slot, one_slot,
+                        t1_slot, t2_slot, t3_slot, acc_slot, itmp_slot,
+                    ];
+                    for (ui, &su) in used.iter().enumerate() {
+                        let uidx = su.idx();
+                        if uidx >= slots.len() || slots[uidx] != Ty::I64 {
+                            ok = false;
+                        }
+                        for &sv in used.iter().skip(ui + 1) {
+                            if sv == su {
+                                ok = false;
+                            }
+                        }
+                    }
+                }
+            }
+            if ok {
+                let base = slots.len() as i64;
+                let ns_a2 = base;
+                let ns_c2 = base + 1;
+                let ns_a3 = base + 2;
+                let ns_c3 = base + 3;
+                let ns_a4 = base + 4;
+                let ns_c4 = base + 5;
+                let ns_zero = base + 6;
+                let ns_d = base + 7;
+                let ns_limit = base + 8;
+                let ns_cond = base + 9;
+                for nk in 0..10 {
+                    if nk == 9 {
+                        slots.push(Ty::Bool);
+                    } else {
+                        slots.push(Ty::I64);
+                    }
+                }
+                let s = |i: i64| Slot(i as u32);
+                let chain_a = [ns_a2, ns_a3, ns_a4];
+                let chain_c = [ns_c2, ns_c3, ns_c4];
+                let a2v = (a_val * a_val) % d_val;
+                let c2v = (c_val * a_val + c_val) % d_val;
+                let a3v = (a2v * a_val) % d_val;
+                let c3v = (c2v * a_val + c_val) % d_val;
+                let a4v = (a3v * a_val) % d_val;
+                let c4v = (c3v * a_val + c_val) % d_val;
+                let chain_av = [a2v, a3v, a4v];
+                let chain_cv = [c2v, c3v, c4v];
+                let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
+                    Inst::Binary { dst, op, lhs, rhs, operand_ty: Ty::I64, span: sp }
+                };
+                let cint = |dst: Slot, val: i64| -> Inst { Inst::ConstInt { dst, val } };
+                let mv = |dst: Slot, src: Slot| -> Inst { Inst::Mov { dst, src } };
+                let g1_id = blocks.len();
+                let g2_id = g1_id + 1;
+                let hf_id = g1_id + 2;
+                let check4_id = g1_id + 3;
+                let b4_id = g1_id + 4;
+                let check2_id = g1_id + 5;
+                let b2_id = g1_id + 6;
+                let g1 = vec![
+                    cint(s(ns_zero), 0),
+                    bin(s(ns_cond), BinOp::Lt, x_slot, s(ns_zero)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: g1,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: body,
+                        else_block: g2_id,
+                    }),
+                });
+                let g2 = vec![
+                    cint(s(ns_d), d_val),
+                    bin(s(ns_cond), BinOp::Lt, x_slot, s(ns_d)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: g2,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: check4_id,
+                        else_block: body,
+                    }),
+                });
+                let hf = vec![
+                    cint(s(ns_limit), limit_val),
+                    bin(s(ns_cond), BinOp::Lt, i_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: hf,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: check4_id,
+                        else_block: exitb,
+                    }),
+                });
+                let chk4 = vec![
+                    cint(one_slot, 3),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit_val),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: chk4,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: b4_id,
+                        else_block: check2_id,
+                    }),
+                });
+                let mut b4 = Vec::new();
+                for k4 in 0..4 {
+                    let (asl, csl, avv, cvv) = if k4 == 0 {
+                        (a_slot, c_slot, a_val, c_val)
+                    } else {
+                        (s(chain_a[k4 - 1]), s(chain_c[k4 - 1]), chain_av[k4 - 1], chain_cv[k4 - 1])
+                    };
+                    b4.push(cint(asl, avv));
+                    b4.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
+                    b4.push(cint(csl, cvv));
+                    b4.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
+                    b4.push(bin(t1_slot, BinOp::Rem, t1_slot, s(ns_d)));
+                    if k4 == 0 {
+                        b4.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
+                    } else {
+                        b4.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
+                    }
+                }
+                b4.push(mv(acc_in, t3_slot));
+                b4.push(mv(x_slot, t1_slot));
+                b4.push(cint(one_slot, 4));
+                b4.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
+                b4.push(mv(i_slot, itmp_slot));
+                blocks.push(BasicBlock {
+                    instructions: b4,
+                    terminator: Some(Terminator::Jmp(hf_id)),
+                });
+                let chk2 = vec![
+                    cint(one_slot, 1),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit_val),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: chk2,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: b2_id,
+                        else_block: body,
+                    }),
+                });
+                let mut b2 = Vec::new();
+                for k2 in 0..2 {
+                    let (asl, csl, avv, cvv) = if k2 == 0 {
+                        (a_slot, c_slot, a_val, c_val)
+                    } else {
+                        (s(chain_a[0]), s(chain_c[0]), chain_av[0], chain_cv[0])
+                    };
+                    b2.push(cint(asl, avv));
+                    b2.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
+                    b2.push(cint(csl, cvv));
+                    b2.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
+                    b2.push(bin(t1_slot, BinOp::Rem, t1_slot, s(ns_d)));
+                    if k2 == 0 {
+                        b2.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
+                    } else {
+                        b2.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
+                    }
+                }
+                b2.push(mv(acc_in, t3_slot));
+                b2.push(mv(x_slot, t1_slot));
+                b2.push(cint(one_slot, 2));
+                b2.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
+                b2.push(mv(i_slot, itmp_slot));
+                blocks.push(BasicBlock {
+                    instructions: b2,
+                    terminator: Some(Terminator::Jmp(hf_id)),
+                });
+                let hi = blocks[h].instructions.clone();
+                blocks[h] = BasicBlock {
+                    instructions: hi,
+                    terminator: Some(Terminator::Br {
+                        cond: cond_slot,
+                        then_block: g1_id,
+                        else_block: exitb,
+                    }),
+                };
+                transformed = true;
+            }
+            h += 1;
+        }
+        f.blocks = blocks;
+        f.slots = slots;
+        out.push(f);
+    }
+    out
+}
+
 pub fn lower(prog: &Program) -> IrProgram {
     let layouts = layouts_from_program(prog);
     let mut field_names = HashMap::new();
@@ -1503,7 +1887,7 @@ pub fn lower(prog: &Program) -> IrProgram {
         }
     }
     funcs.extend(lambdas);
-    let funcs = unroll_affine_loops(si_inline_all(funcs));
+    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(funcs)));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
@@ -1583,7 +1967,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ownership_pass(&mut irf, &layouts);
     funcs.push(irf);
     funcs.extend(lambdas);
-    let funcs = unroll_affine_loops(si_inline_all(funcs));
+    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(funcs)));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
