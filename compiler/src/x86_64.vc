@@ -2263,6 +2263,10 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                         if (use_const) {
                                             if (fits_i32(cval2)) {
                                                 s_cmp = "cmpq $" + dec_str(e, cval2) + ", " + lhs_op + "\n";
+                                            } else if (slot_reg(e, left_slot) >= 0) {
+                                                let lr = i64_lit(e, cval2);
+                                                e = lr.e;
+                                                s_cmp = "cmpq " + lr.lbl + "(%rip), " + lhs_op + "\n";
                                             } else {
                                                 s_cmp = "movabsq $" + dec_str(e, cval2) + ", %rdx\ncmpq %rdx, " + lhs_op + "\n";
                                             }
@@ -3092,11 +3096,25 @@ fn reg_const_op_frag(e: Emitter, reg: String, op: BinOp, val: i64) -> String {
     }
     return mn + " $" + dec_str(e, val) + ", " + reg + "\n";
 }
+struct LitI64 {
+    e: Emitter, lbl: String,
+}
+fn i64_lit(e_in: Emitter, val: i64) -> LitI64 {
+    var e = e_in;
+    let lr = e_next_label(e, "ci64");
+    e = lr.e;
+    let lbl = lr.val;
+    let dec = dec_str(e, val);
+    e = e_push_rod(e, ".align 8\n" + lbl + ":;.quad " + dec + "\n");
+    return LitI64 {
+        e: e, lbl: lbl
+    };
+}
 fn emit_const_int(e_in: Emitter, fg: Vec<String>, slot: i64, val: i64) -> Emitter {
     return e_push_text(e_in, "movabsq $" + dec_str(e_in, val) + ", %rax\n" + fg[slot * 8 + 1]);
 }
 fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64) -> Emitter {
-    let e = e_in;
+    var e = e_in;
     let fg = e.off_frags;
     let rid_d = slot_reg(e, dst);
     let rid_l = slot_reg(e, lhs_slot);
@@ -3129,9 +3147,11 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
                 s = s + mn + " $" + dec_str(e, val) + ", " + dreg + "\n";
             }
         } else {
-            s = s + "movabsq $" + dec_str(e, val) + ", %rdx\n";
+            let lr = i64_lit(e, val);
+            e = lr.e;
+            let lit = lr.lbl;
             if (op == BinOp::Mul) {
-                s = s + "imulq %rdx, " + dreg + "\n";
+                s = s + "imulq " + lit + "(%rip), " + dreg + "\n";
             } else {
                 var mn2 = "addq";
                 if (op == BinOp::Sub) {
@@ -3141,7 +3161,7 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
                 } else if (op == BinOp::Or) {
                     mn2 = "orq";
                 }
-                s = s + mn2 + " %rdx, " + dreg + "\n";
+                s = s + mn2 + " " + lit + "(%rip), " + dreg + "\n";
             }
         }
         return e_push_text(e, s);
@@ -3163,9 +3183,11 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
                 s2 = s2 + mn3 + " $" + dec_str(e, val) + ", %rax\n";
             }
         } else {
-            s2 = s2 + "movabsq $" + dec_str(e, val) + ", %rdx\n";
+            let lr = i64_lit(e, val);
+            e = lr.e;
+            let lit = lr.lbl;
             if (op == BinOp::Mul) {
-                s2 = s2 + "imulq %rdx, %rax\n";
+                s2 = s2 + "imulq " + lit + "(%rip), %rax\n";
             } else {
                 var mn4 = "addq";
                 if (op == BinOp::Sub) {
@@ -3175,7 +3197,7 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
                 } else if (op == BinOp::Or) {
                     mn4 = "orq";
                 }
-                s2 = s2 + mn4 + " %rdx, %rax\n";
+                s2 = s2 + mn4 + " " + lit + "(%rip), %rax\n";
             }
         }
         s2 = s2 + fg[dst * 8 + 1];
@@ -3184,7 +3206,9 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
     if (fits_i32(val)) {
         s2 = s2 + "cmpq $" + dec_str(e, val) + ", %rax\n";
     } else {
-        s2 = s2 + "movabsq $" + dec_str(e, val) + ", %rdx\ncmpq %rdx, %rax\n";
+        let lr = i64_lit(e, val);
+        e = lr.e;
+        s2 = s2 + "cmpq " + lr.lbl + "(%rip), %rax\n";
     }
     var setop = "sete";
     if (op == BinOp::Lt) {
@@ -3219,7 +3243,7 @@ fn emit_binary_to_reg(e_in: Emitter, reg: String, op: BinOp, lhs_slot: i64, rhs_
     return e_push_text(e, s);
 }
 fn emit_binary_to_reg_const(e_in: Emitter, reg: String, op: BinOp, lhs_slot: i64, val: i64) -> Emitter {
-    let e = e_in;
+    var e = e_in;
     let rid_l = slot_reg(e, lhs_slot);
     let neg =- val;
     if ((op == BinOp::Add || op == BinOp::Sub) && rid_l >= 0 && fits_i32(val) && fits_i32(neg)) {
@@ -3248,9 +3272,11 @@ fn emit_binary_to_reg_const(e_in: Emitter, reg: String, op: BinOp, lhs_slot: i64
             s = s + mn + " $" + dec_str(e, val) + ", " + reg + "\n";
         }
     } else {
-        s = s + "movabsq $" + dec_str(e, val) + ", %r11\n";
+        let lr = i64_lit(e, val);
+        e = lr.e;
+        let lit = lr.lbl;
         if (op == BinOp::Mul) {
-            s = s + "imulq %r11, " + reg + "\n";
+            s = s + "imulq " + lit + "(%rip), " + reg + "\n";
         } else {
             var mn2 = "addq";
             if (op == BinOp::Sub) {
@@ -3260,13 +3286,13 @@ fn emit_binary_to_reg_const(e_in: Emitter, reg: String, op: BinOp, lhs_slot: i64
             } else if (op == BinOp::Or) {
                 mn2 = "orq";
             }
-            s = s + mn2 + " %r11, " + reg + "\n";
+            s = s + mn2 + " " + lit + "(%rip), " + reg + "\n";
         }
     }
     return e_push_text(e, s);
 }
 fn emit_rax_binary_const(e_in: Emitter, dst: i64, op: BinOp, val: i64) -> Emitter {
-    let e = e_in;
+    var e = e_in;
     let fg = e.off_frags;
     let rid_d = slot_reg(e, dst);
     if (rid_d >= 0) {
@@ -3298,17 +3324,19 @@ fn emit_rax_binary_const(e_in: Emitter, dst: i64, op: BinOp, val: i64) -> Emitte
                 s = s + "imulq $" + dec_str(e, val) + ", " + dreg + ", " + dreg + "\n";
             }
         } else {
-            s = s + "movabsq $" + dec_str(e, val) + ", %r11\n";
+            let lr = i64_lit(e, val);
+            e = lr.e;
+            let lit = lr.lbl;
             if (op == BinOp::Add) {
-                s = s + "addq %r11, " + dreg + "\n";
+                s = s + "addq " + lit + "(%rip), " + dreg + "\n";
             } else if (op == BinOp::Sub) {
-                s = s + "subq %r11, " + dreg + "\n";
+                s = s + "subq " + lit + "(%rip), " + dreg + "\n";
             } else if (op == BinOp::Mul) {
-                s = s + "imulq %r11, " + dreg + "\n";
+                s = s + "imulq " + lit + "(%rip), " + dreg + "\n";
             } else if (op == BinOp::And) {
-                s = s + "andq %r11, " + dreg + "\n";
+                s = s + "andq " + lit + "(%rip), " + dreg + "\n";
             } else {
-                s = s + "orq %r11, " + dreg + "\n";
+                s = s + "orq " + lit + "(%rip), " + dreg + "\n";
             }
         }
         return e_push_text(e, s);
@@ -3327,17 +3355,19 @@ fn emit_rax_binary_const(e_in: Emitter, dst: i64, op: BinOp, val: i64) -> Emitte
             s2 = "orq $" + dec_str(e, val) + ", %rax\n";
         }
     } else {
-        s2 = "movabsq $" + dec_str(e, val) + ", %r11\n";
+        let lr = i64_lit(e, val);
+        e = lr.e;
+        let lit = lr.lbl;
         if (op == BinOp::Add) {
-            s2 = s2 + "addq %r11, %rax\n";
+            s2 = "addq " + lit + "(%rip), %rax\n";
         } else if (op == BinOp::Sub) {
-            s2 = s2 + "subq %r11, %rax\n";
+            s2 = "subq " + lit + "(%rip), %rax\n";
         } else if (op == BinOp::Mul) {
-            s2 = s2 + "imulq %r11, %rax\n";
+            s2 = "imulq " + lit + "(%rip), %rax\n";
         } else if (op == BinOp::And) {
-            s2 = s2 + "andq %r11, %rax\n";
+            s2 = "andq " + lit + "(%rip), %rax\n";
         } else {
-            s2 = s2 + "orq %r11, %rax\n";
+            s2 = "orq " + lit + "(%rip), %rax\n";
         }
     }
     return e_push_text(e, s2 + fg[dst * 8 + 1]);

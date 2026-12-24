@@ -1336,6 +1336,12 @@ impl<'a> Emitter<'a> {
         self.text.push_str(&s);
     }
 
+    fn i64_lit(&mut self, val: i64) -> String {
+        let lbl = self.next_label("ci64");
+        self.rodata.push_str(&format!(".align 8\n{lbl}:;.quad {val}\n"));
+        lbl
+    }
+
     fn store_rax(&mut self, slot: Slot) {
         let s = self.fg(slot, 1);
         self.text.push_str(&s);
@@ -1984,6 +1990,9 @@ impl<'a> Emitter<'a> {
                                         let mut s_cmp: String = if use_const {
                                             if fits_i32(cval2) {
                                                 format!("cmpq ${cval2}, {lhs_op}\n")
+                                            } else if self.slot_reg(left_slot) >= 0 {
+                                                let lit = self.i64_lit(cval2);
+                                                format!("cmpq {lit}(%rip), {lhs_op}\n")
                                             } else {
                                                 format!("movabsq ${cval2}, %rdx\ncmpq %rdx, {lhs_op}\n")
                                             }
@@ -2513,9 +2522,9 @@ impl<'a> Emitter<'a> {
                     s.push_str(&format!("{mn} ${val}, {dreg}\n"));
                 }
             } else {
-                s.push_str(&format!("movabsq ${val}, %rdx\n"));
+                let lit = self.i64_lit(val);
                 if op == BinOp::Mul {
-                    s.push_str(&format!("imulq %rdx, {dreg}\n"));
+                    s.push_str(&format!("imulq {lit}(%rip), {dreg}\n"));
                 } else {
                     let mn = match op {
                         BinOp::Sub => "subq",
@@ -2523,7 +2532,7 @@ impl<'a> Emitter<'a> {
                         BinOp::Or => "orq",
                         _ => "addq",
                     };
-                    s.push_str(&format!("{mn} %rdx, {dreg}\n"));
+                    s.push_str(&format!("{mn} {lit}(%rip), {dreg}\n"));
                 }
             }
             self.text.push_str(&s);
@@ -2544,9 +2553,9 @@ impl<'a> Emitter<'a> {
                     s2.push_str(&format!("{mn} ${val}, %rax\n"));
                 }
             } else {
-                s2.push_str(&format!("movabsq ${val}, %rdx\n"));
+                let lit = self.i64_lit(val);
                 if op == BinOp::Mul {
-                    s2.push_str("imulq %rdx, %rax\n");
+                    s2.push_str(&format!("imulq {lit}(%rip), %rax\n"));
                 } else {
                     let mn = match op {
                         BinOp::Sub => "subq",
@@ -2554,7 +2563,7 @@ impl<'a> Emitter<'a> {
                         BinOp::Or => "orq",
                         _ => "addq",
                     };
-                    s2.push_str(&format!("{mn} %rdx, %rax\n"));
+                    s2.push_str(&format!("{mn} {lit}(%rip), %rax\n"));
                 }
             }
             s2.push_str(&self.fg(dst, 1));
@@ -2564,7 +2573,8 @@ impl<'a> Emitter<'a> {
         if fits_i32(val) {
             s2.push_str(&format!("cmpq ${val}, %rax\n"));
         } else {
-            s2.push_str(&format!("movabsq ${val}, %rdx\ncmpq %rdx, %rax\n"));
+            let lit = self.i64_lit(val);
+            s2.push_str(&format!("cmpq {lit}(%rip), %rax\n"));
         }
         let setop = match op {
             BinOp::Lt => "setl",
@@ -2619,9 +2629,9 @@ impl<'a> Emitter<'a> {
                 s.push_str(&format!("{mn} ${val}, {reg}\n"));
             }
         } else {
-            s.push_str(&format!("movabsq ${val}, %r11\n"));
+            let lit = self.i64_lit(val);
             if op == BinOp::Mul {
-                s.push_str(&format!("imulq %r11, {reg}\n"));
+                s.push_str(&format!("imulq {lit}(%rip), {reg}\n"));
             } else {
                 let mn = match op {
                     BinOp::Sub => "subq",
@@ -2629,7 +2639,7 @@ impl<'a> Emitter<'a> {
                     BinOp::Or => "orq",
                     _ => "addq",
                 };
-                s.push_str(&format!("{mn} %r11, {reg}\n"));
+                s.push_str(&format!("{mn} {lit}(%rip), {reg}\n"));
             }
         }
         self.text.push_str(&s);
@@ -2664,13 +2674,13 @@ impl<'a> Emitter<'a> {
                     _ => {}
                 }
             } else {
-                s.push_str(&format!("movabsq ${val}, %r11\n"));
+                let lit = self.i64_lit(val);
                 match op {
-                    BinOp::Add => s.push_str(&format!("addq %r11, {dreg}\n")),
-                    BinOp::Sub => s.push_str(&format!("subq %r11, {dreg}\n")),
-                    BinOp::Mul => s.push_str(&format!("imulq %r11, {dreg}\n")),
-                    BinOp::And => s.push_str(&format!("andq %r11, {dreg}\n")),
-                    _ => s.push_str(&format!("orq %r11, {dreg}\n")),
+                    BinOp::Add => s.push_str(&format!("addq {lit}(%rip), {dreg}\n")),
+                    BinOp::Sub => s.push_str(&format!("subq {lit}(%rip), {dreg}\n")),
+                    BinOp::Mul => s.push_str(&format!("imulq {lit}(%rip), {dreg}\n")),
+                    BinOp::And => s.push_str(&format!("andq {lit}(%rip), {dreg}\n")),
+                    _ => s.push_str(&format!("orq {lit}(%rip), {dreg}\n")),
                 }
             }
             self.text.push_str(&s);
@@ -2686,13 +2696,13 @@ impl<'a> Emitter<'a> {
                 _ => s2 = format!("orq ${val}, %rax\n"),
             }
         } else {
-            s2 = format!("movabsq ${val}, %r11\n");
+            let lit = self.i64_lit(val);
             match op {
-                BinOp::Add => s2.push_str("addq %r11, %rax\n"),
-                BinOp::Sub => s2.push_str("subq %r11, %rax\n"),
-                BinOp::Mul => s2.push_str("imulq %r11, %rax\n"),
-                BinOp::And => s2.push_str("andq %r11, %rax\n"),
-                _ => s2.push_str("orq %r11, %rax\n"),
+                BinOp::Add => s2 = format!("addq {lit}(%rip), %rax\n"),
+                BinOp::Sub => s2 = format!("subq {lit}(%rip), %rax\n"),
+                BinOp::Mul => s2 = format!("imulq {lit}(%rip), %rax\n"),
+                BinOp::And => s2 = format!("andq {lit}(%rip), %rax\n"),
+                _ => s2 = format!("orq {lit}(%rip), %rax\n"),
             }
         }
         s2.push_str(&self.fg(dst, 1));
