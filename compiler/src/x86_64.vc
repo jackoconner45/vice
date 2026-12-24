@@ -3902,7 +3902,19 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 let el = e_ops_label(e, elem);
                 e = el.e;
                 let eops = el.val;
-                e = e_push_text(e, fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+                let slowr = e_next_label(e, "vs_slow");
+                e = slowr.e;
+                let slow = slowr.val;
+                let doner = e_next_label(e, "vs_done");
+                e = doner.e;
+                let done = doner.val;
+                var fast = fgs[recv_in * 8 + 2] + ";cmpq   $1,(%rdi);jne " + slow + "\n" + fgs[args[0] * 8 + 3] + ";test   %rcx,%rcx;js " + slow + "\ncmp    0x10(%rdi),%rcx;jge " + slow + "\nmov    0x20(%rdi),%r8\n";
+                if (is_owned(elem)) {
+                    fast = fast + "mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je " + slow + "\nsubq   $1,(%rax)\n";
+                }
+                fast = fast + fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8,%rcx,8)\nmov    %rdi,%rax\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1] + "jmp    " + done + "\n";
+                var slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1] + done + ":\n";
+                e = e_push_text(e, fast + slow_s);
                 return e;
             }
             _ => {
