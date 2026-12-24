@@ -1428,19 +1428,39 @@ impl<'a> Emitter<'a> {
                                         has_pc = false;
                                     }
                                 }
-                                if cb_use_const {
-                                    self.emit_binary_to_reg_const("%rax", cb_op, cb_lhs, cb_val);
-                                } else {
-                                    self.emit_binary_to_reg("%rax", b.op, b.lhs, b.rhs);
+                                let mut opt_done = false;
+                                if cb_use_const && chain_has_const && is_arith_op(cb_op) && is_arith_op(chain_op2) {
+                                    let dreg_id = self.slot_reg(chain_dst);
+                                    if dreg_id >= 0 && fits_i32(cb_val) && fits_i32(chain_val2) {
+                                        let dname = Self::phys_reg(dreg_id);
+                                        let mut cs = String::new();
+                                        if self.slot_reg(cb_lhs) != dreg_id {
+                                            cs.push_str(&self.slot_load_reg(cb_lhs, dname));
+                                        }
+                                        cs.push_str(&reg_const_op_frag(dname, cb_op, cb_val));
+                                        cs.push_str(&reg_const_op_frag(dname, chain_op2, chain_val2));
+                                        self.text.push_str(&cs);
+                                        ii2 += chain_skip;
+                                        handled = true;
+                                        chain_done = true;
+                                        opt_done = true;
+                                    }
                                 }
-                                if chain_has_const {
-                                    self.emit_rax_binary_const(chain_dst, chain_op2, chain_val2);
-                                } else {
-                                    self.emit_rax_binary(chain_dst, chain_op2, chain_rhs2);
+                                if !opt_done {
+                                    if cb_use_const {
+                                        self.emit_binary_to_reg_const("%rax", cb_op, cb_lhs, cb_val);
+                                    } else {
+                                        self.emit_binary_to_reg("%rax", b.op, b.lhs, b.rhs);
+                                    }
+                                    if chain_has_const {
+                                        self.emit_rax_binary_const(chain_dst, chain_op2, chain_val2);
+                                    } else {
+                                        self.emit_rax_binary(chain_dst, chain_op2, chain_rhs2);
+                                    }
+                                    ii2 += chain_skip;
+                                    handled = true;
+                                    chain_done = true;
                                 }
-                                ii2 += chain_skip;
-                                handled = true;
-                                chain_done = true;
                             }
                         }
                         if !chain_done {
@@ -2385,11 +2405,19 @@ impl<'a> Emitter<'a> {
                     if s > 0 {
                         out.push_str(&format!("sar    ${s},%rax\n"));
                     }
-                    out.push_str("mov    %r8,%rcx\nshr    $63,%rcx\nadd    %rcx,%rax\n");
+                    out.push_str("bt     $63,%r8\nadc    $0,%rax\n");
                     if op == Rem {
-                        out.push_str(&format!(
-                            "movabsq ${d},%r11\nimulq  %r11,%rax\nmov    %r8,%rdx\nsub    %rax,%rdx\nmov    %rdx,%rax\n"
-                        ));
+                        if fits_i32(d) {
+                            out.push_str(&format!("imulq  ${d},%rax,%rax\n"));
+                        } else {
+                            out.push_str(&format!(
+                                "movabsq ${d},%r11\nimulq  %r11,%rax\n"
+                            ));
+                        }
+                        out.push_str("mov    %r8,%rdx\nsub    %rax,%rdx\n");
+                        out.push_str(&self.fg(dst, 7));
+                        self.text.push_str(&out);
+                        return;
                     }
                     self.text.push_str(&out);
                     self.store_rax(dst);
@@ -3405,6 +3433,19 @@ fn is_cmp_binop(op: BinOp) -> bool {
 
 fn is_arith_op(op: BinOp) -> bool {
     matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::And | BinOp::Or)
+}
+
+fn reg_const_op_frag(reg: &str, op: BinOp, val: i64) -> String {
+    if op == BinOp::Mul {
+        return format!("imulq ${val}, {reg}, {reg}\n");
+    }
+    let mn = match op {
+        BinOp::Sub => "subq",
+        BinOp::And => "andq",
+        BinOp::Or => "orq",
+        _ => "addq",
+    };
+    format!("{mn} ${val}, {reg}\n")
 }
 
 fn jcc_for(op: BinOp) -> &'static str {
