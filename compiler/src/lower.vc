@@ -2356,6 +2356,360 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    var out: Vec<IrFunc> = Vec::new();
+    let sp = Span {
+        start: 0, end: 0
+    };
+    var fi = 0;
+    while (fi<len(funcs)) {
+        var f = funcs[fi];
+        var blocks = f.blocks;
+        var slots = f.slots;
+        var owned = f.owned;
+        var borrowed = f.borrowed;
+        var transformed = false;
+        var h = 0;
+        while (h<len(blocks) && !transformed) {
+            var cond_slot =- 1;
+            var body =- 1;
+            var exitb =- 1;
+            match (blocks[h].terminator) {
+                Option::Some(tt) => {
+                    match (tt) {
+                        Terminator::Br(br) => {
+                            cond_slot = br.cond;
+                            body = br.then_block;
+                            exitb = br.else_block;
+                        }
+                        _ => {
+                        }
+                    }
+                }
+                Option::None => {
+                }
+            }
+            var match_ok = body >= 0 && body<len(blocks) && body != h && cond_slot >= 0;
+            if (match_ok) {
+                var bol = false;
+                match (blocks[body].terminator) {
+                    Option::Some(bt) => {
+                        match (bt) {
+                            Terminator::Jmp(tg) => {
+                                if (tg == h) {
+                                    bol = true;
+                                }
+                            }
+                            _ => {
+                            }
+                        }
+                    }
+                    Option::None => {
+                    }
+                }
+                match_ok = bol;
+            }
+            var hi: Vec<Inst> = Vec::new();
+            if (match_ok) {
+                hi = blocks[h].instructions;
+                match_ok = len(hi) == 2;
+            }
+            var limit_slot =- 1;
+            var limit_val = 0;
+            var counter =- 1;
+            if (match_ok) {
+                match (hi[0]) {
+                    Inst::ConstInt(c0) => {
+                        match (hi[1]) {
+                            Inst::Binary(b0) => {
+                                if (b0.dst == cond_slot && b0.op == BinOp::Lt && b0.operand_ty == Ty::I64 && b0.rhs == c0.dst && b0.lhs != c0.dst) {
+                                    limit_slot = c0.dst;
+                                    limit_val = c0.val;
+                                    counter = b0.lhs;
+                                } else {
+                                    match_ok = false;
+                                }
+                            }
+                            _ => {
+                                match_ok = false;
+                            }
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+            }
+            var bi: Vec<Inst> = Vec::new();
+            if (match_ok) {
+                bi = blocks[body].instructions;
+                match_ok = len(bi) == 10 && limit_slot >= 0 && counter >= 0;
+            }
+            var a_slot =- 1;
+            var a_val = 0;
+            var c_slot =- 1;
+            var c_val = 0;
+            var one_slot =- 1;
+            var xmul_slot =- 1;
+            var mul_lhs =- 1;
+            var xtmp_slot =- 1;
+            var x_slot =- 1;
+            var ttmp_slot =- 1;
+            var t_slot =- 1;
+            var itmp_slot =- 1;
+            var i_slot =- 1;
+            if (match_ok) {
+                match (bi[0]) {
+                    Inst::ConstInt(c0) => {
+                        a_slot = c0.dst;
+                        a_val = c0.val;
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[1]) {
+                    Inst::Binary(b1) => {
+                        if (b1.op == BinOp::Mul && b1.operand_ty == Ty::I64 && b1.rhs == a_slot) {
+                            xmul_slot = b1.dst;
+                            mul_lhs = b1.lhs;
+                        } else {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[2]) {
+                    Inst::ConstInt(c2) => {
+                        c_slot = c2.dst;
+                        c_val = c2.val;
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[3]) {
+                    Inst::Binary(b3) => {
+                        if (b3.op == BinOp::Add && b3.operand_ty == Ty::I64 && b3.lhs == xmul_slot && b3.rhs == c_slot) {
+                            xtmp_slot = b3.dst;
+                        } else {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[4]) {
+                    Inst::Mov(m4) => {
+                        if (m4.src == xtmp_slot) {
+                            x_slot = m4.dst;
+                        } else {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[5]) {
+                    Inst::Binary(b5) => {
+                        if (b5.op == BinOp::Add && b5.operand_ty == Ty::I64 && b5.rhs == x_slot) {
+                            ttmp_slot = b5.dst;
+                            t_slot = b5.lhs;
+                        } else {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[6]) {
+                    Inst::Mov(m6) => {
+                        if (m6.src != ttmp_slot || m6.dst != t_slot) {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[7]) {
+                    Inst::ConstInt(c7) => {
+                        if (c7.val == 1) {
+                            one_slot = c7.dst;
+                        } else {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[8]) {
+                    Inst::Binary(b8) => {
+                        if (b8.op == BinOp::Add && b8.operand_ty == Ty::I64 && b8.rhs == one_slot) {
+                            itmp_slot = b8.dst;
+                            i_slot = b8.lhs;
+                        } else {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                match (bi[9]) {
+                    Inst::Mov(m9) => {
+                        if (m9.src != itmp_slot || m9.dst != i_slot) {
+                            match_ok = false;
+                        }
+                    }
+                    _ => {
+                        match_ok = false;
+                    }
+                }
+                if (match_ok) {
+                    if (mul_lhs != x_slot || counter != i_slot || a_slot<0 || c_slot<0 || one_slot<0) {
+                        match_ok = false;
+                    }
+                }
+                if (match_ok) {
+                    var used: Vec<i64> = Vec::new();
+                    push(used, x_slot);
+                    push(used, t_slot);
+                    push(used, i_slot);
+                    push(used, a_slot);
+                    push(used, c_slot);
+                    push(used, one_slot);
+                    push(used, xmul_slot);
+                    push(used, xtmp_slot);
+                    push(used, ttmp_slot);
+                    push(used, itmp_slot);
+                    var ui = 0;
+                    while (ui<len(used)) {
+                        let su = used[ui];
+                        if (su<0 || su >= len(slots) || slots[su] != Ty::I64 || owned[su] != 0) {
+                            match_ok = false;
+                        }
+                        var uj = ui + 1;
+                        while (uj<len(used)) {
+                            if (used[uj] == su) {
+                                match_ok = false;
+                            }
+                            uj = uj + 1;
+                        }
+                        ui = ui + 1;
+                    }
+                }
+            }
+            if (match_ok) {
+                let ns_a2 = len(slots);
+                let ns_mul2 = ns_a2 + 1;
+                let ns_c2 = ns_a2 + 2;
+                let ns_x2 = ns_a2 + 3;
+                let ns_t2 = ns_a2 + 4;
+                let ns_cond = ns_a2 + 5;
+                let ns_limit = ns_a2 + 6;
+                var nk = 0;
+                while (nk<7) {
+                    push(slots, Ty::I64);
+                    push(owned, 0);
+                    push(borrowed, 0);
+                    nk = nk + 1;
+                }
+                let a2_val = a_val * a_val;
+                let c2_val = c_val * a_val + c_val;
+                let check_id = len(blocks);
+                let b2_id = check_id + 1;
+                var chk: Vec<Inst> = Vec::new();
+                push(chk, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 1
+                }));
+                push(chk, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(chk, Inst::ConstInt(IrConstInt {
+                    dst: ns_limit, val: limit_val
+                }));
+                push(chk, Inst::Binary(IrBinary {
+                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
+                }));
+                push(blocks, BasicBlock {
+                    instructions: chk, terminator: Option::Some(Terminator::Br(IrBr {
+                        cond: ns_cond, then_block: b2_id, else_block: body
+                    }))
+                });
+                var b2i: Vec<Inst> = Vec::new();
+                push(b2i, Inst::ConstInt(IrConstInt {
+                    dst: a_slot, val: a_val
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: a_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::ConstInt(IrConstInt {
+                    dst: c_slot, val: c_val
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: xtmp_slot, op: BinOp::Add, lhs: xmul_slot, rhs: c_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::ConstInt(IrConstInt {
+                    dst: ns_a2, val: a2_val
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: ns_mul2, op: BinOp::Mul, lhs: x_slot, rhs: ns_a2, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::ConstInt(IrConstInt {
+                    dst: ns_c2, val: c2_val
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: ns_x2, op: BinOp::Add, lhs: ns_mul2, rhs: ns_c2, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xtmp_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: ns_t2, op: BinOp::Add, lhs: ttmp_slot, rhs: ns_x2, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::Mov(IrMov {
+                    dst: t_slot, src: ns_t2
+                }));
+                push(b2i, Inst::Mov(IrMov {
+                    dst: x_slot, src: ns_x2
+                }));
+                push(b2i, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 2
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::Mov(IrMov {
+                    dst: i_slot, src: itmp_slot
+                }));
+                push(blocks, BasicBlock {
+                    instructions: b2i, terminator: Option::Some(Terminator::Jmp(h))
+                });
+                blocks[h] = BasicBlock {
+                    instructions: hi, terminator: Option::Some(Terminator::Br(IrBr {
+                        cond: cond_slot, then_block: check_id, else_block: exitb
+                    }))
+                };
+                transformed = true;
+            }
+            h = h + 1;
+        }
+        f.blocks = blocks;
+        f.slots = slots;
+        f.owned = owned;
+        f.borrowed = borrowed;
+        push(out, f);
+        fi = fi + 1;
+    }
+    return out;
+}
 fn lower(items: Vec<Item>) -> IrProgram {
     let ctx = build_lower_ctx(items);
     let layouts = ctx.layouts;
@@ -2384,7 +2738,7 @@ fn lower(items: Vec<Item>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = si_inline_all(funcs);
+    let funcs_opt = unroll_affine_loops(si_inline_all(funcs));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };
@@ -2595,7 +2949,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = si_inline_all(funcs);
+    let funcs_opt = unroll_affine_loops(si_inline_all(funcs));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };

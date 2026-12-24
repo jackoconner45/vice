@@ -3517,28 +3517,66 @@ impl<'a> Emitter<'a> {
             Inst::UnpackStruct { obj, offset, size, dsts } => {
                 let slow = self.next_label("unpslow");
                 let done = self.next_label("unpdone");
-                let mut s = self.slot_load_reg(*obj, "%rdx");
-                s.push_str(&format!("cmpq   $0x1,(%rdx)\njne {slow}\n"));
-                for (k, d) in dsts.iter().enumerate() {
-                    let rr = self.slot_reg(*d);
-                    if rr >= 0 {
-                        s.push_str(&format!("movq {}(%rdx), {}\n", offset + 8 * k, Self::phys_reg(rr)));
-                    } else {
-                        s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
+                let objrr = self.slot_reg(*obj);
+                let mut direct = objrr >= 0;
+                let mut same_idx: i64 = -1;
+                let mut same_count = 0usize;
+                if direct {
+                    for (k, d) in dsts.iter().enumerate() {
+                        if self.slot_reg(*d) == objrr {
+                            same_idx = k as i64;
+                            same_count += 1;
+                        }
+                    }
+                    if same_count > 1 {
+                        direct = false;
+                        same_idx = -1;
                     }
                 }
-                if *size <= 256 && (*size % 8) == 0 {
-                    s.push_str(&format!(
-                        "movq vice_free_lists+{size}(%rip), %rax\nmov    %rax,(%rdx)\nmov    %rdx,vice_free_lists+{size}(%rip)\n"
-                    ));
+                let base = if direct { Self::phys_reg(objrr) } else { "%rdx" };
+                let mut s = if direct {
+                    format!("cmpq   $0x1,({base})\njne {slow}\n")
                 } else {
-                    s.push_str(&format!(
-                        "mov    %rdx,%rdi\nmov    ${size},%rsi\ncall vice_obj_free\n"
-                    ));
+                    format!("{}cmpq   $0x1,(%rdx)\njne {slow}\n", self.slot_load_reg(*obj, "%rdx"))
+                };
+                for pass in 0..2 {
+                    for (k, d) in dsts.iter().enumerate() {
+                        if (pass == 0 && k as i64 != same_idx) || (pass == 1 && k as i64 == same_idx) {
+                            let rr = self.slot_reg(*d);
+                            if rr >= 0 {
+                                s.push_str(&format!(
+                                    "movq {}({base}), {}\n",
+                                    offset + 8 * k,
+                                    Self::phys_reg(rr)
+                                ));
+                            } else {
+                                s.push_str(&format!(
+                                    "mov    {}({base}),%rcx\n{}",
+                                    offset + 8 * k,
+                                    self.fg(*d, 4)
+                                ));
+                            }
+                        }
+                    }
+                    if pass == 0 {
+                        if *size <= 256 && (*size % 8) == 0 {
+                            s.push_str(&format!(
+                                "movq vice_free_lists+{size}(%rip), %rax\nmov    %rax,({base})\nmov    {base},vice_free_lists+{size}(%rip)\n"
+                            ));
+                        } else {
+                            s.push_str(&format!(
+                                "mov    {base},%rdi\nmov    ${size},%rsi\ncall vice_obj_free\n"
+                            ));
+                        }
+                    }
                 }
                 s.push_str(&format!("{done}:\n"));
                 self.text.push_str(&s);
-                let mut slow_s = format!("{slow}:;subq   $0x1,(%rdx)\n");
+                let mut slow_s = format!("{slow}:");
+                if direct {
+                    slow_s.push_str(&format!("mov    {base},%rdx\n"));
+                }
+                slow_s.push_str("subq   $0x1,(%rdx)\n");
                 for (k, d) in dsts.iter().enumerate() {
                     slow_s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
                     if self.cur_owned[d.idx()] {
@@ -3935,16 +3973,20 @@ impl<'a> Emitter<'a> {
                 let ri_loc = self.slot_reg(recv_in);
                 let ro_loc = self.slot_reg(recv_out);
                 let same_loc = recv_in == recv_out || (ri_loc >= 0 && ri_loc == ro_loc);
+                let base = if ri_loc >= 0 { Self::phys_reg(ri_loc) } else { "%rdi" };
+                let pre = if ri_loc >= 0 { String::new() } else { format!("{};", self.fg(recv_in, 2)) };
                 let fast_store = if same_loc {
                     String::new()
+                } else if ri_loc >= 0 {
+                    store_reg_slot(self, base, recv_out)
                 } else {
                     format!("mov    %rdi,%rax\n{}", self.fg(recv_out, 1))
                 };
                 let s = format!(
-                    "{};cmpq   $0x1,(%rdi);jne {slow};mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge {slow};mov    0x20(%rdi),%rdx;{}inc    %rcx;mov    %rcx,0x10(%rdi)\n{}jmp {done}\n{slow}:;{};leaq {eops}(%rip), %rdx;call vice_vec_push\n{}{done}:{unit_tail}",
-                    self.fg(recv_in, 2),
+                    "{pre}cmpq   $0x1,({base});jne {slow};mov    0x10({base}),%rcx;cmp    0x18({base}),%rcx;jge {slow};mov    0x20({base}),%rdx;{}inc    %rcx;mov    %rcx,0x10({base})\n{}jmp {done}\n{slow}:;{};{};leaq {eops}(%rip), %rdx;call vice_vec_push\n{}{done}:{unit_tail}",
                     elem_store,
                     fast_store,
+                    self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(recv_out, 1)
                 );
@@ -4342,7 +4384,34 @@ cmp    0x8(%rsi),%rdx;jne .Lseq_false
 cmp    $0x10,%rdx;ja .Lseq_memcmp
 lea    0x10(%rdi),%r8
 lea    0x10(%rsi),%r9
-.Lseq_w:;cmp    $0x8,%rdx
+.Lseq_w:;cmp    $0x4,%rdx
+ja     .Lseq_long
+je     .Lseq_d4b
+cmp    $0x2,%rdx
+ja     .Lseq_d3
+jb     .Lseq_d01
+movzwl (%r8),%eax
+cmpw   %ax,(%r9)
+jne    .Lseq_false
+jmp    .Lseq_true
+.Lseq_d01:;test   %rdx,%rdx
+je     .Lseq_true
+movzbl (%r8),%eax
+cmpb   %al,(%r9)
+jne    .Lseq_false
+jmp    .Lseq_true
+.Lseq_d3:;movzwl (%r8),%eax
+cmpw   %ax,(%r9)
+jne    .Lseq_false
+movzbl 2(%r8),%eax
+cmpb   %al,2(%r9)
+jne    .Lseq_false
+jmp    .Lseq_true
+.Lseq_d4b:;mov    (%r8),%eax
+cmp    (%r9),%eax
+jne    .Lseq_false
+jmp    .Lseq_true
+.Lseq_long:;cmp    $0x8,%rdx
 jb     .Lseq_d4
 mov    (%r8),%rax
 cmp    (%r9),%rax
@@ -4789,11 +4858,9 @@ dec    %rsi
 movb   $0x2d,(%rsi)
 .Li64ts_nosign:;lea    0x20(%rsp),%rdx
 sub    %rsi,%rdx
-mov    %rsi,0x28(%rsp)
-mov    %rdx,0x30(%rsp)
+mov    %rdx,%r10
 mov    %rdx,%rdi
-add    $0x11,%rdi
-add    $0x7,%rdi
+add    $0x18,%rdi
 and    $-8,%rdi
 mov    %rdi,%rcx
 shr    $3,%rcx
@@ -4812,25 +4879,27 @@ ja .Li64ts_alloc_slow
 mov    %r9,vice_pool_cur(%rip)
 movq   $1,(%rax)
 jmp .Li64ts_alloc_done
-.Li64ts_alloc_slow:;xor    %esi,%esi
+.Li64ts_alloc_slow:;push   %rsi
+push   %r10
+xor    %esi,%esi
 call   vice_obj_new
-.Li64ts_alloc_done:;
-mov    0x30(%rsp),%rcx
-mov    %rcx,0x8(%rax)
-mov    0x28(%rsp),%rsi
+pop    %r10
+pop    %rsi
+.Li64ts_alloc_done:;mov    %r10,0x8(%rax)
 lea    0x10(%rax),%rdi
-cmp    $0x8,%rcx
+cmp    $0x8,%r10
 ja .Li64ts_long
 mov    (%rsi),%rdx
 mov    %rdx,(%rdi)
-add    %rcx,%rdi
+add    %r10,%rdi
 jmp .Li64ts_nul
-.Li64ts_long:;movzbl (%rsi),%edx
+.Li64ts_long:;mov    %r10,%rcx
+.Li64ts_lcopy:;movzbl (%rsi),%edx
 mov    %dl,(%rdi)
 inc    %rsi
 inc    %rdi
 dec    %rcx
-jne .Li64ts_long
+jne .Li64ts_lcopy
 .Li64ts_nul:;movb   $0,(%rdi)
 add    $0x38,%rsp
 ret
@@ -5179,7 +5248,34 @@ cmp 0x8(%rsi), %rdx
 jne .Lvmap_ml_fnext
 lea 0x10(%rax), %rdi
 lea 0x10(%rsi), %rax
-.Lvmap_ml_fcmp_w:;cmp $0x8, %rdx
+.Lvmap_ml_fcmp_w:;cmp $0x4, %rdx
+ja .Lvmap_ml_fcmp_long
+je .Lvmap_ml_fcmp_d4b
+cmp $0x2, %rdx
+ja .Lvmap_ml_fcmp_d3
+jb .Lvmap_ml_fcmp_d01
+movzwl (%rdi), %ecx
+cmpw %cx, (%rax)
+jne .Lvmap_ml_fnext
+jmp .Lvmap_ml_ffound
+.Lvmap_ml_fcmp_d01:;test %rdx, %rdx
+je .Lvmap_ml_ffound
+movzbl (%rdi), %ecx
+cmpb %cl, (%rax)
+jne .Lvmap_ml_fnext
+jmp .Lvmap_ml_ffound
+.Lvmap_ml_fcmp_d3:;movzwl (%rdi), %ecx
+cmpw %cx, (%rax)
+jne .Lvmap_ml_fnext
+movzbl 2(%rdi), %ecx
+cmpb %cl, 2(%rax)
+jne .Lvmap_ml_fnext
+jmp .Lvmap_ml_ffound
+.Lvmap_ml_fcmp_d4b:;mov (%rdi), %ecx
+cmp (%rax), %ecx
+jne .Lvmap_ml_fnext
+jmp .Lvmap_ml_ffound
+.Lvmap_ml_fcmp_long:;cmp $0x8, %rdx
 jb .Lvmap_ml_fcmp_d4
 mov (%rdi), %rcx
 cmp (%rax), %rcx
@@ -5520,7 +5616,34 @@ cmp 0x8(%rsi), %rdx
 jne .Lvmap_mg_fnext
 lea 0x10(%rax), %rax
 lea 0x10(%rsi), %rdi
-.Lvmap_mg_fcmp_w:;cmp $0x8, %rdx
+.Lvmap_mg_fcmp_w:;cmp $0x4, %rdx
+ja .Lvmap_mg_fcmp_long
+je .Lvmap_mg_fcmp_d4b
+cmp $0x2, %rdx
+ja .Lvmap_mg_fcmp_d3
+jb .Lvmap_mg_fcmp_d01
+movzwl (%rax), %ecx
+cmpw %cx, (%rdi)
+jne .Lvmap_mg_fnext
+jmp .Lvmap_mg_ffound
+.Lvmap_mg_fcmp_d01:;test %rdx, %rdx
+je .Lvmap_mg_ffound
+movzbl (%rax), %ecx
+cmpb %cl, (%rdi)
+jne .Lvmap_mg_fnext
+jmp .Lvmap_mg_ffound
+.Lvmap_mg_fcmp_d3:;movzwl (%rax), %ecx
+cmpw %cx, (%rdi)
+jne .Lvmap_mg_fnext
+movzbl 2(%rax), %ecx
+cmpb %cl, 2(%rdi)
+jne .Lvmap_mg_fnext
+jmp .Lvmap_mg_ffound
+.Lvmap_mg_fcmp_d4b:;mov (%rax), %ecx
+cmp (%rdi), %ecx
+jne .Lvmap_mg_fnext
+jmp .Lvmap_mg_ffound
+.Lvmap_mg_fcmp_long:;cmp $0x8, %rdx
 jb .Lvmap_mg_fcmp_d4
 mov (%rax), %rcx
 cmp (%rdi), %rcx

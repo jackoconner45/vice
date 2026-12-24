@@ -4135,28 +4135,64 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             let doner = e_next_label(e, "unpdone");
             e = doner.e;
             let done = doner.val;
-            var s = slot_load_reg(e, c.obj, "%rdx");
-            s = s + "cmpq   $0x1,(%rdx)\njne " + slow + "\n";
-            var k = 0;
-            while (k<len(c.dsts)) {
-                let dd = c.dsts[k];
-                let rr = slot_reg(e, dd);
-                let off = dec_str(e, c.offset + 8 * k);
-                if (rr >= 0) {
-                    s = s + "movq " + off + "(%rdx), " + phys_reg(rr) + "\n";
-                } else {
-                    s = s + "mov    " + off + "(%rdx),%rcx\n" + fgs[dd * 8 + 4];
+            let objrr = slot_reg(e, c.obj);
+            var direct = objrr >= 0;
+            var same_idx =- 1;
+            var same_count = 0;
+            if (direct) {
+                var q = 0;
+                while (q<len(c.dsts)) {
+                    if (slot_reg(e, c.dsts[q]) == objrr) {
+                        same_idx = q;
+                        same_count = same_count + 1;
+                    }
+                    q = q + 1;
                 }
-                k = k + 1;
+                if (same_count> 1) {
+                    direct = false;
+                    same_idx =- 1;
+                }
             }
-            if (c.size <= 256 &&(c.size % 8) == 0) {
-                let z = dec_str(e, c.size);
-                s = s + "movq vice_free_lists+" + z + "(%rip), %rax\nmov    %rax,(%rdx)\nmov    %rdx,vice_free_lists+" + z + "(%rip)\n";
+            var base = "%rdx";
+            var s = "";
+            if (direct) {
+                base = phys_reg(objrr);
+                s = "cmpq   $0x1,(" + base + ")\njne " + slow + "\n";
             } else {
-                s = s + "mov    %rdx,%rdi\nmov    $" + dec_str(e, c.size) + ",%rsi\ncall vice_obj_free\n";
+                s = slot_load_reg(e, c.obj, "%rdx") + "cmpq   $0x1,(%rdx)\njne " + slow + "\n";
+            }
+            var pass = 0;
+            while (pass<2) {
+                var k = 0;
+                while (k<len(c.dsts)) {
+                    if ((pass == 0 && k != same_idx) ||(pass == 1 && k == same_idx)) {
+                        let dd = c.dsts[k];
+                        let rr = slot_reg(e, dd);
+                        let off = dec_str(e, c.offset + 8 * k);
+                        if (rr >= 0) {
+                            s = s + "movq " + off + "(" + base + "), " + phys_reg(rr) + "\n";
+                        } else {
+                            s = s + "mov    " + off + "(" + base + "),%rcx\n" + fgs[dd * 8 + 4];
+                        }
+                    }
+                    k = k + 1;
+                }
+                if (pass == 0) {
+                    if (c.size <= 256 &&(c.size % 8) == 0) {
+                        let z = dec_str(e, c.size);
+                        s = s + "movq vice_free_lists+" + z + "(%rip), %rax\nmov    %rax,(" + base + ")\nmov    " + base + ",vice_free_lists+" + z + "(%rip)\n";
+                    } else {
+                        s = s + "mov    " + base + ",%rdi\nmov    $" + dec_str(e, c.size) + ",%rsi\ncall vice_obj_free\n";
+                    }
+                }
+                pass = pass + 1;
             }
             e = e_push_text(e, s + done + ":\n");
-            var slow_s = slow + ":;subq   $0x1,(%rdx)\n";
+            var slow_s = slow + ":;";
+            if (direct) {
+                slow_s = slow_s + "mov    " + base + ",%rdx\n";
+            }
+            slow_s = slow_s + "subq   $0x1,(%rdx)\n";
             var k2 = 0;
             while (k2<len(c.dsts)) {
                 let d = c.dsts[k2];
@@ -4555,11 +4591,21 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 if (ri_loc >= 0 && ri_loc == ro_loc) {
                     same_loc = true;
                 }
+                var base = "%rdi";
+                var pre = fgs[recv_in * 8 + 2] + ";";
+                if (ri_loc >= 0) {
+                    base = phys_reg(ri_loc);
+                    pre = "";
+                }
                 var fast_store = "";
                 if (!same_loc) {
-                    fast_store = "mov    %rdi,%rax\n" + fgs[recv_out * 8 + 1];
+                    if (ri_loc >= 0) {
+                        fast_store = store_reg_slot(e, base, recv_out);
+                    } else {
+                        fast_store = "mov    %rdi,%rax\n" + fgs[recv_out * 8 + 1];
+                    }
                 }
-                var s = fgs[recv_in * 8 + 2] + ";cmpq   $0x1,(%rdi);jne " + slow + ";mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge " + slow + ";mov    0x20(%rdi),%rdx;" + elem_store + "inc    %rcx;mov    %rcx,0x10(%rdi)\n" + fast_store + "jmp " + done + "\n" + slow + ":;" + fgs[args[0] * 8 + 5] + ";leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + fgs[recv_out * 8 + 1] + done + ":" + unit_tail;
+                var s = pre + "cmpq   $0x1,(" + base + ");jne " + slow + ";mov    0x10(" + base + "),%rcx;cmp    0x18(" + base + "),%rcx;jge " + slow + ";mov    0x20(" + base + "),%rdx;" + elem_store + "inc    %rcx;mov    %rcx,0x10(" + base + ")\n" + fast_store + "jmp " + done + "\n" + slow + ":;" + fgs[recv_in * 8 + 2] + ";" + fgs[args[0] * 8 + 5] + ";leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + fgs[recv_out * 8 + 1] + done + ":" + unit_tail;
                 e = e_push_text(e, s);
                 return e;
             }
