@@ -2482,12 +2482,27 @@ impl<'a> Emitter<'a> {
         let rid_d = self.slot_reg(dst);
         let rid_l = self.slot_reg(lhs_slot);
         let arith = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::And | BinOp::Or);
-        if arith && rid_d >= 0 && rid_d == rid_l {
+        if arith && rid_d >= 0 {
             let dreg = Self::phys_reg(rid_d);
-            let mut s: String;
+            let mut s = String::new();
+            if rid_d == rid_l {
+            } else if matches!(op, BinOp::Add | BinOp::Sub)
+                && rid_l >= 0
+                && fits_i32(val)
+                && fits_i32(-val)
+            {
+                let off = if op == BinOp::Sub { -val } else { val };
+                self.text.push_str(&format!(
+                    "leaq {off}({}), {dreg}\n",
+                    Self::phys_reg(rid_l)
+                ));
+                return;
+            } else {
+                s = self.slot_load_reg(lhs_slot, dreg);
+            }
             if fits_i32(val) {
                 if op == BinOp::Mul {
-                    s = format!("imulq ${val}, {dreg}, {dreg}\n");
+                    s.push_str(&format!("imulq ${val}, {dreg}, {dreg}\n"));
                 } else {
                     let mn = match op {
                         BinOp::Sub => "subq",
@@ -2495,10 +2510,10 @@ impl<'a> Emitter<'a> {
                         BinOp::Or => "orq",
                         _ => "addq",
                     };
-                    s = format!("{mn} ${val}, {dreg}\n");
+                    s.push_str(&format!("{mn} ${val}, {dreg}\n"));
                 }
             } else {
-                s = format!("movabsq ${val}, %rdx\n");
+                s.push_str(&format!("movabsq ${val}, %rdx\n"));
                 if op == BinOp::Mul {
                     s.push_str(&format!("imulq %rdx, {dreg}\n"));
                 } else {

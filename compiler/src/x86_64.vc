@@ -3101,12 +3101,22 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
     let rid_d = slot_reg(e, dst);
     let rid_l = slot_reg(e, lhs_slot);
     let arith = op == BinOp::Add || op == BinOp::Sub || op == BinOp::Mul || op == BinOp::And || op == BinOp::Or;
-    if (arith && rid_d >= 0 && rid_d == rid_l) {
+    if (arith && rid_d >= 0) {
         let dreg = phys_reg(rid_d);
         var s = "";
+        if (rid_d == rid_l) {
+        } else if ((op == BinOp::Add || op == BinOp::Sub) && rid_l >= 0 && fits_i32(val) && fits_i32(- val)) {
+            var off = val;
+            if (op == BinOp::Sub) {
+                off =- val;
+            }
+            return e_push_text(e, "leaq " + dec_str(e, off) + "(" + phys_reg(rid_l) + "), " + dreg + "\n");
+        } else {
+            s = slot_load_reg(e, lhs_slot, dreg);
+        }
         if (fits_i32(val)) {
             if (op == BinOp::Mul) {
-                s = "imulq $" + dec_str(e, val) + ", " + dreg + ", " + dreg + "\n";
+                s = s + "imulq $" + dec_str(e, val) + ", " + dreg + ", " + dreg + "\n";
             } else {
                 var mn = "addq";
                 if (op == BinOp::Sub) {
@@ -3116,10 +3126,10 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
                 } else if (op == BinOp::Or) {
                     mn = "orq";
                 }
-                s = mn + " $" + dec_str(e, val) + ", " + dreg + "\n";
+                s = s + mn + " $" + dec_str(e, val) + ", " + dreg + "\n";
             }
         } else {
-            s = "movabsq $" + dec_str(e, val) + ", %rdx\n";
+            s = s + "movabsq $" + dec_str(e, val) + ", %rdx\n";
             if (op == BinOp::Mul) {
                 s = s + "imulq %rdx, " + dreg + "\n";
             } else {
