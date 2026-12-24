@@ -2545,7 +2545,16 @@ fn trace_block_order(blocks: Vec<BasicBlock>, entry: i64, jump_to: Vec<i64>) -> 
     var k = 0;
     while (k<n) {
         if (seen[k] == 0) {
-            push(order, k);
+            var keep = true;
+            if (jump_to[k] >= 0) {
+                let t = resolve_jmp(k, jump_to);
+                if (t >= 0 && t<n && jump_to[t]<0) {
+                    keep = false;
+                }
+            }
+            if (keep) {
+                push(order, k);
+            }
         }
         k = k + 1;
     }

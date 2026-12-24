@@ -3527,7 +3527,16 @@ fn trace_block_order(blocks: &[BasicBlock], entry: BlockId, jump_to: &[i64]) -> 
     }
     for k in 0..n {
         if !seen[k] {
-            order.push(k);
+            let mut keep = true;
+            if jump_to[k] >= 0 {
+                let t = resolve_jmp(k as i64, jump_to);
+                if t >= 0 && (t as usize) < n && jump_to[t as usize] < 0 {
+                    keep = false;
+                }
+            }
+            if keep {
+                order.push(k);
+            }
         }
     }
     order
@@ -3587,7 +3596,7 @@ impl<'a> Emitter<'a> {
         let mode_wb = self.intern("wb");
         let errmsg = self.intern("I/O error");
         let errproc = self.intern("process failed");
-        let _ = fmt_i64_dec;
+        let _ = (fmt_i64_dec, fmt_i64_print, fmt_s_print);
         let runtime = format!(
             r#"vice_scalar_dup:;mov    %rdi,%rax
 ret
@@ -3714,10 +3723,36 @@ leave
 ret
 
 vice_str_eq:;mov    0x8(%rdi),%rdx
-cmp    0x8(%rsi),%rdx;jne .Lseq_false;xor    %ecx,%ecx
+cmp    0x8(%rsi),%rdx;jne .Lseq_false
 cmp    $0x10,%rdx;ja .Lseq_memcmp
-.Lseq_loop:;cmp    %rdx,%rcx;jae .Lseq_true;movzbl 0x10(%rdi,%rcx,1),%eax
-cmp    0x10(%rsi,%rcx,1),%al;jne .Lseq_false;inc    %rcx;jmp .Lseq_loop
+lea    0x10(%rdi),%r8
+lea    0x10(%rsi),%r9
+.Lseq_w:;cmp    $0x8,%rdx
+jb     .Lseq_d4
+mov    (%r8),%rax
+cmp    (%r9),%rax
+jne    .Lseq_false
+add    $0x8,%r8
+add    $0x8,%r9
+sub    $0x8,%rdx
+jmp    .Lseq_w
+.Lseq_d4:;cmp    $0x4,%rdx
+jb     .Lseq_b
+mov    (%r8),%eax
+cmp    (%r9),%eax
+jne    .Lseq_false
+add    $0x4,%r8
+add    $0x4,%r9
+sub    $0x4,%rdx
+.Lseq_b:;test   %rdx,%rdx
+je     .Lseq_true
+.Lseq_bl:;movzbl (%r8),%eax
+cmpb   %al,(%r9)
+jne    .Lseq_false
+inc    %r8
+inc    %r9
+dec    %rdx
+jne    .Lseq_bl
 .Lseq_true:;mov    $0x1,%eax
 ret
 .Lseq_false:;xor    %eax,%eax
@@ -3815,13 +3850,45 @@ ret
 
 vice_print_i64:;push   %rbp
 mov    %rsp,%rbp
-sub    $0x20,%rsp
-mov    %rdi,-0x8(%rbp)
+sub    $0x40,%rsp
 mov    %rsi,-0x10(%rbp)
-cmpq   $0x0,-0x10(%rbp);je .Lpi_out;movq stderr@GOTPCREL(%rip), %rax;mov    (%rax),%rax;jmp .Lpi_have
-.Lpi_out:;movq stdout@GOTPCREL(%rip), %rax;mov    (%rax),%rax
-.Lpi_have:;mov    %rax,%rdi;leaq {fmt_i64_print}(%rip), %rsi;mov    -0x8(%rbp),%rdx
-xor    %eax,%eax;call fprintf@PLT;leave
+mov    %rdi,%rax
+lea    -0x20(%rbp),%rsi
+xor    %r8d,%r8d
+test   %rax,%rax
+jns    .Lpi_pos
+mov    $0x1,%r8d
+neg    %rax
+.Lpi_pos:;movabs $0xcccccccccccccccd,%r9
+.Lpi_loop:;mov    %rax,%r10
+mul    %r9
+shr    $0x3,%rdx
+lea    (%rdx,%rdx,4),%rcx
+add    %rcx,%rcx
+sub    %rcx,%r10
+add    $0x30,%r10
+dec    %rsi
+mov    %r10b,(%rsi)
+mov    %rdx,%rax
+test   %rax,%rax
+jne    .Lpi_loop
+test   %r8d,%r8d
+je     .Lpi_nosign
+dec    %rsi
+movb   $0x2d,(%rsi)
+.Lpi_nosign:;movb   $0xa,-0x20(%rbp)
+lea    -0x1f(%rbp),%rdx
+sub    %rsi,%rdx
+cmpq   $0x0,-0x10(%rbp);je .Lpi_out
+movq stderr@GOTPCREL(%rip), %rcx
+mov    (%rcx),%rcx
+jmp    .Lpi_have
+.Lpi_out:;movq stdout@GOTPCREL(%rip), %rcx
+mov    (%rcx),%rcx
+.Lpi_have:;mov    %rsi,%rdi
+mov    $0x1,%esi
+call   fwrite@PLT
+leave
 ret
 
 vice_print_f64:;push   %rbp
@@ -3840,10 +3907,26 @@ mov    %rsp,%rbp
 sub    $0x20,%rsp
 mov    %rdi,-0x8(%rbp)
 mov    %rsi,-0x10(%rbp)
-cmpq   $0x0,-0x10(%rbp);je .Lpb_out;movq stderr@GOTPCREL(%rip), %rax;mov    (%rax),%rax;jmp .Lpb_have
-.Lpb_out:;movq stdout@GOTPCREL(%rip), %rax;mov    (%rax),%rax
-.Lpb_have:;leaq {false_str}(%rip), %rdx;cmpq   $0x0,-0x8(%rbp);je .Lpb_printed;leaq {true_str}(%rip), %rdx
-.Lpb_printed:;mov    %rax,%rdi;leaq {fmt_s_print}(%rip), %rsi;xor    %eax,%eax;call fprintf@PLT;leave
+cmpq   $0x0,-0x8(%rbp);je .Lpb_false
+movl   $0x65757274,-0x20(%rbp)
+movb   $0xa,-0x1c(%rbp)
+lea    -0x20(%rbp),%rdi
+mov    $0x5,%edx
+jmp    .Lpb_emit
+.Lpb_false:;movl   $0x736c6166,-0x20(%rbp)
+movb   $0x65,-0x1c(%rbp)
+movb   $0xa,-0x1b(%rbp)
+lea    -0x20(%rbp),%rdi
+mov    $0x6,%edx
+.Lpb_emit:;mov    $0x1,%esi
+cmpq   $0x0,-0x10(%rbp);je .Lpb_out
+movq stderr@GOTPCREL(%rip), %rcx
+mov    (%rcx),%rcx
+jmp    .Lpb_have
+.Lpb_out:;movq stdout@GOTPCREL(%rip), %rcx
+mov    (%rcx),%rcx
+.Lpb_have:;call   fwrite@PLT
+leave
 ret
 
 vice_str_byte_at:;push   %rbp
@@ -4356,17 +4439,38 @@ ret
 vice_hash_str:;mov    0x8(%rdi),%rdx
 lea    0x10(%rdi),%rsi
 movabs $0xcbf29ce484222325,%rax
-test   %rdx,%rdx
-je     .Lvmap_hstr_done
-lea    (%rsi,%rdx,1),%rdx
 movabs $0x100000001b3,%rcx
-.Lvmap_hstr_loop:;movzbl (%rsi),%r8d
+.Lvmap_hstr_w:;cmp    $0x8,%rdx
+jb     .Lvmap_hstr_d4
+mov    (%rsi),%r8
+xor    %r8,%rax
+imul   %rcx,%rax
+add    $0x8,%rsi
+sub    $0x8,%rdx
+jmp    .Lvmap_hstr_w
+.Lvmap_hstr_d4:;cmp    $0x4,%rdx
+jb     .Lvmap_hstr_b
+mov    (%rsi),%r8d
+xor    %r8,%rax
+imul   %rcx,%rax
+add    $0x4,%rsi
+sub    $0x4,%rdx
+.Lvmap_hstr_b:;test   %rdx,%rdx
+je     .Lvmap_hstr_done
+.Lvmap_hstr_bl:;movzbl (%rsi),%r8d
 inc    %rsi
 xor    %r8,%rax
 imul   %rcx,%rax
-cmp    %rdx,%rsi
-jb     .Lvmap_hstr_loop
-.Lvmap_hstr_done:;ret
+dec    %rdx
+jne    .Lvmap_hstr_bl
+.Lvmap_hstr_done:;mov %rax,%r8
+shr $0x20,%r8
+xor %r8,%rax
+imul %rcx,%rax
+mov %rax,%r8
+shr $0x10,%r8
+xor %r8,%rax
+ret
 
 vice_map_lookup:
 leaq vice_hash_str(%rip), %rax
@@ -4377,17 +4481,38 @@ mov %rdx, -0x10(%rsp)
 mov 0x8(%rsi), %rdx
 lea 0x10(%rsi), %rdi
 movabs $0xcbf29ce484222325, %rax
-test %rdx, %rdx
-je .Lvmap_ml_fhash_done
-lea (%rdi,%rdx,1), %rdx
 movabs $0x100000001b3, %rcx
-.Lvmap_ml_fhash_loop:;movzbl (%rdi), %r8d
+.Lvmap_ml_fhash_w:;cmp $0x8, %rdx
+jb .Lvmap_ml_fhash_d4
+mov (%rdi), %r8
+xor %r8, %rax
+imul %rcx, %rax
+add $0x8, %rdi
+sub $0x8, %rdx
+jmp .Lvmap_ml_fhash_w
+.Lvmap_ml_fhash_d4:;cmp $0x4, %rdx
+jb .Lvmap_ml_fhash_b
+mov (%rdi), %r8d
+xor %r8, %rax
+imul %rcx, %rax
+add $0x4, %rdi
+sub $0x4, %rdx
+.Lvmap_ml_fhash_b:;test %rdx, %rdx
+je .Lvmap_ml_fhash_done
+.Lvmap_ml_fhash_bl:;movzbl (%rdi), %r8d
 inc %rdi
 xor %r8, %rax
 imul %rcx, %rax
-cmp %rdx, %rdi
-jb .Lvmap_ml_fhash_loop
-.Lvmap_ml_fhash_done:;mov -0x10(%rsp), %r8
+dec %rdx
+jne .Lvmap_ml_fhash_bl
+.Lvmap_ml_fhash_done:;mov %rax,%r8
+shr $0x20,%r8
+xor %r8,%rax
+imul %rcx,%rax
+mov %rax,%r8
+shr $0x10,%r8
+xor %r8,%rax
+mov -0x10(%rsp), %r8
 test %r8, %r8
 je .Lvmap_ml_fnoout
 mov %rax, (%r8)
@@ -4415,15 +4540,32 @@ cmp 0x8(%rsi), %rdx
 jne .Lvmap_ml_fnext
 lea 0x10(%rax), %rdi
 lea 0x10(%rsi), %rax
-test %rdx, %rdx
+.Lvmap_ml_fcmp_w:;cmp $0x8, %rdx
+jb .Lvmap_ml_fcmp_d4
+mov (%rdi), %rcx
+cmp (%rax), %rcx
+jne .Lvmap_ml_fnext
+add $0x8, %rdi
+add $0x8, %rax
+sub $0x8, %rdx
+jmp .Lvmap_ml_fcmp_w
+.Lvmap_ml_fcmp_d4:;cmp $0x4, %rdx
+jb .Lvmap_ml_fcmp_b
+mov (%rdi), %ecx
+cmp (%rax), %ecx
+jne .Lvmap_ml_fnext
+add $0x4, %rdi
+add $0x4, %rax
+sub $0x4, %rdx
+.Lvmap_ml_fcmp_b:;test %rdx, %rdx
 je .Lvmap_ml_ffound
-.Lvmap_ml_fcmp:;movzbl (%rdi), %ecx
+.Lvmap_ml_fcmp_bl:;movzbl (%rdi), %ecx
 cmpb %cl, (%rax)
 jne .Lvmap_ml_fnext
 inc %rdi
 inc %rax
 dec %rdx
-jne .Lvmap_ml_fcmp
+jne .Lvmap_ml_fcmp_bl
 jmp .Lvmap_ml_ffound
 .Lvmap_ml_fnext:;mov -0x8(%rsp), %rdi
 mov 0x48(%rdi), %rcx
@@ -4671,17 +4813,38 @@ mov %rdi, -0x10(%rsp)
 mov 0x8(%rsi), %rdx
 lea 0x10(%rsi), %rdi
 movabs $0xcbf29ce484222325, %rax
-test %rdx, %rdx
-je .Lvmap_mg_fhash_done
-lea (%rdi,%rdx,1), %rdx
 movabs $0x100000001b3, %rcx
-.Lvmap_mg_fhash_loop:;movzbl (%rdi), %r8d
+.Lvmap_mg_fhash_w:;cmp $0x8, %rdx
+jb .Lvmap_mg_fhash_d4
+mov (%rdi), %r8
+xor %r8, %rax
+imul %rcx, %rax
+add $0x8, %rdi
+sub $0x8, %rdx
+jmp .Lvmap_mg_fhash_w
+.Lvmap_mg_fhash_d4:;cmp $0x4, %rdx
+jb .Lvmap_mg_fhash_b
+mov (%rdi), %r8d
+xor %r8, %rax
+imul %rcx, %rax
+add $0x4, %rdi
+sub $0x4, %rdx
+.Lvmap_mg_fhash_b:;test %rdx, %rdx
+je .Lvmap_mg_fhash_done
+.Lvmap_mg_fhash_bl:;movzbl (%rdi), %r8d
 inc %rdi
 xor %r8, %rax
 imul %rcx, %rax
-cmp %rdx, %rdi
-jb .Lvmap_mg_fhash_loop
-.Lvmap_mg_fhash_done:;mov -0x10(%rsp), %rdi
+dec %rdx
+jne .Lvmap_mg_fhash_bl
+.Lvmap_mg_fhash_done:;mov %rax,%r8
+shr $0x20,%r8
+xor %r8,%rax
+imul %rcx,%rax
+mov %rax,%r8
+shr $0x10,%r8
+xor %r8,%rax
+mov -0x10(%rsp), %rdi
 mov 0x48(%rdi), %rcx
 test %rcx, %rcx
 je .Lvmap_mg_fnone
@@ -4706,15 +4869,32 @@ cmp 0x8(%rsi), %rdx
 jne .Lvmap_mg_fnext
 lea 0x10(%rax), %rax
 lea 0x10(%rsi), %rdi
-test %rdx, %rdx
+.Lvmap_mg_fcmp_w:;cmp $0x8, %rdx
+jb .Lvmap_mg_fcmp_d4
+mov (%rax), %rcx
+cmp (%rdi), %rcx
+jne .Lvmap_mg_fnext
+add $0x8, %rax
+add $0x8, %rdi
+sub $0x8, %rdx
+jmp .Lvmap_mg_fcmp_w
+.Lvmap_mg_fcmp_d4:;cmp $0x4, %rdx
+jb .Lvmap_mg_fcmp_b
+mov (%rax), %ecx
+cmp (%rdi), %ecx
+jne .Lvmap_mg_fnext
+add $0x4, %rax
+add $0x4, %rdi
+sub $0x4, %rdx
+.Lvmap_mg_fcmp_b:;test %rdx, %rdx
 je .Lvmap_mg_ffound
-.Lvmap_mg_fcmp:;movzbl (%rax), %ecx
+.Lvmap_mg_fcmp_bl:;movzbl (%rax), %ecx
 cmpb %cl, (%rdi)
 jne .Lvmap_mg_fnext
 inc %rax
 inc %rdi
 dec %rdx
-jne .Lvmap_mg_fcmp
+jne .Lvmap_mg_fcmp_bl
 jmp .Lvmap_mg_ffound
 .Lvmap_mg_fnext:;mov -0x10(%rsp), %rdi
 mov 0x48(%rdi), %rcx
