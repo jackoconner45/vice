@@ -1685,19 +1685,39 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                         has_pc = false;
                                     }
                                 }
-                                if (cb_use_const) {
-                                    e = emit_binary_to_reg_const(e, "%rax", cb_op, cb_lhs, cb_val);
-                                } else {
-                                    e = emit_binary_to_reg(e, "%rax", cb_op, b.lhs, b.rhs);
+                                var opt_done = false;
+                                if (cb_use_const && chain_has_const && is_arith_op(cb_op) && is_arith_op(chain_op2)) {
+                                    let dreg_id = slot_reg(e, chain_dst);
+                                    if (dreg_id >= 0 && fits_i32(cb_val) && fits_i32(chain_val2)) {
+                                        let dname = phys_reg(dreg_id);
+                                        var cs = "";
+                                        if (slot_reg(e, cb_lhs) != dreg_id) {
+                                            cs = cs + slot_load_reg(e, cb_lhs, dname);
+                                        }
+                                        cs = cs + reg_const_op_frag(e, dname, cb_op, cb_val);
+                                        cs = cs + reg_const_op_frag(e, dname, chain_op2, chain_val2);
+                                        e = e_push_text(e, cs);
+                                        ii2 = ii2 + chain_skip;
+                                        handled = true;
+                                        chain_done = true;
+                                        opt_done = true;
+                                    }
                                 }
-                                if (chain_has_const) {
-                                    e = emit_rax_binary_const(e, chain_dst, chain_op2, chain_val2);
-                                } else {
-                                    e = emit_rax_binary(e, chain_dst, chain_op2, chain_rhs2);
+                                if (!opt_done) {
+                                    if (cb_use_const) {
+                                        e = emit_binary_to_reg_const(e, "%rax", cb_op, cb_lhs, cb_val);
+                                    } else {
+                                        e = emit_binary_to_reg(e, "%rax", cb_op, b.lhs, b.rhs);
+                                    }
+                                    if (chain_has_const) {
+                                        e = emit_rax_binary_const(e, chain_dst, chain_op2, chain_val2);
+                                    } else {
+                                        e = emit_rax_binary(e, chain_dst, chain_op2, chain_rhs2);
+                                    }
+                                    ii2 = ii2 + chain_skip;
+                                    handled = true;
+                                    chain_done = true;
                                 }
-                                ii2 = ii2 + chain_skip;
-                                handled = true;
-                                chain_done = true;
                             }
                         }
                         if (!chain_done) {
@@ -2577,6 +2597,20 @@ fn reverse_cmp(op: BinOp) -> BinOp {
     }
     return op;
 }
+fn reg_const_op_frag(e: Emitter, reg: String, op: BinOp, val: i64) -> String {
+    if (op == BinOp::Mul) {
+        return "imulq $" + dec_str(e, val) + ", " + reg + ", " + reg + "\n";
+    }
+    var mn = "addq";
+    if (op == BinOp::Sub) {
+        mn = "subq";
+    } else if (op == BinOp::And) {
+        mn = "andq";
+    } else if (op == BinOp::Or) {
+        mn = "orq";
+    }
+    return mn + " $" + dec_str(e, val) + ", " + reg + "\n";
+}
 fn emit_const_int(e_in: Emitter, fg: Vec<String>, slot: i64, val: i64) -> Emitter {
     return e_push_text(e_in, "movabsq $" + dec_str(e_in, val) + ", %rax\n" + fg[slot * 8 + 1]);
 }
@@ -2974,9 +3008,14 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                 if (mg.s> 0) {
                     e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rax\n");
                 }
-                e = e_push_text(e, "mov    %r8,%rcx\nshr    $63,%rcx\nadd    %rcx,%rax\n");
+                e = e_push_text(e, "bt     $63,%r8\nadc    $0,%rax\n");
                 if (op == BinOp::Rem) {
-                    e = e_push_text(e, "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rax\nmov    %r8,%rdx\nsub    %rax,%rdx\nmov    %rdx,%rax\n");
+                    var im = "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rax\n";
+                    if (fits_i32(d)) {
+                        im = "imulq  $" + dec_str(e, d) + ",%rax,%rax\n";
+                    }
+                    e = e_push_text(e, im + "mov    %r8,%rdx\nsub    %rax,%rdx\n" + fgs[dst * 8 + 7]);
+                    return e;
                 }
                 e = e_store_rax(e, dst);
                 return e;
