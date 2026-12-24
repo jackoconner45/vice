@@ -1369,7 +1369,7 @@ impl<'a> Emitter<'a> {
         let blocks = &f.blocks;
         let nblocks = blocks.len();
         let tagrw = find_tagless_tags(f, &slots, &self.cur_tids, &self.prog.layouts);
-        let spill = find_spill_slots(f, &slots);
+        let (spill, use_counts) = find_spill_slots(f, &slots);
         let (const_valid, const_val) = function_const_slots(f, nslots);
         self.cur_const_valid = const_valid;
         self.cur_const_val = const_val;
@@ -2196,9 +2196,52 @@ impl<'a> Emitter<'a> {
                             handled = true;
                         }
                     }
+                    Inst::MakeStruct { dst, name, args } => {
+                        let di = dst.idx();
+                        if !args.is_empty() && !has_pc && di < use_counts.len() && use_counts[di] == 1 && ii2 + 1 < nins2 {
+                            if let Inst::Mov { dst: mdst, src: msrc } = &insts2[ii2 + 1] {
+                                if *msrc == *dst {
+                                    self.emit_make_struct_impl(*mdst, name, args, true);
+                                    ii2 += 2;
+                                    handled = true;
+                                }
+                            }
+                        }
+                        if !handled && !args.is_empty() && !has_pc && ii2 == nins2 - 1 {
+                            if let Some(Terminator::Ret { value: Some(v), .. }) = &b2.terminator {
+                                if *v == *dst {
+                                    self.emit_make_struct_impl(*dst, name, args, false);
+                                    self.text.push_str(&epilogue);
+                                    skip_term = true;
+                                    ii2 += 1;
+                                    handled = true;
+                                }
+                            }
+                        }
+                    }
                     Inst::MakeEnum { dst, enum_name, type_args, variant_idx, args } => {
                         let di = dst.idx();
-                        if args.is_empty() && ii2 == nins2 - 1 && !has_pc {
+                        if !args.is_empty() && !has_pc && di < use_counts.len() && use_counts[di] == 1 && ii2 + 1 < nins2 {
+                            if let Inst::Mov { dst: mdst, src: msrc } = &insts2[ii2 + 1] {
+                                if *msrc == *dst {
+                                    self.emit_make_enum_impl(*mdst, enum_name, type_args, *variant_idx, args, true);
+                                    ii2 += 2;
+                                    handled = true;
+                                }
+                            }
+                        }
+                        if !handled && !args.is_empty() && !has_pc && ii2 == nins2 - 1 {
+                            if let Some(Terminator::Ret { value: Some(v), .. }) = &b2.terminator {
+                                if *v == *dst {
+                                    self.emit_make_enum_impl(*dst, enum_name, type_args, *variant_idx, args, false);
+                                    self.text.push_str(&epilogue);
+                                    skip_term = true;
+                                    ii2 += 1;
+                                    handled = true;
+                                }
+                            }
+                        }
+                        if !handled && args.is_empty() && ii2 == nins2 - 1 && !has_pc {
                             let mut do_fuse = false;
                             if let Some(Terminator::Ret { value: Some(v), .. }) = &b2.terminator {
                                 if *v == *dst {
@@ -2935,6 +2978,132 @@ impl<'a> Emitter<'a> {
         self.store_rax(dst);
     }
 
+    fn emit_make_struct_impl(&mut self, dst: Slot, name: &str, args: &[Slot], store: bool) {
+        let ops = format!("vops_t{}", self.cur_tids[dst.idx()]);
+        let size = 16 + 8 * args.len();
+        let mut s: String;
+        if size <= 256 {
+            s = self.obj_new_fast(size as i64, &ops, true);
+        } else {
+            s = format!(
+                "{};leaq {ops}(%rip), %rsi;call vice_obj_new\n",
+                self.imm_frag(size as i64, 1)
+            );
+        }
+        for (i, a) in args.iter().enumerate() {
+            let off = 16 + 8 * i;
+            let arid = self.slot_reg(*a);
+            if arid >= 0 {
+                s.push_str(&format!("movq {}, {}(%rax)\n", Self::phys_reg(arid), off));
+            } else {
+                s.push_str(&format!(
+                    "movq {}(%rsp), %rcx\nmovq %rcx, {}(%rax)\n",
+                    self.off_strs[a.idx()], off
+                ));
+            }
+        }
+        if store {
+            let fg = self.fg(dst, 1);
+            s.push_str(&fg);
+        }
+        self.text.push_str(&s);
+        let _ = name;
+    }
+
+    fn emit_make_enum_impl(
+        &mut self,
+        dst: Slot,
+        enum_name: &str,
+        type_args: &[Ty],
+        variant_idx: usize,
+        args: &[Slot],
+        store: bool,
+    ) {
+        let id = self.cur_tids[dst.idx()];
+        let vr = self.prog.layouts.enum_variants(enum_name, type_args).unwrap_or_default();
+        let tl = self.prog.layouts.enum_tagless_info(enum_name, type_args);
+        let compact = enum_compact(enum_name);
+        let mut tail = String::new();
+        if store {
+            tail = self.fg(dst, 1);
+        }
+        if args.is_empty() {
+            let label = if tl.is_some() {
+                format!("vsingle_t{id}")
+            } else {
+                format!("vsingle_t{id}_v{variant_idx}")
+            };
+            self.text.push_str(&format!("leaq {label}(%rip), %rax\n{tail}"));
+            return;
+        }
+        let ops = format!("vops_t{id}");
+        if tl.is_some() {
+            let mut base = 8i64;
+            let mut hdr = 8i64;
+            if !compact {
+                base = 16;
+                hdr = 16;
+            }
+            let size = hdr + 8 * args.len() as i64;
+            let alloc = if size <= 256 {
+                self.obj_new_fast(size, &ops, !compact)
+            } else if compact {
+                format!("{};xor    %esi,%esi;call vice_obj_new\n", self.imm_frag(size, 1))
+            } else {
+                format!("{};leaq {ops}(%rip), %rsi;call vice_obj_new\n", self.imm_frag(size, 1))
+            };
+            let mut s = alloc;
+            for (i, a) in args.iter().enumerate() {
+                let off = base + 8 * i as i64;
+                let arid = self.slot_reg(*a);
+                if arid >= 0 {
+                    s.push_str(&format!("movq {}, {}(%rax)\n", Self::phys_reg(arid), off));
+                } else {
+                    s.push_str(&format!(
+                        "movq {}(%rsp), %rcx\nmovq %rcx, {}(%rax)\n",
+                        self.off_strs[a.idx()], off
+                    ));
+                }
+            }
+            s.push_str(&tail);
+            self.text.push_str(&s);
+            return;
+        }
+        let max_fields = vr.iter().map(|(_, fs)| fs.len()).max().unwrap_or(0);
+        let mut hdr = 16i64;
+        let mut tagoff = 8i64;
+        let mut base = 16i64;
+        if !compact {
+            hdr = 24;
+            tagoff = 16;
+            base = 24;
+        }
+        let size = hdr + 8 * max_fields as i64;
+        let alloc = if size <= 256 {
+            self.obj_new_fast(size, &ops, !compact)
+        } else if compact {
+            format!("{};xor    %esi,%esi;call vice_obj_new\n", self.imm_frag(size, 1))
+        } else {
+            format!("{};leaq {ops}(%rip), %rsi;call vice_obj_new\n", self.imm_frag(size, 1))
+        };
+        let mut s = alloc;
+        s.push_str(&format!("movq ${variant_idx}, {tagoff}(%rax)\n"));
+        for (i, a) in args.iter().enumerate() {
+            let off = base + 8 * i as i64;
+            let arid = self.slot_reg(*a);
+            if arid >= 0 {
+                s.push_str(&format!("movq {}, {}(%rax)\n", Self::phys_reg(arid), off));
+            } else {
+                s.push_str(&format!(
+                    "movq {}(%rsp), %rcx\nmovq %rcx, {}(%rax)\n",
+                    self.off_strs[a.idx()], off
+                ));
+            }
+        }
+        s.push_str(&tail);
+        self.text.push_str(&s);
+    }
+
     fn emit_inst(&mut self, inst: &Inst, skip_dup: Option<Slot>) {
         match inst {
             Inst::ConstInt { dst: __v_dst, val: __v_val } => {
@@ -3127,106 +3296,11 @@ impl<'a> Emitter<'a> {
             }
             Inst::MakeStruct { dst: __v_dst, name: __v_name, args: __v_args } => {
                 let c = ViewMakeStruct { dst: (*__v_dst).clone(), name: (*__v_name).clone(), args: (*__v_args).clone() };
-                let ops = format!("vops_t{}", self.cur_tids[c.dst.idx()]);
-                let size = 16 + 8 * c.args.len();
-                let mut s: String;
-                if size <= 256 {
-                    s = format!("{}{}", self.obj_new_fast(size as i64, &ops, true), self.fg(c.dst, 1));
-                } else {
-                    s = format!(
-                        "{};leaq {ops}(%rip), %rsi;call vice_obj_new\n{}",
-                        self.imm_frag(size as i64, 1),
-                        self.fg(c.dst, 1)
-                    );
-                }
-                let dr = self.slot_reg(c.dst);
-                let mut oreg = "%rcx".to_string();
-                if dr >= 0 {
-                    oreg = Self::phys_reg(dr).to_string();
-                } else {
-                    s.push_str("movq %rax, %rcx\n");
-                }
-                for (i, a) in c.args.iter().enumerate() {
-                    s.push_str(&obj_field_store(self, &oreg, *a, 16 + 8 * i as i64));
-                }
-                self.text.push_str(&s);
+                self.emit_make_struct_impl(c.dst, &c.name, &c.args, true);
             }
             Inst::MakeEnum { dst: __v_dst, enum_name: __v_enum_name, type_args: __v_type_args, variant_idx: __v_variant_idx, args: __v_args } => {
                 let c = ViewMakeEnum { dst: (*__v_dst).clone(), enum_name: (*__v_enum_name).clone(), type_args: (*__v_type_args).clone(), variant_idx: (*__v_variant_idx).clone(), args: (*__v_args).clone() };
-                let id = self.cur_tids[c.dst.idx()];
-                let vr = self.prog.layouts.enum_variants(&c.enum_name, &c.type_args).unwrap_or_default();
-                let tl = self.prog.layouts.enum_tagless_info(&c.enum_name, &c.type_args);
-                let compact = enum_compact(&c.enum_name);
-                if c.args.is_empty() {
-                    let label = if tl.is_some() {
-                        format!("vsingle_t{id}")
-                    } else {
-                        format!("vsingle_t{id}_v{}", c.variant_idx)
-                    };
-                    let s = format!("leaq {label}(%rip), %rax\n{}", self.fg(c.dst, 1));
-                    self.text.push_str(&s);
-                } else {
-                    let ops = format!("vops_t{id}");
-                    if let Some((_, _, _)) = tl {
-                        let mut base = 8i64;
-                        let mut hdr = 8i64;
-                        if !compact {
-                            base = 16;
-                            hdr = 16;
-                        }
-                        let size = hdr + 8 * c.args.len() as i64;
-                        let alloc = if size <= 256 {
-                            self.obj_new_fast(size, &ops, !compact)
-                        } else if compact {
-                            format!("{};xor    %esi,%esi;call vice_obj_new\n", self.imm_frag(size, 1))
-                        } else {
-                            format!("{};leaq {ops}(%rip), %rsi;call vice_obj_new\n", self.imm_frag(size, 1))
-                        };
-                        let mut s = format!("{}{}", alloc, self.fg(c.dst, 1));
-                        let dr = self.slot_reg(c.dst);
-                        let mut oreg = "%rcx".to_string();
-                        if dr >= 0 {
-                            oreg = Self::phys_reg(dr).to_string();
-                        } else {
-                            s.push_str("movq %rax, %rcx\n");
-                        }
-                        for (i, a) in c.args.iter().enumerate() {
-                            s.push_str(&obj_field_store(self, &oreg, *a, base + 8 * i as i64));
-                        }
-                        self.text.push_str(&s);
-                    } else {
-                        let max_fields = vr.iter().map(|(_, fs)| fs.len()).max().unwrap_or(0);
-                        let mut hdr = 16i64;
-                        let mut tagoff = 8i64;
-                        let mut base = 16i64;
-                        if !compact {
-                            hdr = 24;
-                            tagoff = 16;
-                            base = 24;
-                        }
-                        let size = hdr + 8 * max_fields as i64;
-                        let alloc = if size <= 256 {
-                            self.obj_new_fast(size, &ops, !compact)
-                        } else if compact {
-                            format!("{};xor    %esi,%esi;call vice_obj_new\n", self.imm_frag(size, 1))
-                        } else {
-                            format!("{};leaq {ops}(%rip), %rsi;call vice_obj_new\n", self.imm_frag(size, 1))
-                        };
-                        let mut s = format!("{}{}", alloc, self.fg(c.dst, 1));
-                        let dr = self.slot_reg(c.dst);
-                        let mut oreg = "%rcx".to_string();
-                        if dr >= 0 {
-                            oreg = Self::phys_reg(dr).to_string();
-                        } else {
-                            s.push_str("movq %rax, %rcx\n");
-                        }
-                        s.push_str(&format!("movq ${}, {}({oreg})\n", c.variant_idx, tagoff));
-                        for (i, a) in c.args.iter().enumerate() {
-                            s.push_str(&obj_field_store(self, &oreg, *a, base + 8 * i as i64));
-                        }
-                        self.text.push_str(&s);
-                    }
-                }
+                self.emit_make_enum_impl(c.dst, &c.enum_name, &c.type_args, c.variant_idx, &c.args, true);
             }
             Inst::MakeArray { dst: __v_dst, elem_ty: __v_elem_ty, elems: __v_elems } => {
                 let c = ViewMakeArray { dst: (*__v_dst).clone(), elem_ty: (*__v_elem_ty).clone(), elems: (*__v_elems).clone() };
@@ -3891,15 +3965,6 @@ fn store_reg_slot(e: &Emitter, reg: &str, slot: Slot) -> String {
         format!("movq {reg}, {}\n", Emitter::phys_reg(rid))
     } else {
         format!("movq {reg}, {}(%rsp)\n", e.off(slot))
-    }
-}
-
-fn obj_field_store(e: &Emitter, base: &str, arg: Slot, off: i64) -> String {
-    let rid = e.slot_reg(arg);
-    if rid >= 0 {
-        format!("movq {}, {off}({base})\n", Emitter::phys_reg(rid))
-    } else {
-        format!("movq {}(%rsp), %rax\nmovq %rax, {off}({base})\n", e.off(arg))
     }
 }
 
@@ -6135,7 +6200,7 @@ fn function_const_slots(f: &IrFunc, nslots: usize) -> (Vec<i64>, Vec<i64>) {
     (valid, vals)
 }
 
-fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> Vec<bool> {
+fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> (Vec<bool>, Vec<i64>) {
     let nslots = slots.len();
     let mut use_count = vec![0i64; nslots];
     let mut def_count = vec![0i64; nslots];
@@ -6279,7 +6344,7 @@ fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> Vec<bool> {
             }
         }
     }
-    spill
+    (spill, use_count)
 }
 
 struct DropInfo {
