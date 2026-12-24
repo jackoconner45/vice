@@ -187,6 +187,7 @@ pub enum Inst {
         value: Slot,
         span: Span,
     },
+    UnpackStruct { obj: Slot, offset: usize, size: usize, dsts: Vec<Slot> },
 }
 
 #[derive(Clone, Debug)]
@@ -415,6 +416,15 @@ impl IrProgram {
                             require_ty(f, *value, elem_ty)?;
                             if f.slots[dst.idx()] != f.slots[obj.idx()] {
                                 return Err(format!("`{}`: store index result type mismatch", f.name));
+                            }
+                        }
+                        Inst::UnpackStruct { obj, dsts, .. } => {
+                            check_slot(*obj, "unpack object")?;
+                            for d in dsts {
+                                check_slot(*d, "unpack field")?;
+                                if *d == *obj {
+                                    return Err(format!("`{}`: unpack field aliases object", f.name));
+                                }
                             }
                         }
                     }
@@ -680,6 +690,15 @@ fn apply_ownership(f: &IrFunc, inst: &Inst, state: &mut [bool]) -> Result<(), St
             }
             Ok(())
         }
+        Inst::UnpackStruct { obj, dsts, .. } => {
+            consume(state, f, *obj)?;
+            for &d in dsts {
+                if is_owned(&f.slots[d.idx()]) {
+                    define_owned(state, d)?;
+                }
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -712,7 +731,7 @@ impl Inst {
             | Inst::StoreField { dst, .. }
             | Inst::LoadIndex { dst, .. }
             | Inst::StoreIndex { dst, .. } => Some(*dst),
-            Inst::Drop { .. } | Inst::Print { .. } => None,
+            Inst::Drop { .. } | Inst::Print { .. } | Inst::UnpackStruct { .. } => None,
         }
     }
 }
@@ -887,10 +906,7 @@ fn si_remap_inst(inst: &Inst, slot_map: &[Slot]) -> Inst {
     }
 }
 
-fn si_inline_func(f: IrFunc) -> IrFunc {
-    if !si_qualifies(&f) {
-        return f;
-    }
+fn si_inline_func_raw(f: IrFunc) -> IrFunc {
     let orig = f;
     let orig_blocks = orig.blocks.clone();
     let n0 = orig_blocks.len();
@@ -977,10 +993,28 @@ fn si_inline_func(f: IrFunc) -> IrFunc {
     }
 }
 
+fn si_inline_second_ok(f: &IrFunc) -> bool {
+    if f.blocks.len() > 20 {
+        return false;
+    }
+    let mut ninstr = 0usize;
+    for b in &f.blocks {
+        ninstr += b.instructions.len();
+    }
+    ninstr <= 60
+}
+
 fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     let mut out = Vec::new();
     for f in funcs {
-        out.push(si_inline_func(f));
+        let mut g = f;
+        if si_qualifies(&g) {
+            g = si_inline_func_raw(g);
+            if si_inline_second_ok(&g) {
+                g = si_inline_func_raw(g);
+            }
+        }
+        out.push(g);
     }
     out
 }
@@ -1013,7 +1047,7 @@ pub fn lower(prog: &Program) -> IrProgram {
                 continue;
             }
             let mut irf = lower_func(f, &ctx, &mut lambda_counter, &mut lambdas);
-            ownership_pass(&mut irf);
+            ownership_pass(&mut irf, &layouts);
             funcs.push(irf);
         }
     }
@@ -1054,7 +1088,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
                 continue;
             }
             let mut irf = lower_func(f, &ctx, &mut lambda_counter, &mut lambdas);
-            ownership_pass(&mut irf);
+            ownership_pass(&mut irf, &layouts);
             funcs.push(irf);
         }
     }
@@ -1095,7 +1129,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
         span: Span::new(0, 0),
     };
     let mut irf = lower_func(&harness, &ctx, &mut lambda_counter, &mut lambdas);
-    ownership_pass(&mut irf);
+    ownership_pass(&mut irf, &layouts);
     funcs.push(irf);
     funcs.extend(lambdas);
     let funcs = si_inline_all(funcs);
@@ -1106,7 +1140,182 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ir
 }
 
-fn ownership_pass(f: &mut IrFunc) {
+fn unpack_size(layouts: &Layouts, ty: &Ty) -> usize {
+    match ty {
+        Ty::Struct(name, _) => {
+            if let Some(fields) = layouts.struct_fields(name) {
+                return 16 + 8 * fields.len();
+            }
+        }
+        Ty::Enum(name, args) => {
+            if let Some(variants) = layouts.enum_variants(name, args) {
+                let compact = enum_compact(name);
+                if let Some((_, _, fields)) = layouts.enum_tagless_info(name, args) {
+                    let hdr = if compact { 8 } else { 16 };
+                    return hdr + 8 * fields.len();
+                }
+                let mut max_fields = 0usize;
+                for (_, fields) in &variants {
+                    if fields.len() > max_fields {
+                        max_fields = fields.len();
+                    }
+                }
+                let hdr = if compact { 16 } else { 24 };
+                return hdr + 8 * max_fields;
+            }
+        }
+        _ => {}
+    }
+    0
+}
+
+fn inst_slot_mentioned(inst: &Inst, slot: Slot) -> bool {
+    let in_list = |v: &[Slot]| v.contains(&slot);
+    match inst {
+        Inst::ConstInt { dst, .. }
+        | Inst::ConstFloat { dst, .. }
+        | Inst::ConstBool { dst, .. }
+        | Inst::ConstUnit { dst }
+        | Inst::ConstStr { dst, .. }
+        | Inst::VecNew { dst, .. }
+        | Inst::MapNew { dst, .. } => *dst == slot,
+        Inst::Mov { dst, src } | Inst::Dup { dst, src } => *dst == slot || *src == slot,
+        Inst::Drop { slot: s } => *s == slot,
+        Inst::Unary { dst, src, .. } => *dst == slot || *src == slot,
+        Inst::Binary { dst, lhs, rhs, .. } => *dst == slot || *lhs == slot || *rhs == slot,
+        Inst::Call { dst, args, .. } => *dst == slot || in_list(args),
+        Inst::MutCall { dst, recv_in, recv_out, args, .. } => {
+            *dst == slot || *recv_in == slot || *recv_out == slot || in_list(args)
+        }
+        Inst::Print { arg, .. } => *arg == slot,
+        Inst::MakeClosure { dst, captures, .. } => *dst == slot || in_list(captures),
+        Inst::CallClosure { dst, closure, args, .. } => {
+            *dst == slot || *closure == slot || in_list(args)
+        }
+        Inst::MakeStruct { dst, args, .. } | Inst::MakeEnum { dst, args, .. } => {
+            *dst == slot || in_list(args)
+        }
+        Inst::MakeArray { dst, elems, .. } => *dst == slot || in_list(elems),
+        Inst::ArrayRepeat { dst, elem, .. } => *dst == slot || *elem == slot,
+        Inst::VecWithCapacity { dst, cap, .. } => *dst == slot || *cap == slot,
+        Inst::LoadField { dst, obj, .. } | Inst::LoadTag { dst, obj } => {
+            *dst == slot || *obj == slot
+        }
+        Inst::StoreField { dst, obj, value, .. } => {
+            *dst == slot || *obj == slot || *value == slot
+        }
+        Inst::LoadIndex { dst, obj, index, .. } => {
+            *dst == slot || *obj == slot || *index == slot
+        }
+        Inst::StoreIndex { dst, obj, index, value, .. } => {
+            *dst == slot || *obj == slot || *index == slot || *value == slot
+        }
+        Inst::UnpackStruct { obj, dsts, .. } => *obj == slot || in_list(dsts),
+    }
+}
+
+fn term_slot_mentioned(term: &Option<Terminator>, slot: Slot) -> bool {
+    match term {
+        Some(Terminator::Jmp(_)) => false,
+        Some(Terminator::Br { cond, .. }) => *cond == slot,
+        Some(Terminator::Ret { value, .. }) => match value {
+            Some(v) => *v == slot,
+            None => false,
+        },
+        Some(Terminator::Unreachable) | None => false,
+    }
+}
+
+fn rewrite_unpack_block(
+    f: &mut IrFunc,
+    bi: usize,
+    live_out: &HashSet<Slot>,
+    layouts: &Layouts,
+) {
+    let insts = f.blocks[bi].instructions.clone();
+    let mut out: Vec<Inst> = Vec::new();
+    let mut i = 0usize;
+    while i < insts.len() {
+        let mut did = false;
+        if let Inst::LoadField { obj: obj_slot, offset: base_off, .. } = &insts[i] {
+            let obj = *obj_slot;
+            let offset = *base_off;
+            let size = unpack_size(layouts, &f.slots[obj.idx()]);
+            if is_owned(&f.slots[obj.idx()]) && size > 0 && !live_out.contains(&obj) {
+                let mut clean = !term_slot_mentioned(&f.blocks[bi].terminator, obj);
+                let mut p = 0usize;
+                while p < i && clean {
+                    if inst_slot_mentioned(&insts[p], obj) {
+                        clean = false;
+                    }
+                    p += 1;
+                }
+                if clean {
+                    let mut dsts: Vec<Slot> = Vec::new();
+                    let mut moves: Vec<Inst> = Vec::new();
+                    let mut j = i;
+                    let mut scanning = true;
+                    while scanning && j < insts.len() {
+                        match &insts[j] {
+                            Inst::LoadField { obj: o2, offset: off2, dst, .. } => {
+                                if *o2 == obj
+                                    && *off2 == offset + 8 * dsts.len()
+                                    && *dst != obj
+                                    && !dsts.contains(dst)
+                                {
+                                    dsts.push(*dst);
+                                    j += 1;
+                                } else {
+                                    scanning = false;
+                                }
+                            }
+                            Inst::Mov { dst, src } => {
+                                if *dst != obj && !dsts.contains(dst) && dsts.contains(src) {
+                                    moves.push(insts[j].clone());
+                                    j += 1;
+                                } else {
+                                    scanning = false;
+                                }
+                            }
+                            _ => scanning = false,
+                        }
+                    }
+                    if dsts.is_empty() {
+                        clean = false;
+                    }
+                    let mut k = j;
+                    while k < insts.len() && clean {
+                        if inst_slot_mentioned(&insts[k], obj) {
+                            clean = false;
+                        }
+                        k += 1;
+                    }
+                    if clean {
+                        out.push(Inst::UnpackStruct { obj, offset, size, dsts });
+                        out.extend(moves);
+                        i = j;
+                        did = true;
+                    }
+                }
+            }
+        }
+        if !did {
+            out.push(insts[i].clone());
+            i += 1;
+        }
+    }
+    f.blocks[bi].instructions = out;
+}
+
+fn rewrite_unpacks(f: &mut IrFunc, live_out: &[HashSet<Slot>], layouts: &Layouts) {
+    for bi in 0..f.blocks.len() {
+        rewrite_unpack_block(f, bi, &live_out[bi], layouts);
+    }
+}
+
+fn ownership_pass(f: &mut IrFunc, layouts: &Layouts) {
+    let (_, live_out0, _) = compute_liveness(f);
+    rewrite_unpacks(f, &live_out0, layouts);
     let (live_in, live_out, after) = compute_liveness(f);
     let orig_blocks = f.blocks.len();
 
@@ -1385,6 +1594,11 @@ fn transform_inst(
                 drop_if_dead(f, *dst, live_after, &mut def_drops);
             }
         }
+        Inst::UnpackStruct { dsts, .. } => {
+            for d in dsts.iter() {
+                drop_if_dead(f, *d, live_after, &mut def_drops);
+            }
+        }
         _ => {}
     }
 
@@ -1603,6 +1817,14 @@ fn inst_use_def(f: &IrFunc, inst: &Inst) -> (Vec<Slot>, Vec<Slot>) {
             }
             if is_owned(&f.slots[dst.idx()]) {
                 defs.push(*dst);
+            }
+        }
+        Inst::UnpackStruct { obj, dsts, .. } => {
+            own_use(f, *obj, &mut uses);
+            for &d in dsts {
+                if is_owned(&f.slots[d.idx()]) {
+                    defs.push(d);
+                }
             }
         }
         _ => {}
@@ -2146,7 +2368,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                 entry,
             }
         };
-        ownership_pass(&mut irf);
+        ownership_pass(&mut irf, self.ctx.layouts);
         self.lambdas.push(irf);
         (lid, lname)
     }

@@ -329,6 +329,14 @@ fn all_inst_ud(f: &IrFunc, inst: &Inst) -> (Vec<Slot>, Vec<Slot>) {
                 defs.push(*dst);
             }
         }
+        Inst::UnpackStruct { obj, dsts, .. } => {
+            push_use(*obj);
+            for &d in dsts {
+                if f.slots[d.idx()] != Ty::F64 {
+                    defs.push(d);
+                }
+            }
+        }
     }
     (uses, defs)
 }
@@ -410,6 +418,22 @@ fn udiv_two63(ad: i64) -> (i64, i64) {
         return (q62.wrapping_mul(2).wrapping_add(1), t - ad);
     }
     (q62.wrapping_mul(2), t)
+}
+
+fn pow2_log(d: i64) -> i64 {
+    if d < 2 {
+        return -1;
+    }
+    let mut t = d;
+    let mut k = 0i64;
+    while t > 1 {
+        if t % 2 != 0 {
+            return -1;
+        }
+        t /= 2;
+        k += 1;
+    }
+    k
 }
 
 fn sdiv_magic(d: i64) -> (i64, i64, bool) {
@@ -1098,6 +1122,12 @@ impl<'a> Emitter<'a> {
                         mentions.push(*index);
                         mentions.push(*value);
                         mentions.push(*dst);
+                    }
+                    Inst::UnpackStruct { obj, dsts, .. } => {
+                        mentions.push(*obj);
+                        for d in dsts {
+                            mentions.push(*d);
+                        }
                     }
                 }
             }
@@ -2214,6 +2244,16 @@ impl<'a> Emitter<'a> {
         if rid_d >= 0 {
             let dreg = Self::phys_reg(rid_d);
             let rid_r = self.slot_reg(rhs_slot);
+            if rid_r >= 0 && Self::phys_reg(rid_r) == dreg {
+                if op == BinOp::Sub {
+                    let s = format!("subq {dreg}, %rax\nmovq %rax, {dreg}\n");
+                    self.text.push_str(&s);
+                    return;
+                }
+                let s = format!("{mn} %rax, {dreg}\n");
+                self.text.push_str(&s);
+                return;
+            }
             if op == BinOp::Add && rid_r >= 0 {
                 let s = format!("leaq (%rax,{},1), {dreg}\n", Self::phys_reg(rid_r));
                 self.text.push_str(&s);
@@ -2320,6 +2360,20 @@ impl<'a> Emitter<'a> {
             if ri < self.cur_const_valid.len() && self.cur_const_valid[ri] == 1 {
                 let d = self.cur_const_val[ri];
                 if d >= 2 {
+                    let pk = pow2_log(d);
+                    let mask = d - 1;
+                    if pk >= 0 && fits_i32(mask) {
+                        let mut out = self.fg(lhs, 0);
+                        out.push_str(&format!("mov    %rax,%r8\nsar    $63,%r8\nand    ${mask},%r8\nadd    %r8,%rax\n"));
+                        if op == BinOp::Div {
+                            out.push_str(&format!("sar    ${pk},%rax\n"));
+                        } else {
+                            out.push_str(&format!("and    ${mask},%rax\nsub    %r8,%rax\n"));
+                        }
+                        self.text.push_str(&out);
+                        self.store_rax(dst);
+                        return;
+                    }
                     let (m, s, add) = sdiv_magic(d);
                     let mut out = self.fg(lhs, 0);
                     out.push_str(&format!(
@@ -2828,6 +2882,35 @@ impl<'a> Emitter<'a> {
                 }
                 let _ = ty;
             }
+            Inst::UnpackStruct { obj, offset, size, dsts } => {
+                let slow = self.next_label("unpslow");
+                let done = self.next_label("unpdone");
+                let mut s = self.slot_load_reg(*obj, "%rdx");
+                s.push_str(&format!("subq   $0x1,(%rdx)\njne {slow}\n"));
+                for (k, d) in dsts.iter().enumerate() {
+                    s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
+                }
+                if *size <= 256 && (*size % 8) == 0 {
+                    s.push_str(&format!(
+                        "movq vice_free_lists+{size}(%rip), %rax\nmov    %rax,(%rdx)\nmov    %rdx,vice_free_lists+{size}(%rip)\n"
+                    ));
+                } else {
+                    s.push_str(&format!(
+                        "mov    %rdx,%rdi\nmov    ${size},%rsi\ncall vice_obj_free\n"
+                    ));
+                }
+                s.push_str(&format!("{done}:\n"));
+                self.text.push_str(&s);
+                let mut slow_s = format!("{slow}:;");
+                for (k, d) in dsts.iter().enumerate() {
+                    slow_s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
+                    if self.cur_owned[d.idx()] {
+                        slow_s.push_str("mov    %rcx,%rdi\naddq   $0x1,(%rdi)\n");
+                    }
+                }
+                slow_s.push_str(&format!("jmp {done}\n"));
+                self.stubs.push_str(&slow_s);
+            }
             Inst::LoadTag { dst, obj } => {
                 let ety = self.cur_slots[obj.idx()].clone();
                 let mut tl_has = false;
@@ -3240,15 +3323,32 @@ impl<'a> Emitter<'a> {
                     let id = self.tid(elem);
                     format!("vops_t{id}")
                 };
-                let s = format!(
-                    "{};{};{};leaq {eops}(%rip), %rcx;leaq {stub}(%rip), %r8;call vice_vec_set\n{}xor    %eax,%eax\n{}",
+                let slow = self.next_label("vs_slow");
+                let done = self.next_label("vs_done");
+                let mut fast = format!(
+                    "{};cmpq   $1,(%rdi);jne {slow}\n{};test   %rcx,%rcx;js {slow}\ncmp    0x10(%rdi),%rcx;jge {slow}\nmov    0x20(%rdi),%r8\n",
+                    self.fg(recv_in, 2),
+                    self.fg(args[0], 3)
+                );
+                if is_owned(elem) {
+                    fast.push_str(&format!("mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je {slow}\nsubq   $1,(%rax)\n"));
+                }
+                fast.push_str(&format!(
+                    "{}mov    %rdx,(%r8,%rcx,8)\nmov    %rdi,%rax\n{}xor    %eax,%eax\n{}jmp    {done}\n",
+                    self.fg(args[1], 6),
+                    self.fg(recv_out, 1),
+                    self.fg(dst, 1)
+                ));
+                let slow_s = format!(
+                    "{slow}:;{}{};{};leaq {eops}(%rip), %rcx;leaq {stub}(%rip), %r8;call vice_vec_set\n{}xor    %eax,%eax\n{}{done}:\n",
                     self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(args[1], 6),
                     self.fg(recv_out, 1),
                     self.fg(dst, 1)
                 );
-                self.text.push_str(&s);
+                self.text.push_str(&fast);
+                self.text.push_str(&slow_s);
             }
             ("clear", Ty::Vec(elem)) => {
                 let eops = {
