@@ -1344,35 +1344,87 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let ns_c2 = base + 2;
                 let ns_x2 = base + 3;
                 let ns_t2 = base + 4;
-                let ns_cond = base + 5;
-                let ns_limit = base + 6;
-                for _ in 0..7 {
-                    slots.push(Ty::I64);
+                let ns_a3 = base + 5;
+                let ns_c3 = base + 6;
+                let ns_x3 = base + 7;
+                let ns_a4 = base + 8;
+                let ns_c4 = base + 9;
+                let ns_x4 = base + 10;
+                let ns_cond = base + 11;
+                let ns_limit = base + 12;
+                for nk in 0..13 {
+                    if nk == 11 {
+                        slots.push(Ty::Bool);
+                    } else {
+                        slots.push(Ty::I64);
+                    }
                 }
                 let s = |i: i64| Slot(i as u32);
                 let a2_val = a_val.wrapping_mul(a_val);
                 let c2_val = c_val.wrapping_mul(a_val).wrapping_add(c_val);
-                let check_id = blocks.len();
-                let b2_id = check_id + 1;
+                let a3_val = a2_val.wrapping_mul(a_val);
+                let c3_val = c2_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a4_val = a3_val.wrapping_mul(a_val);
+                let c4_val = c3_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
+                    Inst::Binary { dst, op, lhs, rhs, operand_ty: Ty::I64, span: sp }
+                };
+                let cint = |dst: Slot, val: i64| -> Inst { Inst::ConstInt { dst, val } };
+                let mv = |dst: Slot, src: Slot| -> Inst { Inst::Mov { dst, src } };
+                let check4_id = blocks.len();
+                let b4_id = check4_id + 1;
+                let check2_id = check4_id + 2;
+                let b2_id = check4_id + 3;
+                let chk4 = vec![
+                    cint(one_slot, 3),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: chk4,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: b4_id,
+                        else_block: check2_id,
+                    }),
+                });
+                let b4i = vec![
+                    cint(a_slot, a_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, a_slot),
+                    cint(c_slot, c_val),
+                    bin(xtmp_slot, BinOp::Add, xmul_slot, c_slot),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xtmp_slot),
+                    cint(s(ns_a2), a2_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a2)),
+                    cint(s(ns_c2), c2_val),
+                    bin(s(ns_x2), BinOp::Add, xmul_slot, s(ns_c2)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, s(ns_x2)),
+                    cint(s(ns_a3), a3_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a3)),
+                    cint(s(ns_c3), c3_val),
+                    bin(s(ns_x3), BinOp::Add, xmul_slot, s(ns_c3)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, s(ns_x3)),
+                    cint(s(ns_a4), a4_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a4)),
+                    cint(s(ns_c4), c4_val),
+                    bin(s(ns_x4), BinOp::Add, xmul_slot, s(ns_c4)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, s(ns_x4)),
+                    mv(t_slot, ttmp_slot),
+                    mv(x_slot, s(ns_x4)),
+                    cint(one_slot, 4),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    mv(i_slot, itmp_slot),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: b4i,
+                    terminator: Some(Terminator::Jmp(h)),
+                });
                 let chk = vec![
-                    Inst::ConstInt { dst: one_slot, val: 1 },
-                    Inst::Binary {
-                        dst: itmp_slot,
-                        op: BinOp::Add,
-                        lhs: i_slot,
-                        rhs: one_slot,
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::ConstInt { dst: s(ns_limit), val: limit },
-                    Inst::Binary {
-                        dst: s(ns_cond),
-                        op: BinOp::Lt,
-                        lhs: itmp_slot,
-                        rhs: s(ns_limit),
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
+                    cint(one_slot, 1),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
                 ];
                 blocks.push(BasicBlock {
                     instructions: chk,
@@ -1383,70 +1435,21 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     }),
                 });
                 let b2i = vec![
-                    Inst::ConstInt { dst: a_slot, val: a_val },
-                    Inst::Binary {
-                        dst: xmul_slot,
-                        op: BinOp::Mul,
-                        lhs: x_slot,
-                        rhs: a_slot,
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::ConstInt { dst: c_slot, val: c_val },
-                    Inst::Binary {
-                        dst: xtmp_slot,
-                        op: BinOp::Add,
-                        lhs: xmul_slot,
-                        rhs: c_slot,
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::ConstInt { dst: s(ns_a2), val: a2_val },
-                    Inst::Binary {
-                        dst: s(ns_mul2),
-                        op: BinOp::Mul,
-                        lhs: x_slot,
-                        rhs: s(ns_a2),
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::ConstInt { dst: s(ns_c2), val: c2_val },
-                    Inst::Binary {
-                        dst: s(ns_x2),
-                        op: BinOp::Add,
-                        lhs: s(ns_mul2),
-                        rhs: s(ns_c2),
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::Binary {
-                        dst: ttmp_slot,
-                        op: BinOp::Add,
-                        lhs: t_slot,
-                        rhs: xtmp_slot,
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::Binary {
-                        dst: s(ns_t2),
-                        op: BinOp::Add,
-                        lhs: ttmp_slot,
-                        rhs: s(ns_x2),
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::Mov { dst: t_slot, src: s(ns_t2) },
-                    Inst::Mov { dst: x_slot, src: s(ns_x2) },
-                    Inst::ConstInt { dst: one_slot, val: 2 },
-                    Inst::Binary {
-                        dst: itmp_slot,
-                        op: BinOp::Add,
-                        lhs: i_slot,
-                        rhs: one_slot,
-                        operand_ty: Ty::I64,
-                        span: sp,
-                    },
-                    Inst::Mov { dst: i_slot, src: itmp_slot },
+                    cint(a_slot, a_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, a_slot),
+                    cint(c_slot, c_val),
+                    bin(xtmp_slot, BinOp::Add, xmul_slot, c_slot),
+                    cint(s(ns_a2), a2_val),
+                    bin(s(ns_mul2), BinOp::Mul, x_slot, s(ns_a2)),
+                    cint(s(ns_c2), c2_val),
+                    bin(s(ns_x2), BinOp::Add, s(ns_mul2), s(ns_c2)),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xtmp_slot),
+                    bin(s(ns_t2), BinOp::Add, ttmp_slot, s(ns_x2)),
+                    mv(t_slot, s(ns_t2)),
+                    mv(x_slot, s(ns_x2)),
+                    cint(one_slot, 2),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    mv(i_slot, itmp_slot),
                 ];
                 blocks.push(BasicBlock {
                     instructions: b2i,
@@ -1457,7 +1460,7 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     instructions: hi_inst,
                     terminator: Some(Terminator::Br {
                         cond: cond_slot,
-                        then_block: check_id,
+                        then_block: check4_id,
                         else_block: exitb,
                     }),
                 };
