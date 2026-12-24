@@ -303,6 +303,14 @@ operation: owned fields move out of the temporary result shell without
 reference-count increments and the bare shell is freed directly, avoiding
 duplicate/release pairs and per-field drop loops.
 
+**Evaluated and removed or deferred.** Loop-invariant constant hoisting (#2),
+canonical-loop bounds-check elimination (#4), and small-function
+inlining/`#[inline]` (#5) were measured as regressions and removed.
+Scalar-replacement escape analysis (#5) improved its benchmark and passed
+tests but changed compiler self-build codegen, so it cannot land without the
+approved stage0 baseline refresh. Full measurements and revisit conditions are
+in [optimizer experiment outcomes](../decisions/optimizer-experiments.md).
+
 ## 5. Library surface for agent workloads
 
 The largest practical gap is data interchange and text building. Proposed
@@ -345,7 +353,10 @@ collections, named and default arguments, interpolation and raw strings,
 check.
 
 **Phase C — cost-visible performance.** `borrow`, `own` and `inout` are
-implemented; the optimizer passes above remain.
+implemented, and reference-count elision for `inout` result shells is
+implemented. The other optimizer passes were evaluated and removed or deferred
+pending an approved stage0 baseline refresh; see the
+[optimizer experiment outcomes](../decisions/optimizer-experiments.md).
 
 ## 8. Open questions
 

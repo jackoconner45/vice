@@ -7,10 +7,10 @@
 
 | Workload | Vice wall (s) | C wall (s) | Wall ratio | Vice RSS (KB) | C RSS (KB) | RSS ratio | Result |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `list_sum` | 0.041 | 0.063 | 0.66x | 33152 | 33016 | 1.00x | PASS |
-| `string_build` | 0.026 | 0.028 | 0.91x | 10752 | 10744 | 1.00x | PASS |
-| `tree_fold` | 0.086 | 0.071 | 1.20x | 42752 | 34552 | 1.24x | PASS |
-| `mut_loop` | 0.102 | 0.072 | 1.43x | 9348 | 9464 | 0.99x | PASS |
+| `list_sum` | 0.025 | 0.064 | 0.39x | 25216 | 33016 | 0.76x | PASS |
+| `string_build` | 0.011 | 0.029 | 0.39x | 9076 | 10744 | 0.84x | PASS |
+| `tree_fold` | 0.046 | 0.075 | 0.62x | 34688 | 34552 | 1.00x | PASS |
+| `mut_loop` | 0.025 | 0.078 | 0.32x | 9204 | 9464 | 0.97x | PASS |
 
 Raw min/max values are in [results.json](results.json). The C baselines free their data
 explicitly (libc `malloc`/`free`/`realloc`) so they are lifecycle-equivalent to Vice's

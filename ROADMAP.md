@@ -15,11 +15,12 @@ These are proposed engineering priorities without release dates.
    rules, including branch joins, loops, repeated arguments, captures and early
    returns.
 2. **Maintain compute throughput.** Constant-divisor strength reduction and
-   scalar-loop coloring bring the pure arithmetic loop to about 1.1x C paired
-   CPU time with output parity and no compile-budget regression
+   scalar-loop coloring keep the pure arithmetic loop at 1.11x C paired CPU
+   time with output parity and no compile-budget regression
    ([native decision](docs/decisions/native.md#stage0-baseline-update-for-constant-division-and-scalar-loop-coloring)).
-   Re-record [COMPUTE.md](bench/results/COMPUTE.md) on a quiet host and keep
-   the 2.0x C ceiling as the regression gate.
+   [COMPUTE.md](bench/results/COMPUTE.md) is recorded on a quiet host; keep the
+   2.0x C ceiling as the regression gate and review the removed optimizer
+   experiments in [optimizer outcomes](docs/decisions/optimizer-experiments.md).
 3. **Expand generated and property testing.** Keep property seeds fixed, add
    ownership and multi-module generators, and minimize every failure into a
    permanent [regression fixture](tests/regression/).
