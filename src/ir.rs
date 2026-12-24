@@ -906,38 +906,40 @@ fn si_remap_inst(inst: &Inst, slot_map: &[Slot]) -> Inst {
     }
 }
 
-fn si_inline_func_raw(f: IrFunc) -> IrFunc {
-    let orig = f;
-    let orig_blocks = orig.blocks.clone();
-    let n0 = orig_blocks.len();
-    let orig_slots = orig.slots.clone();
-    let mut out_slots = orig_slots.clone();
-    let mut out_blocks = orig_blocks.clone();
+fn si_inline_with(target: &IrFunc, tmpl: &IrFunc) -> IrFunc {
+    let target_blocks = target.blocks.clone();
+    let n0 = target_blocks.len();
+    let tmpl_blocks = tmpl.blocks.clone();
+    let nt = tmpl_blocks.len();
+    let tmpl_slots = tmpl.slots.clone();
+    let tmpl_params = tmpl.params.clone();
+    let mut out_slots = target.slots.clone();
+    let mut out_blocks = target_blocks.clone();
     for bi in 0..n0 {
-        let ob = orig_blocks[bi].clone();
+        let ob = target_blocks[bi].clone();
         let mut cur_id = bi;
         let mut seg: Vec<Inst> = Vec::new();
         for inst in &ob.instructions {
             match inst {
                 Inst::Call { dst, args, .. } => {
                     let mut slot_map: Vec<Slot> = Vec::new();
-                    for s in 0..orig_slots.len() {
-                        if let Some(pi) = orig.params.iter().position(|p| p.idx() == s) {
+                    for s in 0..tmpl_slots.len() {
+                        if let Some(pi) = tmpl_params.iter().position(|p| p.idx() == s) {
                             slot_map.push(args[pi]);
                         } else {
                             slot_map.push(Slot(out_slots.len() as u32));
-                            out_slots.push(orig_slots[s].clone());
+                            out_slots.push(tmpl_slots[s].clone());
                         }
                     }
                     let cont_id = out_blocks.len();
                     out_blocks.push(BasicBlock::default());
                     let mut block_map: Vec<BlockId> = Vec::new();
-                    for _oj in 0..n0 {
+                    for _oj in 0..nt {
                         block_map.push(out_blocks.len());
                         out_blocks.push(BasicBlock::default());
                     }
-                    for oj in 0..n0 {
-                        let cb = &orig_blocks[oj];
+                    for oj in 0..nt {
+                        let cb = &tmpl_blocks[oj];
                         let mut ninsts: Vec<Inst> = Vec::new();
                         for ci in &cb.instructions {
                             ninsts.push(si_remap_inst(ci, &slot_map));
@@ -970,7 +972,7 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
                     }
                     out_blocks[cur_id] = BasicBlock {
                         instructions: seg,
-                        terminator: Some(Terminator::Jmp(block_map[orig.entry])),
+                        terminator: Some(Terminator::Jmp(block_map[tmpl.entry])),
                     };
                     seg = Vec::new();
                     cur_id = cont_id;
@@ -984,24 +986,27 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
         };
     }
     IrFunc {
-        name: orig.name,
-        params: orig.params,
-        ret: orig.ret,
+        name: target.name.clone(),
+        params: target.params.clone(),
+        ret: target.ret.clone(),
         slots: out_slots,
         blocks: out_blocks,
-        entry: orig.entry,
+        entry: target.entry,
     }
 }
 
-fn si_inline_second_ok(f: &IrFunc) -> bool {
-    if f.blocks.len() > 20 {
+fn si_inline_budget_ok(f: &IrFunc, max_blocks: usize, max_instr: usize) -> bool {
+    if f.blocks.len() > max_blocks {
         return false;
     }
     let mut ninstr = 0usize;
     for b in &f.blocks {
         ninstr += b.instructions.len();
+        if ninstr > max_instr {
+            return false;
+        }
     }
-    ninstr <= 60
+    true
 }
 
 fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
@@ -1009,9 +1014,17 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     for f in funcs {
         let mut g = f;
         if si_qualifies(&g) {
-            g = si_inline_func_raw(g);
-            if si_inline_second_ok(&g) {
-                g = si_inline_func_raw(g);
+            let tmpl = g.clone();
+            g = si_inline_with(&g, &tmpl);
+            let mut steps = 1;
+            while steps < 4 {
+                let next = si_inline_with(&g, &tmpl);
+                if !si_inline_budget_ok(&next, 256, 512) {
+                    steps = 4;
+                } else {
+                    g = next;
+                    steps += 1;
+                }
             }
         }
         out.push(g);

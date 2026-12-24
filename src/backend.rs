@@ -641,6 +641,358 @@ fn assign_slot_regs(f: &IrFunc, slots: &[Ty], weights: &[i64]) -> Vec<i64> {
     slot_regs
 }
 
+fn dead_slots(f: &IrFunc, nslots: usize) -> Vec<bool> {
+    let mut used = vec![false; nslots];
+    for b in &f.blocks {
+        for inst in &b.instructions {
+            let (uses, _) = all_inst_ud(f, inst);
+            for u in uses {
+                let i = u.idx();
+                if i < nslots {
+                    used[i] = true;
+                }
+            }
+        }
+        if let Some(term) = &b.terminator {
+            match term {
+                Terminator::Br { cond, .. } => {
+                    let i = cond.idx();
+                    if i < nslots {
+                        used[i] = true;
+                    }
+                }
+                Terminator::Ret { value: Some(v), .. } => {
+                    let i = v.idx();
+                    if i < nslots {
+                        used[i] = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    used.into_iter().map(|u| !u).collect()
+}
+
+
+fn early_param_index(params: &[Slot], slot: Slot) -> i64 {
+    for (i, p) in params.iter().enumerate() {
+        if *p == slot {
+            return i as i64;
+        }
+    }
+    -1
+}
+
+fn early_const_index(cs: &[Slot], slot: Slot) -> i64 {
+    for (i, c) in cs.iter().enumerate() {
+        if *c == slot {
+            return i as i64;
+        }
+    }
+    -1
+}
+
+fn swap_cmp_op(op: BinOp) -> BinOp {
+    match op {
+        BinOp::Lt => BinOp::Gt,
+        BinOp::Gt => BinOp::Lt,
+        BinOp::Le => BinOp::Ge,
+        BinOp::Ge => BinOp::Le,
+        _ => op,
+    }
+}
+
+fn early_ret_asm(
+    e_in: &Emitter,
+    blocks: &[BasicBlock],
+    start: usize,
+    params: &[Slot],
+    const_slots: &[Slot],
+    const_vals: &[i64],
+    slots: &[Ty],
+    allow_drop_slot: i64,
+) -> String {
+    let mut b = start;
+    let mut steps = 0;
+    while steps < 16 {
+        if b >= blocks.len() {
+            return String::new();
+        }
+        let blk = &blocks[b];
+        let ins = &blk.instructions;
+        let mut ins_ok = true;
+        for inst in ins {
+            match inst {
+                Inst::Drop { slot } => {
+                    if allow_drop_slot < 0 || slot.idx() as i64 != allow_drop_slot {
+                        ins_ok = false;
+                    }
+                }
+                _ => ins_ok = false,
+            }
+        }
+        let empty_ins = ins_ok && (ins.is_empty() || allow_drop_slot >= 0);
+        match &blk.terminator {
+            Some(Terminator::Jmp(tt)) => {
+                if !empty_ins {
+                    return String::new();
+                }
+                b = *tt;
+            }
+            Some(Terminator::Ret { value, ty }) => {
+                if *ty == Ty::F64 {
+                    return String::new();
+                }
+                if empty_ins {
+                    match value {
+                        Some(v) => {
+                            let pi = early_param_index(params, *v);
+                            if pi >= 0
+                                && pi < 6
+                                && (slots[v.idx()] == Ty::I64 || slots[v.idx()] == Ty::Bool)
+                            {
+                                return format!("movq {}, %rax\nret\n", Emitter::sysv_arg(pi as usize));
+                            }
+                            let ci = early_const_index(const_slots, *v);
+                            if ci >= 0 {
+                                return format!("movabsq ${}, %rax\nret\n", const_vals[ci as usize]);
+                            }
+                            return String::new();
+                        }
+                        None => return "xor    %eax,%eax\nret\n".to_string(),
+                    }
+                }
+                if ins.len() == 1 {
+                    match &ins[0] {
+                        Inst::MakeEnum { dst, enum_name, type_args, variant_idx, args } => {
+                            if !args.is_empty() {
+                                return String::new();
+                            }
+                            match value {
+                                Some(v) => {
+                                    if *v != *dst {
+                                        return String::new();
+                                    }
+                                }
+                                None => return String::new(),
+                            }
+                            let id = e_in.cur_tids[dst.idx()];
+                            let tl = e_in.prog.layouts.enum_tagless_info(enum_name, type_args);
+                            let label = if tl.is_some() {
+                                format!("vsingle_t{id}")
+                            } else {
+                                format!("vsingle_t{id}_v{variant_idx}")
+                            };
+                            return format!("leaq {label}(%rip), %rax\nret\n");
+                        }
+                        Inst::ConstInt { dst, val } => {
+                            if let Some(v) = value {
+                                if *v == *dst {
+                                    return format!("movabsq ${val}, %rax\nret\n");
+                                }
+                            }
+                            return String::new();
+                        }
+                        Inst::ConstUnit { dst } => {
+                            if let Some(v) = value {
+                                if v != dst {
+                                    return String::new();
+                                }
+                            }
+                            return "xor    %eax,%eax\nret\n".to_string();
+                        }
+                        _ => return String::new(),
+                    }
+                }
+                return String::new();
+            }
+            _ => return String::new(),
+        }
+        steps += 1;
+    }
+    String::new()
+}
+
+fn early_return_asm(e_in: &Emitter, f: &IrFunc, blocks: &[BasicBlock], slab: &str) -> String {
+    if blocks.len() > 16 {
+        return String::new();
+    }
+    let entry = f.entry;
+    if entry >= blocks.len() {
+        return String::new();
+    }
+    let params = &f.params;
+    let slots = &f.slots;
+    let eb = &blocks[entry];
+    let ins = &eb.instructions;
+    let mut const_slots: Vec<Slot> = Vec::new();
+    let mut const_vals: Vec<i64> = Vec::new();
+    let mut cond_slot: Option<Slot> = None;
+    let mut cop = BinOp::Add;
+    let mut lhs_slot: Option<Slot> = None;
+    let mut rhs_slot: Option<Slot> = None;
+    let mut bin_ty = Ty::I64;
+    let mut nbin = 0;
+    let mut tag_slot: Option<Slot> = None;
+    let mut tag_obj: Option<Slot> = None;
+    let mut has_tag = false;
+    for inst in ins {
+        match inst {
+            Inst::LoadTag { dst, obj } => {
+                if tag_slot.is_some() {
+                    return String::new();
+                }
+                tag_slot = Some(*dst);
+                tag_obj = Some(*obj);
+                has_tag = true;
+            }
+            Inst::ConstInt { dst, val } => {
+                const_slots.push(*dst);
+                const_vals.push(*val);
+            }
+            Inst::ConstBool { dst, val } => {
+                const_slots.push(*dst);
+                const_vals.push(if *val { 1 } else { 0 });
+            }
+            Inst::Binary { dst, op, lhs, rhs, operand_ty, .. } => {
+                if !is_cmp_binop(*op) || (*operand_ty != Ty::I64 && *operand_ty != Ty::Bool) {
+                    return String::new();
+                }
+                cond_slot = Some(*dst);
+                cop = *op;
+                lhs_slot = Some(*lhs);
+                rhs_slot = Some(*rhs);
+                bin_ty = operand_ty.clone();
+                nbin += 1;
+            }
+            _ => return String::new(),
+        }
+    }
+    if nbin != 1 {
+        return String::new();
+    }
+    let cond_slot = match cond_slot {
+        Some(c) => c,
+        None => return String::new(),
+    };
+    let (then_b, else_b) = match &eb.terminator {
+        Some(Terminator::Br { cond, then_block, else_block }) => {
+            if *cond != cond_slot {
+                return String::new();
+            }
+            (*then_block, *else_block)
+        }
+        _ => return String::new(),
+    };
+    let lhs_slot = lhs_slot.unwrap();
+    let rhs_slot = rhs_slot.unwrap();
+    let mut tag_ok = false;
+    let mut singleton_then = false;
+    let mut tag_tid = 0usize;
+    let mut tag_param: i64 = -1;
+    if let (true, Some(tslot), Some(tobj)) = (has_tag, tag_slot, tag_obj) {
+        if tobj.idx() < slots.len() {
+            let other_slot = if lhs_slot == tslot && rhs_slot != tslot {
+                Some(rhs_slot)
+            } else if rhs_slot == tslot && lhs_slot != tslot {
+                Some(lhs_slot)
+            } else {
+                None
+            };
+            if let Some(os) = other_slot {
+                let cidx = early_const_index(&const_slots, os);
+                if cidx >= 0 && (cop == BinOp::Eq || cop == BinOp::Ne) {
+                    let cval = const_vals[cidx as usize];
+                    if let Ty::Enum(nm, ta) = &slots[tobj.idx()] {
+                        if let Some((unit, _, _)) = e_in.prog.layouts.enum_tagless_info(nm, ta) {
+                            tag_ok = true;
+                            tag_tid = e_in.cur_tids[tobj.idx()];
+                            tag_param = early_param_index(params, tobj);
+                            if cop == BinOp::Eq {
+                                singleton_then = cval == unit as i64;
+                            } else {
+                                singleton_then = cval != unit as i64;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let then_allow = if tag_ok && singleton_then { tag_obj.unwrap().idx() as i64 } else { -1 };
+    let else_allow = if tag_ok && !singleton_then { tag_obj.unwrap().idx() as i64 } else { -1 };
+    let then_asm = early_ret_asm(e_in, blocks, then_b, params, &const_slots, &const_vals, slots, then_allow);
+    let else_asm = early_ret_asm(e_in, blocks, else_b, params, &const_slots, &const_vals, slots, else_allow);
+    let fast_then;
+    let ret_asm = if !then_asm.is_empty() {
+        fast_then = true;
+        then_asm
+    } else if !else_asm.is_empty() {
+        fast_then = false;
+        else_asm
+    } else {
+        return String::new();
+    };
+    if tag_ok {
+        if tag_param < 0 || tag_param >= 6 {
+            return String::new();
+        }
+        let fast_singleton = fast_then == singleton_then;
+        let jt = if fast_singleton { "jne" } else { "je" };
+        return format!(
+            "leaq vsingle_t{tag_tid}(%rip), %r10\ncmpq %r10, {}\n{jt} .L{slab}_pro\n{ret_asm}.L{slab}_pro:\n",
+            Emitter::sysv_arg(tag_param as usize)
+        );
+    }
+    if lhs_slot.idx() >= slots.len() || slots[lhs_slot.idx()] != bin_ty {
+        return String::new();
+    }
+    if rhs_slot.idx() >= slots.len() || slots[rhs_slot.idx()] != bin_ty {
+        return String::new();
+    }
+    let lp = early_param_index(params, lhs_slot);
+    let rp = early_param_index(params, rhs_slot);
+    let lc = early_const_index(&const_slots, lhs_slot);
+    let rc = early_const_index(&const_slots, rhs_slot);
+    let l_ok = (lp >= 0 && lp < 6) || lc >= 0;
+    let r_ok = (rp >= 0 && rp < 6) || rc >= 0;
+    if !l_ok || !r_ok {
+        return String::new();
+    }
+    let cmp_asm;
+    let mut test_op = cop;
+    if lp >= 0 && rp >= 0 {
+        cmp_asm = format!(
+            "cmpq {}, {}\n",
+            Emitter::sysv_arg(rp as usize),
+            Emitter::sysv_arg(lp as usize)
+        );
+    } else if lp >= 0 && rc >= 0 {
+        let rv = const_vals[rc as usize];
+        if fits_i32(rv) {
+            cmp_asm = format!("cmpq ${rv}, {}\n", Emitter::sysv_arg(lp as usize));
+        } else {
+            cmp_asm = format!("movabsq ${rv}, %r10\ncmpq %r10, {}\n", Emitter::sysv_arg(lp as usize));
+        }
+    } else if lc >= 0 && rp >= 0 {
+        let lv = const_vals[lc as usize];
+        test_op = swap_cmp_op(cop);
+        if fits_i32(lv) {
+            cmp_asm = format!("cmpq ${lv}, {}\n", Emitter::sysv_arg(rp as usize));
+        } else {
+            cmp_asm = format!("movabsq ${lv}, %r10\ncmpq %r10, {}\n", Emitter::sysv_arg(rp as usize));
+        }
+    } else {
+        return String::new();
+    }
+    let mut j = jcc_for(test_op);
+    if fast_then {
+        j = inv_jcc_for(test_op);
+    }
+    format!("{cmp_asm}{j} .L{slab}_pro\n{ret_asm}.L{slab}_pro:\n")
+}
+
 struct Emitter<'a> {
     prog: &'a IrProgram,
     src: &'a str,
@@ -662,6 +1014,7 @@ struct Emitter<'a> {
     cur_regs: Vec<i64>,
     cur_const_valid: Vec<i64>,
     cur_const_val: Vec<i64>,
+    cur_dead: Vec<bool>,
 }
 
 impl<'a> Emitter<'a> {
@@ -687,6 +1040,7 @@ impl<'a> Emitter<'a> {
             cur_regs: Vec::new(),
             cur_const_valid: Vec::new(),
             cur_const_val: Vec::new(),
+            cur_dead: Vec::new(),
         };
         // String is always type id 0; runtime helpers reference its ops/type functions.
         e.register_ty(&Ty::String);
@@ -954,22 +1308,24 @@ impl<'a> Emitter<'a> {
         let l2 = self.next_label("onp");
         let l3 = self.next_label("ond");
         let idx = (size / 8) * 8;
-        let mut s = "leaq vice_free_lists(%rip), %r8\n".to_string();
+        let mut s = String::new();
         if has_ops {
             s.push_str(&format!("leaq {ops}(%rip), %rsi\n"));
         }
         s.push_str(&format!(
-            "movq   {idx}(%r8), %rax\ntest   %rax, %rax\nje {l1}\nmov    (%rax), %rdx\nmov    %rdx, {idx}(%r8)\nmovq   $1, (%rax)\n"
+            "movq vice_pool_cur(%rip), %rax\nlea {size}(%rax), %rdx\ncmp vice_pool_end(%rip), %rdx\nja {l1}\nmov %rdx, vice_pool_cur(%rip)\nmovq $1, (%rax)\n"
         ));
         if has_ops {
             s.push_str("mov    %rsi, 8(%rax)\n");
         }
-        s.push_str(&format!("jmp {l3}\n{l1}:;mov vice_pool_cur(%rip), %rax\nlea {size}(%rax), %rdx\ncmp vice_pool_end(%rip), %rdx\nja {l2}\nmov %rdx, vice_pool_cur(%rip)\nmovq $1, (%rax)\n"));
-        if has_ops {
-            s.push_str("mov    %rsi, 8(%rax)\n");
-        }
         s.push_str(&format!("{l3}:\n"));
-        let mut slow = format!("{l2}:;");
+        let mut slow = format!(
+            "{l1}:;movq   vice_free_lists+{idx}(%rip), %rax\ntest   %rax, %rax\nje {l2}\nmov    (%rax), %rdx\nmov    %rdx, vice_free_lists+{idx}(%rip)\nmovq   $1, (%rax)\n"
+        );
+        if has_ops {
+            slow.push_str("mov    %rsi, 8(%rax)\n");
+        }
+        slow.push_str(&format!("jmp {l3}\n{l2}:;"));
         if !has_ops {
             slow.push_str("xor    %esi,%esi\n");
         }
@@ -1020,6 +1376,7 @@ impl<'a> Emitter<'a> {
         let (const_valid, const_val) = function_const_slots(f, nslots);
         self.cur_const_valid = const_valid;
         self.cur_const_val = const_val;
+        self.cur_dead = dead_slots(f, nslots);
         let mut mentions: Vec<Slot> = Vec::new();
         for b in blocks {
             for inst in &b.instructions {
@@ -1209,9 +1566,13 @@ impl<'a> Emitter<'a> {
         self.off_frags = fgs;
         let label = mangle_fn(&f.name);
         let slab = fid.to_string();
-        self.text.push_str(&format!(
-            ".p2align 4\n{label}:\nsubq ${frame}, %rsp\n"
-        ));
+        let early = early_return_asm(self, f, blocks, &slab);
+        if !early.is_empty() {
+            self.text.push_str(&format!(".p2align 4\n{label}:\n{early}"));
+        } else {
+            self.text.push_str(&format!(".p2align 4\n{label}:\n"));
+        }
+        self.text.push_str(&format!("subq ${frame}, %rsp\n"));
         for ri in 0..reg_count {
             let save_off = 8 * ri;
             let s = format!(
@@ -1292,6 +1653,37 @@ impl<'a> Emitter<'a> {
                         pc_val = c.val;
                         ii2 += 1;
                         handled = true;
+                    }
+                    Inst::Unary { dst, op, src, operand_ty } => {
+                        if *op == UnOp::Not && *operand_ty == Ty::Bool && ii2 == nins2 - 1 {
+                            if let Some(Terminator::Br { cond, then_block, else_block }) = &b2.terminator {
+                                if *cond == *dst && !is_owned(&slots[dst.idx()]) {
+                                    if has_pc {
+                                        self.emit_const_int(pc_slot, pc_val);
+                                        has_pc = false;
+                                    }
+                                    let br_then = resolve_jmp(*then_block as i64, &jump_to);
+                                    let br_else = resolve_jmp(*else_block as i64, &jump_to);
+                                    let sr0 = self.slot_reg(*src);
+                                    let mut ts = if sr0 >= 0 {
+                                        format!("testq {}, {}\n", Self::phys_reg(sr0), Self::phys_reg(sr0))
+                                    } else {
+                                        format!("cmpq $0, {}(%rsp)\n", self.off(*src))
+                                    };
+                                    if br_then == nextb {
+                                        ts.push_str(&format!("jne .L{slab}_b{br_else}\n"));
+                                    } else if br_else == nextb {
+                                        ts.push_str(&format!("je .L{slab}_b{br_then}\n"));
+                                    } else {
+                                        ts.push_str(&format!("je .L{slab}_b{br_then}\njmp .L{slab}_b{br_else}\n"));
+                                    }
+                                    self.text.push_str(&ts);
+                                    skip_term = true;
+                                    handled = true;
+                                    ii2 += 1;
+                                }
+                            }
+                        }
                     }
                     Inst::Binary { dst: __v_dst, op: __v_op, lhs: __v_lhs, rhs: __v_rhs, operand_ty: __v_operand_ty, span: __v_span } => {
                         let b = ViewBinary { dst: (*__v_dst).clone(), op: (*__v_op).clone(), lhs: (*__v_lhs).clone(), rhs: (*__v_rhs).clone(), operand_ty: (*__v_operand_ty).clone(), span: (*__v_span).clone() };
@@ -1635,7 +2027,15 @@ impl<'a> Emitter<'a> {
                                             }
                                         }
                                         if !did_fold {
-                                            if has_pc {
+                                            let mut keep_const = false;
+                                            if has_pc && b.operand_ty == Ty::I64 && matches!(b.op, BinOp::Div | BinOp::Rem) && b.rhs == pc_slot && b.lhs != pc_slot && pc_val >= 2 {
+                                                let pi = pc_slot.idx();
+                                                if pi < self.cur_const_valid.len() && self.cur_const_valid[pi] == 1 && self.cur_const_val[pi] == pc_val {
+                                                    keep_const = true;
+                                                    has_pc = false;
+                                                }
+                                            }
+                                            if !keep_const && has_pc {
                                                 self.emit_const_int(pc_slot, pc_val);
                                                 has_pc = false;
                                             }
@@ -2414,8 +2814,8 @@ impl<'a> Emitter<'a> {
                                 "movabsq ${d},%r11\nimulq  %r11,%rax\n"
                             ));
                         }
-                        out.push_str("mov    %r8,%rdx\nsub    %rax,%rdx\n");
-                        out.push_str(&self.fg(dst, 7));
+                        out.push_str("sub    %rax,%r8\n");
+                        out.push_str(&store_reg_slot(self, "%r8", dst));
                         self.text.push_str(&out);
                         return;
                     }
@@ -2526,6 +2926,9 @@ impl<'a> Emitter<'a> {
                 self.text.push_str(&s);
             }
             Inst::ConstUnit { dst } => {
+                if self.cur_dead.get(dst.idx()).copied().unwrap_or(false) {
+                    return;
+                }
                 let s = format!("xor    %eax,%eax\n{}", self.fg(*dst, 1));
                 self.text.push_str(&s);
             }
@@ -2547,7 +2950,15 @@ impl<'a> Emitter<'a> {
                     same = self.off_vals[src.idx()] == self.off_vals[dst.idx()];
                 }
                 if !same {
-                    let s = format!("{}{}", self.fg(*src, 0), self.fg(*dst, 1));
+                    let s = if rs >= 0 && rd >= 0 {
+                        format!("movq {}, {}\n", Self::phys_reg(rs), Self::phys_reg(rd))
+                    } else if rs >= 0 && rd < 0 {
+                        format!("movq {}, {}(%rsp)\n", Self::phys_reg(rs), self.off(*dst))
+                    } else if rs < 0 && rd >= 0 {
+                        format!("movq {}(%rsp), {}\n", self.off(*src), Self::phys_reg(rd))
+                    } else {
+                        format!("{}{}", self.fg(*src, 0), self.fg(*dst, 1))
+                    };
                     self.text.push_str(&s);
                 }
             }
@@ -2697,13 +3108,15 @@ impl<'a> Emitter<'a> {
                         self.fg(c.dst, 1)
                     );
                 }
+                let dr = self.slot_reg(c.dst);
+                let mut oreg = "%rcx".to_string();
+                if dr >= 0 {
+                    oreg = Self::phys_reg(dr).to_string();
+                } else {
+                    s.push_str("movq %rax, %rcx\n");
+                }
                 for (i, a) in c.args.iter().enumerate() {
-                    s.push_str(&format!(
-                        "{};{}{}",
-                        self.fg(*a, 0),
-                        self.fg(c.dst, 3),
-                        self.fld_frag(16 + 8 * i as i64, 4)
-                    ));
+                    s.push_str(&obj_field_store(self, &oreg, *a, 16 + 8 * i as i64));
                 }
                 self.text.push_str(&s);
             }
@@ -2739,13 +3152,15 @@ impl<'a> Emitter<'a> {
                             format!("{};leaq {ops}(%rip), %rsi;call vice_obj_new\n", self.imm_frag(size, 1))
                         };
                         let mut s = format!("{}{}", alloc, self.fg(c.dst, 1));
+                        let dr = self.slot_reg(c.dst);
+                        let mut oreg = "%rcx".to_string();
+                        if dr >= 0 {
+                            oreg = Self::phys_reg(dr).to_string();
+                        } else {
+                            s.push_str("movq %rax, %rcx\n");
+                        }
                         for (i, a) in c.args.iter().enumerate() {
-                            s.push_str(&format!(
-                                "{};{}{}",
-                                self.fg(*a, 0),
-                                self.fg(c.dst, 3),
-                                self.fld_frag(base + 8 * i as i64, 4)
-                            ));
+                            s.push_str(&obj_field_store(self, &oreg, *a, base + 8 * i as i64));
                         }
                         self.text.push_str(&s);
                     } else {
@@ -2766,21 +3181,17 @@ impl<'a> Emitter<'a> {
                         } else {
                             format!("{};leaq {ops}(%rip), %rsi;call vice_obj_new\n", self.imm_frag(size, 1))
                         };
-                        let mut s = format!(
-                            "{}{}{};movq ${}, {}(%rcx)\n",
-                            alloc,
-                            self.fg(c.dst, 1),
-                            self.fg(c.dst, 3),
-                            c.variant_idx,
-                            tagoff
-                        );
+                        let mut s = format!("{}{}", alloc, self.fg(c.dst, 1));
+                        let dr = self.slot_reg(c.dst);
+                        let mut oreg = "%rcx".to_string();
+                        if dr >= 0 {
+                            oreg = Self::phys_reg(dr).to_string();
+                        } else {
+                            s.push_str("movq %rax, %rcx\n");
+                        }
+                        s.push_str(&format!("movq ${}, {}({oreg})\n", c.variant_idx, tagoff));
                         for (i, a) in c.args.iter().enumerate() {
-                            s.push_str(&format!(
-                                "{};{}{}",
-                                self.fg(*a, 0),
-                                self.fg(c.dst, 3),
-                                self.fld_frag(base + 8 * i as i64, 4)
-                            ));
+                            s.push_str(&obj_field_store(self, &oreg, *a, base + 8 * i as i64));
                         }
                         self.text.push_str(&s);
                     }
@@ -2914,7 +3325,7 @@ impl<'a> Emitter<'a> {
                 let slow = self.next_label("unpslow");
                 let done = self.next_label("unpdone");
                 let mut s = self.slot_load_reg(*obj, "%rdx");
-                s.push_str(&format!("subq   $0x1,(%rdx)\njne {slow}\n"));
+                s.push_str(&format!("cmpq   $0x1,(%rdx)\njne {slow}\n"));
                 for (k, d) in dsts.iter().enumerate() {
                     s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
                 }
@@ -2929,7 +3340,7 @@ impl<'a> Emitter<'a> {
                 }
                 s.push_str(&format!("{done}:\n"));
                 self.text.push_str(&s);
-                let mut slow_s = format!("{slow}:;");
+                let mut slow_s = format!("{slow}:;subq   $0x1,(%rdx)\n");
                 for (k, d) in dsts.iter().enumerate() {
                     slow_s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
                     if self.cur_owned[d.idx()] {
@@ -3301,7 +3712,14 @@ impl<'a> Emitter<'a> {
         span: crate::Span,
         dst_tid: usize,
     ) {
-        let _ = ret_ty;
+        let mut unit_out = format!("xor    %eax,%eax\n{}", self.fg(dst, 1));
+        if ret_ty == &Ty::Unit && self.cur_dead.get(dst.idx()).copied().unwrap_or(false) {
+            unit_out.clear();
+        }
+        let mut unit_tail = "\n".to_string();
+        if !unit_out.is_empty() {
+            unit_tail = format!(";{unit_out}");
+        }
         match (op, recv_ty) {
             ("push", Ty::Vec(elem)) => {
                 let eops = {
@@ -3325,13 +3743,12 @@ impl<'a> Emitter<'a> {
                     format!("mov    %rdi,%rax\n{}", self.fg(recv_out, 1))
                 };
                 let s = format!(
-                    "{};cmpq   $0x1,(%rdi);jne {slow};mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge {slow};mov    0x20(%rdi),%rdx;{}inc    %rcx;mov    %rcx,0x10(%rdi)\n{}jmp {done}\n{slow}:;{};leaq {eops}(%rip), %rdx;call vice_vec_push\n{}{done}:;xor    %eax,%eax\n{}",
+                    "{};cmpq   $0x1,(%rdi);jne {slow};mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge {slow};mov    0x20(%rdi),%rdx;{}inc    %rcx;mov    %rcx,0x10(%rdi)\n{}jmp {done}\n{slow}:;{};leaq {eops}(%rip), %rdx;call vice_vec_push\n{}{done}:{unit_tail}",
                     self.fg(recv_in, 2),
                     elem_store,
                     fast_store,
                     self.fg(args[0], 5),
-                    self.fg(recv_out, 1),
-                    self.fg(dst, 1)
+                    self.fg(recv_out, 1)
                 );
                 self.text.push_str(&s);
             }
@@ -3361,19 +3778,27 @@ impl<'a> Emitter<'a> {
                 if is_owned(elem) {
                     fast.push_str(&format!("mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je {slow}\nsubq   $1,(%rax)\n"));
                 }
-                fast.push_str(&format!(
-                    "{}mov    %rdx,(%r8,%rcx,8)\nmov    %rdi,%rax\n{}xor    %eax,%eax\n{}jmp    {done}\n",
-                    self.fg(args[1], 6),
-                    self.fg(recv_out, 1),
-                    self.fg(dst, 1)
-                ));
+                let valrid = self.slot_reg(args[1]);
+                let val_store = if valrid >= 0 {
+                    format!("movq {}, (%r8,%rcx,8)\n", Self::phys_reg(valrid))
+                } else {
+                    format!("{}mov    %rdx,(%r8,%rcx,8)\n", self.fg(args[1], 6))
+                };
+                let ri_loc = self.slot_reg(recv_in);
+                let ro_loc = self.slot_reg(recv_out);
+                let same_loc = recv_in == recv_out || (ri_loc >= 0 && ri_loc == ro_loc) || (ri_loc < 0 && ro_loc < 0 && self.off_vals[recv_in.idx()] == self.off_vals[recv_out.idx()]);
+                let fast_out = if same_loc {
+                    String::new()
+                } else {
+                    store_reg_slot(self, "%rdi", recv_out)
+                };
+                fast.push_str(&format!("{val_store}{fast_out}{unit_out}jmp    {done}\n"));
                 let slow_s = format!(
-                    "{slow}:;{}{};{};leaq {eops}(%rip), %rcx;leaq {stub}(%rip), %r8;call vice_vec_set\n{}xor    %eax,%eax\n{}{done}:\n",
+                    "{slow}:;{}{};{};leaq {eops}(%rip), %rcx;leaq {stub}(%rip), %r8;call vice_vec_set\n{}{unit_out}{done}:\n",
                     self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(args[1], 6),
-                    self.fg(recv_out, 1),
-                    self.fg(dst, 1)
+                    self.fg(recv_out, 1)
                 );
                 self.text.push_str(&fast);
                 self.text.push_str(&slow_s);
@@ -3384,30 +3809,27 @@ impl<'a> Emitter<'a> {
                     format!("vops_t{id}")
                 };
                 let s = format!(
-                    "{};leaq {eops}(%rip), %rsi;call vice_vec_clear\n{}xor    %eax,%eax\n{}",
+                    "{};leaq {eops}(%rip), %rsi;call vice_vec_clear\n{}{unit_out}",
                     self.fg(recv_in, 2),
-                    self.fg(recv_out, 1),
-                    self.fg(dst, 1)
+                    self.fg(recv_out, 1)
                 );
                 self.text.push_str(&s);
             }
             ("clear", Ty::Map(_, _)) => {
                 let s = format!(
-                    "{};call vice_map_clear\n{}xor    %eax,%eax\n{}",
+                    "{};call vice_map_clear\n{}{unit_out}",
                     self.fg(recv_in, 2),
-                    self.fg(recv_out, 1),
-                    self.fg(dst, 1)
+                    self.fg(recv_out, 1)
                 );
                 self.text.push_str(&s);
             }
             ("insert", Ty::Map(_, _)) => {
                 let s = format!(
-                    "{};{};{};call vice_map_insert\n{}xor    %eax,%eax\n{}",
+                    "{};{};{};call vice_map_insert\n{}{unit_out}",
                     self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(args[1], 6),
-                    self.fg(recv_out, 1),
-                    self.fg(dst, 1)
+                    self.fg(recv_out, 1)
                 );
                 self.text.push_str(&s);
             }
@@ -3424,6 +3846,24 @@ impl<'a> Emitter<'a> {
             }
             _ => {}
         }
+    }
+}
+
+fn store_reg_slot(e: &Emitter, reg: &str, slot: Slot) -> String {
+    let rid = e.slot_reg(slot);
+    if rid >= 0 {
+        format!("movq {reg}, {}\n", Emitter::phys_reg(rid))
+    } else {
+        format!("movq {reg}, {}(%rsp)\n", e.off(slot))
+    }
+}
+
+fn obj_field_store(e: &Emitter, base: &str, arg: Slot, off: i64) -> String {
+    let rid = e.slot_reg(arg);
+    if rid >= 0 {
+        format!("movq {}, {off}({base})\n", Emitter::phys_reg(rid))
+    } else {
+        format!("movq {}(%rsp), %rax\nmovq %rax, {off}({base})\n", e.off(arg))
     }
 }
 
@@ -4131,20 +4571,30 @@ test   %rax,%rax
 jns    .Li64ts_pos
 mov    $1,%r8d
 neg    %rax
-.Li64ts_pos:;movabs $0xcccccccccccccccd,%r9
-.Li64ts_loop:;mov    %rax,%r10
+.Li64ts_pos:;movabs $0xa3d70a3d70a3d70b,%r9
+leaq vice_digits2(%rip),%r11
+.Li64ts_pair:;cmp    $0x64,%rax
+jb     .Li64ts_last
+mov    %rax,%r10
 mul    %r9
-shr    $3,%rdx
-lea    (%rdx,%rdx,4),%rcx
-add    %rcx,%rcx
+shr    $6,%rdx
+imulq  $0x64,%rdx,%rcx
 sub    %rcx,%r10
-add    $0x30,%r10
-dec    %rsi
-mov    %r10b,(%rsi)
+movzwl (%r11,%r10,2),%ecx
+sub    $2,%rsi
+mov    %cx,(%rsi)
 mov    %rdx,%rax
-test   %rax,%rax
-jne    .Li64ts_loop
-test   %r8d,%r8d
+jmp    .Li64ts_pair
+.Li64ts_last:;cmp    $0xa,%rax
+jb     .Li64ts_one
+movzwl (%r11,%rax,2),%ecx
+sub    $2,%rsi
+mov    %cx,(%rsi)
+jmp    .Li64ts_sign
+.Li64ts_one:;add    $0x30,%eax
+dec    %rsi
+mov    %al,(%rsi)
+.Li64ts_sign:;test   %r8d,%r8d
 je     .Li64ts_nosign
 dec    %rsi
 movb   $0x2d,(%rsi)
@@ -5454,6 +5904,11 @@ test   %rdi,%rdi;je .Lrp_no_argv_free;call free@PLT
 .Lrp_no_argv_free:;mov    -0xa0(%rbp),%rax
 leave
 ret
+
+.section .rodata
+.align 2
+vice_digits2:;.ascii "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+.section .text
 "#
         );
         self.text.push_str(&runtime);
@@ -5699,11 +6154,17 @@ fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> Vec<bool> {
                                 }
                             }
                         } else if let Inst::Binary { op, lhs, rhs, operand_ty, .. } = &ins[ii + 1] {
-                            if *operand_ty == Ty::I64 && foldable_imm_op(*op) {
+                            if *operand_ty == Ty::I64 {
                                 let l = lhs.idx() as i64;
                                 let r = rhs.idx() as i64;
+                                let cval = match inst {
+                                    Inst::ConstInt { val, .. } => *val,
+                                    _ => 0,
+                                };
                                 if r == d && l != d {
-                                    ok = true;
+                                    if foldable_imm_op(*op) || (matches!(op, BinOp::Div | BinOp::Rem) && cval >= 2) {
+                                        ok = true;
+                                    }
                                 } else if l == d && r != d && matches!(op, BinOp::Add | BinOp::Mul | BinOp::And | BinOp::Or) || (l == d && r != d && is_cmp_binop(*op)) {
                                     ok = true;
                                 }
