@@ -4326,10 +4326,18 @@ mov    %rsp,%rbp
 sub    $0x20,%rsp
 mov    %rdi,-0x8(%rbp)
 mov    %rsi,-0x10(%rbp)
-mov    $0x100000,%edi;call malloc@PLT
-test   %rax,%rax;jne .Lobj_chunk_ok
+cmpq   $0, vice_pool_cur(%rip)
+je .Lobj_chunk_first
+xor    %edi,%edi;mov    $0x400000,%esi;mov    $3,%edx;mov    $0x22,%ecx;mov    $-1,%r8d;xor    %r9d,%r9d;call mmap@PLT
+cmp $-1,%rax;jne .Lobj_chunk_huge_ok
 call abort@PLT
-.Lobj_chunk_ok:;movq %rax, vice_pool_cur(%rip);lea    0x100000(%rax),%rdx;movq %rdx, vice_pool_end(%rip);mov    -0x8(%rbp),%rdi
+.Lobj_chunk_huge_ok:;mov    %rax,-0x18(%rbp);mov    %rax,%rdi;mov    $0x400000,%esi;mov    $14,%edx;call madvise@PLT
+mov    -0x18(%rbp),%rax;movq %rax, vice_pool_cur(%rip);lea    0x400000(%rax),%rdx;movq %rdx, vice_pool_end(%rip);jmp .Lobj_chunk_done
+.Lobj_chunk_first:;mov    $0x100000,%edi;call malloc@PLT
+test   %rax,%rax;jne .Lobj_chunk_first_ok
+call abort@PLT
+.Lobj_chunk_first_ok:;movq %rax, vice_pool_cur(%rip);lea    0x100000(%rax),%rdx;movq %rdx, vice_pool_end(%rip)
+.Lobj_chunk_done:;mov    -0x8(%rbp),%rdi
 mov    -0x10(%rbp),%rsi
 leave
 movq   vice_pool_cur(%rip), %rax
