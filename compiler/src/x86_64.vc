@@ -173,6 +173,21 @@ fn udiv_two63(ad: i64) -> UDiv {
         q: q62 + q62, r: t
     };
 }
+fn pow2_log(d: i64) -> i64 {
+    if (d<2) {
+        return- 1;
+    }
+    var t = d;
+    var k = 0;
+    while (t> 1) {
+        if (t % 2 != 0) {
+            return- 1;
+        }
+        t = t / 2;
+        k = k + 1;
+    }
+    return k;
+}
 struct SdivMagic {
     m: i64, s: i64, add: bool,
 }
@@ -2937,6 +2952,19 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
         if (rhs >= 0 && rhs<len(cvalid) && cvalid[rhs] == 1) {
             let d = cvals[rhs];
             if (d >= 2) {
+                let pk = pow2_log(d);
+                let mask = d - 1;
+                if (pk >= 0 && fits_i32(mask)) {
+                    e = e_push_text(e, fgs[lhs * 8 + 0]);
+                    e = e_push_text(e, "mov    %rax,%r8\nsar    $63,%r8\nand    $" + dec_str(e, mask) + ",%r8\nadd    %r8,%rax\n");
+                    if (op == BinOp::Div) {
+                        e = e_push_text(e, "sar    $" + dec_str(e, pk) + ",%rax\n");
+                    } else {
+                        e = e_push_text(e, "and    $" + dec_str(e, mask) + ",%rax\nsub    %r8,%rax\n");
+                    }
+                    e = e_store_rax(e, dst);
+                    return e;
+                }
                 let mg = sdiv_magic(d);
                 e = e_push_text(e, fgs[lhs * 8 + 0]);
                 e = e_push_text(e, "mov    %rax,%r8\nmovabsq $" + dec_str(e, mg.m) + ",%r11\nimulq  %r11\nmov    %rdx,%rax\n");
