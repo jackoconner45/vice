@@ -3496,19 +3496,35 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                         var negr = e_next_label(e, "merneg");
                         e = negr.e;
                         let neg = negr.val;
+                        var fixer = e_next_label(e, "merfix");
+                        e = fixer.e;
+                        let fix = fixer.val;
                         var doner = e_next_label(e, "merdone");
                         e = doner.e;
                         let done = doner.val;
                         let kstr = dec_str(e, kk);
+                        let rid_d = slot_reg(e, dst);
+                        let rid_l = slot_reg(e, lhs);
+                        let inplace = rid_d >= 0 && rid_d == rid_l;
+                        var reg = "%rax";
+                        var pre = fgs[lhs * 8 + 0];
+                        if (inplace) {
+                            reg = phys_reg(rid_d);
+                            pre = "";
+                        }
                         var pos = "";
                         if (fits_i32(d)) {
-                            pos = "mov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    $" + dec_str(e, d) + ",%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    $" + dec_str(e, d) + ",%rax\nadd    %r8,%rax\nlea    -" + dec_str(e, d) + "(%rax),%r8\ncmp    $" + dec_str(e, d) + ",%rax\ncmovge %r8,%rax\n";
+                            pos = "mov    " + reg + ",%r8\nshr    $" + kstr + ",%r8\nand    $" + dec_str(e, d) + "," + reg + "\nadd    %r8," + reg + "\nmov    " + reg + ",%r8\nshr    $" + kstr + ",%r8\nand    $" + dec_str(e, d) + "," + reg + "\nadd    %r8," + reg + "\ncmp    $" + dec_str(e, d) + "," + reg + "\njge " + fix + "\n";
                         } else {
                             var mm = "movabsq $" + dec_str(e, d) + ",%r11\n";
-                            pos = mm + "mov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r9\nsub    %r11,%r9\ncmp    %r11,%rax\ncmovge %r9,%rax\n";
+                            pos = mm + "mov    " + reg + ",%r8\nshr    $" + kstr + ",%r8\nand    %r11," + reg + "\nadd    %r8," + reg + "\nmov    " + reg + ",%r8\nshr    $" + kstr + ",%r8\nand    %r11," + reg + "\nadd    %r8," + reg + "\ncmp    %r11," + reg + "\njge " + fix + "\n";
                         }
                         let mgm = sdiv_magic(d);
-                        var negs = "mov    %rax,%r8\nmovabsq $" + dec_str(e, mgm.m) + ",%r11\nimulq  %r11\n";
+                        var negs = "mov    " + reg + ",%r8\n";
+                        if (inplace) {
+                            negs = negs + "mov    " + reg + ",%rax\n";
+                        }
+                        negs = negs + "movabsq $" + dec_str(e, mgm.m) + ",%r11\nimulq  %r11\n";
                         if (mgm.add) {
                             negs = negs + "add    %r8,%rdx\n";
                         }
@@ -3521,10 +3537,27 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                         } else {
                             negs = negs + "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rdx\n";
                         }
-                        negs = negs + "sub    %rdx,%r8\nmov    %r8,%rax\n";
-                        let full = fgs[lhs * 8 + 0] + "test   %rax,%rax\njs " + neg + "\n" + pos + "jmp " + done + "\n" + neg + ":;" + negs + done + ":\n";
+                        negs = negs + "sub    %rdx,%r8\n";
+                        if (inplace) {
+                            negs = negs + "mov    %r8," + reg + "\n";
+                        } else {
+                            negs = negs + "mov    %r8,%rax\n";
+                        }
+                        var fixs = fix + ":;";
+                        if (fits_i32(d)) {
+                            fixs = fixs + "sub    $" + dec_str(e, d) + "," + reg + "\n";
+                        } else {
+                            fixs = fixs + "movabsq $" + dec_str(e, d) + ",%r11\nsub    %r11," + reg + "\n";
+                        }
+                        fixs = fixs + "jmp " + done + "\n";
+                        var full = pre + "test   " + reg + "," + reg + "\njs " + neg + "\n" + pos + done + ":\n";
+                        if (!inplace) {
+                            full = full + store_reg_slot(e, "%rax", dst);
+                        }
                         e = e_push_text(e, full);
-                        e = e_store_rax(e, dst);
+                        e = e_push_stub(e, fixs);
+                        var neg_stub = neg + ":;" + negs + "jmp " + done + "\n";
+                        e = e_push_stub(e, neg_stub);
                         return e;
                     }
                 }

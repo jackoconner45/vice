@@ -2859,21 +2859,33 @@ impl<'a> Emitter<'a> {
                         let kk = pow2_log(d + 1);
                         if (31..=62).contains(&kk) {
                             let neg = self.next_label("merneg");
+                            let fix = self.next_label("merfix");
                             let done = self.next_label("merdone");
                             let kstr = kk.to_string();
+                            let rid_d = self.slot_reg(dst);
+                            let rid_l = self.slot_reg(lhs);
+                            let inplace = rid_d >= 0 && rid_d == rid_l;
+                            let reg = if inplace {
+                                Self::phys_reg(rid_d).to_string()
+                            } else {
+                                "%rax".to_string()
+                            };
+                            let pre = if inplace { String::new() } else { self.fg(lhs, 0) };
                             let pos = if fits_i32(d) {
                                 format!(
-                                    "mov    %rax,%r8\nshr    ${kstr},%r8\nand    ${d},%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    ${kstr},%r8\nand    ${d},%rax\nadd    %r8,%rax\nlea    -{d}(%rax),%r8\ncmp    ${d},%rax\ncmovge %r8,%rax\n"
+                                    "mov    {reg},%r8\nshr    ${kstr},%r8\nand    ${d},{reg}\nadd    %r8,{reg}\nmov    {reg},%r8\nshr    ${kstr},%r8\nand    ${d},{reg}\nadd    %r8,{reg}\ncmp    ${d},{reg}\njge {fix}\n"
                                 )
                             } else {
                                 format!(
-                                    "movabsq ${d},%r11\nmov    %rax,%r8\nshr    ${kstr},%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    ${kstr},%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r9\nsub    %r11,%r9\ncmp    %r11,%rax\ncmovge %r9,%rax\n"
+                                    "movabsq ${d},%r11\nmov    {reg},%r8\nshr    ${kstr},%r8\nand    %r11,{reg}\nadd    %r8,{reg}\nmov    {reg},%r8\nshr    ${kstr},%r8\nand    %r11,{reg}\nadd    %r8,{reg}\ncmp    %r11,{reg}\njge {fix}\n"
                                 )
                             };
                             let (m, s, add) = sdiv_magic(d);
-                            let mut negs = format!(
-                                "mov    %rax,%r8\nmovabsq ${m},%r11\nimulq  %r11\n"
-                            );
+                            let mut negs = format!("mov    {reg},%r8\n");
+                            if inplace {
+                                negs.push_str(&format!("mov    {reg},%rax\n"));
+                            }
+                            negs.push_str(&format!("movabsq ${m},%r11\nimulq  %r11\n"));
                             if add {
                                 negs.push_str("add    %r8,%rdx\n");
                             }
@@ -2888,13 +2900,31 @@ impl<'a> Emitter<'a> {
                                     "movabsq ${d},%r11\nimulq  %r11,%rdx\n"
                                 ));
                             }
-                            negs.push_str("sub    %rdx,%r8\nmov    %r8,%rax\n");
+                            negs.push_str("sub    %rdx,%r8\n");
+                            if inplace {
+                                negs.push_str(&format!("mov    %r8,{reg}\n"));
+                            } else {
+                                negs.push_str("mov    %r8,%rax\n");
+                            }
+                            let mut fixs = format!("{fix}:;");
+                            if fits_i32(d) {
+                                fixs.push_str(&format!("sub    ${d},{reg}\n"));
+                            } else {
+                                fixs.push_str(&format!(
+                                    "movabsq ${d},%r11\nsub    %r11,{reg}\n"
+                                ));
+                            }
+                            fixs.push_str(&format!("jmp {done}\n"));
                             let full = format!(
-                                "{}test   %rax,%rax\njs {neg}\n{pos}jmp {done}\n{neg}:;{negs}{done}:\n",
-                                self.fg(lhs, 0)
+                                "{pre}test   {reg},{reg}\njs {neg}\n{pos}{done}:\n"
                             );
                             self.text.push_str(&full);
-                            self.store_rax(dst);
+                            if !inplace {
+                                self.store_rax(dst);
+                            }
+                            self.stubs.push_str(&fixs);
+                            let neg_stub = format!("{neg}:;{negs}jmp {done}\n");
+                            self.stubs.push_str(&neg_stub);
                             return;
                         }
                     }
