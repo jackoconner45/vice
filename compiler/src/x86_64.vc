@@ -604,7 +604,7 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
 struct TagRewrite {
     valid: Vec<i64>, obj: Vec<i64>, unit: Vec<i64>, tid: Vec<i64>,
 }
-fn find_tagless_tags(f: IrFunc, nslots: i64, tids: Vec<i64>, layouts: Layouts) -> TagRewrite {
+fn find_tagless_tags(f: IrFunc, nslots: i64, tids: Vec<i64>, layouts: Layouts, use_count_in: Vec<i64>) -> TagRewrite {
     var cand: Vec<i64> = Vec::new();
     var objv: Vec<i64> = Vec::new();
     var unitv: Vec<i64> = Vec::new();
@@ -656,57 +656,26 @@ fn find_tagless_tags(f: IrFunc, nslots: i64, tids: Vec<i64>, layouts: Layouts) -
         }
         bi = bi + 1;
     }
-    var use_count: Vec<i64> = Vec::new();
-    var ui0 = 0;
-    while (ui0<nslots) {
-        push(use_count, 0);
-        ui0 = ui0 + 1;
-    }
-    bi = 0;
-    while (bi<len(blocks)) {
-        let bs = blocks[bi];
-        let ins = bs.instructions;
-        var ii = 0;
-        while (ii<len(ins)) {
-            let ud = all_inst_ud(f, ins[ii]);
-            var ui = 0;
-            while (ui<len(ud.uses)) {
-                let sl = ud.uses[ui];
-                if (sl >= 0 && sl<nslots) {
-                    use_count[sl] = use_count[sl] + 1;
-                }
-                ui = ui + 1;
-            }
-            ii = ii + 1;
+    var any_cand = 0;
+    var ci0 = 0;
+    while (ci0<nslots) {
+        if (cand[ci0]> 0) {
+            any_cand = 1;
         }
-        match (bs.terminator) {
-            Option::Some(t) => {
-                match (t) {
-                    Terminator::Br(br) => {
-                        if (br.cond >= 0 && br.cond<nslots) {
-                            use_count[br.cond] = use_count[br.cond] + 1;
-                        }
-                    }
-                    Terminator::Ret(rt) => {
-                        match (rt.value) {
-                            Option::Some(v) => {
-                                if (v >= 0 && v<nslots) {
-                                    use_count[v] = use_count[v] + 1;
-                                }
-                            }
-                            Option::None => {
-                            }
-                        }
-                    }
-                    _ => {
-                    }
-                }
-            }
-            Option::None => {
-            }
-        }
-        bi = bi + 1;
+        ci0 = ci0 + 1;
     }
+    if (any_cand == 0) {
+        var valid0: Vec<i64> = Vec::new();
+        var vi0 = 0;
+        while (vi0<nslots) {
+            push(valid0, 0);
+            vi0 = vi0 + 1;
+        }
+        return TagRewrite {
+            valid: valid0, obj: objv, unit: unitv, tid: tidv
+        };
+    }
+    let use_count = use_count_in;
     var bad: Vec<i64> = Vec::new();
     var bi0 = 0;
     while (bi0<nslots) {
@@ -853,7 +822,7 @@ fn si_is_param_x(f: IrFunc, slot: i64) -> bool {
     return false;
 }
 struct SlotAnalysis {
-    spill: Vec<i64>, dead: Vec<i64>, const_valid: Vec<i64>, const_val: Vec<i64>,
+    spill: Vec<i64>, dead: Vec<i64>, const_valid: Vec<i64>, const_val: Vec<i64>, uses: Vec<i64>,
 }
 fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> SlotAnalysis {
     var use_count: Vec<i64> = Vec::new();
@@ -1122,7 +1091,7 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> SlotAnalysis {
         di0 = di0 + 1;
     }
     return SlotAnalysis {
-        spill: spill, dead: dead, const_valid: const_valid, const_val: const_vals
+        spill: spill, dead: dead, const_valid: const_valid, const_val: const_vals, uses: use_count
     };
 }
 fn obj_field_store(e: Emitter, base: String, arg: i64, off: i64) -> String {
@@ -1505,8 +1474,8 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     let nslots = len(slots);
     let blocks = f.blocks;
     let nblocks = len(blocks);
-    let tagrw = find_tagless_tags(f, nslots, e.cur_tids, e.prog.layouts);
     let sa = find_spill_slots(f, slots, nslots);
+    let tagrw = find_tagless_tags(f, nslots, e.cur_tids, e.prog.layouts, sa.uses);
     let spill = sa.spill;
     e.cur_const_valid = sa.const_valid;
     e.cur_const_val = sa.const_val;
@@ -2913,22 +2882,6 @@ fn trace_block_order(blocks: Vec<BasicBlock>, entry: i64, jump_to: Vec<i64>) -> 
             Option::None => {
             }
         }
-    }
-    var k = 0;
-    while (k<n) {
-        if (seen[k] == 0) {
-            var keep = true;
-            if (jump_to[k] >= 0) {
-                let t = resolve_jmp(k, jump_to);
-                if (t >= 0 && t<n && jump_to[t]<0) {
-                    keep = false;
-                }
-            }
-            if (keep) {
-                push(order, k);
-            }
-        }
-        k = k + 1;
     }
     return order;
 }
@@ -4382,7 +4335,24 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 if (is_owned(elem)) {
                     fast = fast + "mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je " + slow + "\nsubq   $1,(%rax)\n";
                 }
-                fast = fast + fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8,%rcx,8)\nmov    %rdi,%rax\n" + fgs[recv_out * 8 + 1] + unit_out + "jmp    " + done + "\n";
+                let valrid = slot_reg(e, args[1]);
+                var val_store = fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8,%rcx,8)\n";
+                if (valrid >= 0) {
+                    val_store = "movq " + phys_reg(valrid) + ", (%r8,%rcx,8)\n";
+                }
+                var fast_out = "";
+                var same_loc = recv_in == recv_out;
+                let ri_loc = slot_reg(e, recv_in);
+                let ro_loc = slot_reg(e, recv_out);
+                if (ri_loc >= 0 && ri_loc == ro_loc) {
+                    same_loc = true;
+                } else if (ri_loc<0 && ro_loc<0 && e.off_vals[recv_in] == e.off_vals[recv_out]) {
+                    same_loc = true;
+                }
+                if (!same_loc) {
+                    fast_out = store_reg_slot(e, "%rdi", recv_out);
+                }
+                fast = fast + val_store + fast_out + unit_out + "jmp    " + done + "\n";
                 var slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + unit_out + done + ":\n";
                 e = e_push_text(e, fast + slow_s);
                 return e;

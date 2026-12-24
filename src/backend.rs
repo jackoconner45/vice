@@ -3525,20 +3525,6 @@ fn trace_block_order(blocks: &[BasicBlock], entry: BlockId, jump_to: &[i64]) -> 
             }
         }
     }
-    for k in 0..n {
-        if !seen[k] {
-            let mut keep = true;
-            if jump_to[k] >= 0 {
-                let t = resolve_jmp(k as i64, jump_to);
-                if t >= 0 && (t as usize) < n && jump_to[t as usize] < 0 {
-                    keep = false;
-                }
-            }
-            if keep {
-                order.push(k);
-            }
-        }
-    }
     order
 }
 
@@ -4440,6 +4426,8 @@ vice_hash_str:;mov    0x8(%rdi),%rdx
 lea    0x10(%rdi),%rsi
 movabs $0xcbf29ce484222325,%rax
 movabs $0x100000001b3,%rcx
+cmp    $0x4,%rdx
+jb     .Lvmap_hstr_sl
 .Lvmap_hstr_w:;cmp    $0x8,%rdx
 jb     .Lvmap_hstr_d4
 mov    (%rsi),%r8
@@ -4471,6 +4459,15 @@ mov %rax,%r8
 shr $0x10,%r8
 xor %r8,%rax
 ret
+.Lvmap_hstr_sl:;test %rdx,%rdx
+je .Lvmap_hstr_sret
+.Lvmap_hstr_sll:;movzbl (%rsi),%r8d
+inc %rsi
+xor %r8,%rax
+imul %rcx,%rax
+dec %rdx
+jne .Lvmap_hstr_sll
+.Lvmap_hstr_sret:;ret
 
 vice_map_lookup:
 leaq vice_hash_str(%rip), %rax
@@ -4482,6 +4479,8 @@ mov 0x8(%rsi), %rdx
 lea 0x10(%rsi), %rdi
 movabs $0xcbf29ce484222325, %rax
 movabs $0x100000001b3, %rcx
+cmp $0x4, %rdx
+jb .Lvmap_ml_fhash_sl
 .Lvmap_ml_fhash_w:;cmp $0x8, %rdx
 jb .Lvmap_ml_fhash_d4
 mov (%rdi), %r8
@@ -4512,6 +4511,7 @@ imul %rcx,%rax
 mov %rax,%r8
 shr $0x10,%r8
 xor %r8,%rax
+.Lvmap_ml_fhash_out:
 mov -0x10(%rsp), %r8
 test %r8, %r8
 je .Lvmap_ml_fnoout
@@ -4578,6 +4578,15 @@ jmp .Lvmap_ml_fprobe
 ret
 .Lvmap_ml_fnone:;mov $-1, %rax
 ret
+.Lvmap_ml_fhash_sl:;test %rdx, %rdx
+je .Lvmap_ml_fhash_out
+.Lvmap_ml_fhash_sll:;movzbl (%rdi), %r8d
+inc %rdi
+xor %r8, %rax
+imul %rcx, %rax
+dec %rdx
+jne .Lvmap_ml_fhash_sll
+jmp .Lvmap_ml_fhash_out
 .Lvmap_ml_generic:;push %rbx
 push %r12
 push %r13
@@ -4814,6 +4823,8 @@ mov 0x8(%rsi), %rdx
 lea 0x10(%rsi), %rdi
 movabs $0xcbf29ce484222325, %rax
 movabs $0x100000001b3, %rcx
+cmp $0x4, %rdx
+jb .Lvmap_mg_fhash_sl
 .Lvmap_mg_fhash_w:;cmp $0x8, %rdx
 jb .Lvmap_mg_fhash_d4
 mov (%rdi), %r8
@@ -4844,6 +4855,7 @@ imul %rcx,%rax
 mov %rax,%r8
 shr $0x10,%r8
 xor %r8,%rax
+.Lvmap_mg_fhash_out:
 mov -0x10(%rsp), %rdi
 mov 0x48(%rdi), %rcx
 test %rcx, %rcx
@@ -4937,6 +4949,15 @@ ret
 .Lvmap_mg_fnone:;mov -0x8(%rsp), %rdx
 mov 0x28(%rdx), %rax
 ret
+.Lvmap_mg_fhash_sl:;test %rdx, %rdx
+je .Lvmap_mg_fhash_out
+.Lvmap_mg_fhash_sll:;movzbl (%rdi), %r8d
+inc %rdi
+xor %r8, %rax
+imul %rcx, %rax
+dec %rdx
+jne .Lvmap_mg_fhash_sll
+jmp .Lvmap_mg_fhash_out
 .Lvmap_mg_slow:;push %rbp
 mov %rsp, %rbp
 push %rbx

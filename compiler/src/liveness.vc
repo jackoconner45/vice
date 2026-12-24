@@ -205,117 +205,262 @@ fn all_inst_ud(f: IrFunc, inst: Inst) -> AllUD {
     var defs: Vec<i64> = Vec::new();
     match (inst) {
         Inst::ConstInt(c) => {
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::ConstFloat(c) => {
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::ConstBool(c) => {
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::ConstUnit(dst) => {
-            defs = all_ud_add(f, defs, dst);
+            if (f.slots[dst] != Ty::F64) {
+                push(defs, dst);
+            }
         }
         Inst::ConstStr(c) => {
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::Mov(m) => {
-            uses = all_ud_add(f, uses, m.src);
-            defs = all_ud_add(f, defs, m.dst);
+            if (f.slots[m.src] != Ty::F64) {
+                push(uses, m.src);
+            }
+            if (f.slots[m.dst] != Ty::F64) {
+                push(defs, m.dst);
+            }
         }
         Inst::Dup(d) => {
-            uses = all_ud_add(f, uses, d.src);
-            defs = all_ud_add(f, defs, d.dst);
+            if (f.slots[d.src] != Ty::F64) {
+                push(uses, d.src);
+            }
+            if (f.slots[d.dst] != Ty::F64) {
+                push(defs, d.dst);
+            }
         }
         Inst::Drop(slot) => {
-            uses = all_ud_add(f, uses, slot);
+            if (f.slots[slot] != Ty::F64) {
+                push(uses, slot);
+            }
         }
         Inst::Unary(u) => {
-            uses = all_ud_add(f, uses, u.src);
-            defs = all_ud_add(f, defs, u.dst);
+            if (f.slots[u.src] != Ty::F64) {
+                push(uses, u.src);
+            }
+            if (f.slots[u.dst] != Ty::F64) {
+                push(defs, u.dst);
+            }
         }
         Inst::Binary(b) => {
-            uses = all_ud_add(f, uses, b.lhs);
-            uses = all_ud_add(f, uses, b.rhs);
-            defs = all_ud_add(f, defs, b.dst);
+            if (f.slots[b.lhs] != Ty::F64) {
+                push(uses, b.lhs);
+            }
+            if (f.slots[b.rhs] != Ty::F64) {
+                push(uses, b.rhs);
+            }
+            if (f.slots[b.dst] != Ty::F64) {
+                push(defs, b.dst);
+            }
         }
         Inst::Call(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add_list(f, uses, c.args);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            var ul0 = 0;
+            while (ul0<len(c.args)) {
+                let us0 = c.args[ul0];
+                if (f.slots[us0] != Ty::F64) {
+                    push(uses, us0);
+                }
+                ul0 = ul0 + 1;
+            }
         }
         Inst::MutCall(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            defs = all_ud_add(f, defs, c.recv_out);
-            uses = all_ud_add(f, uses, c.recv_in);
-            uses = all_ud_add_list(f, uses, c.args);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            if (f.slots[c.recv_out] != Ty::F64) {
+                push(defs, c.recv_out);
+            }
+            if (f.slots[c.recv_in] != Ty::F64) {
+                push(uses, c.recv_in);
+            }
+            var ul1 = 0;
+            while (ul1<len(c.args)) {
+                let us1 = c.args[ul1];
+                if (f.slots[us1] != Ty::F64) {
+                    push(uses, us1);
+                }
+                ul1 = ul1 + 1;
+            }
         }
         Inst::Print(p) => {
-            uses = all_ud_add(f, uses, p.arg);
+            if (f.slots[p.arg] != Ty::F64) {
+                push(uses, p.arg);
+            }
         }
         Inst::MakeClosure(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add_list(f, uses, c.captures);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            var ul2 = 0;
+            while (ul2<len(c.captures)) {
+                let us2 = c.captures[ul2];
+                if (f.slots[us2] != Ty::F64) {
+                    push(uses, us2);
+                }
+                ul2 = ul2 + 1;
+            }
         }
         Inst::CallClosure(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add(f, uses, c.closure);
-            uses = all_ud_add_list(f, uses, c.args);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            if (f.slots[c.closure] != Ty::F64) {
+                push(uses, c.closure);
+            }
+            var ul3 = 0;
+            while (ul3<len(c.args)) {
+                let us3 = c.args[ul3];
+                if (f.slots[us3] != Ty::F64) {
+                    push(uses, us3);
+                }
+                ul3 = ul3 + 1;
+            }
         }
         Inst::MakeStruct(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add_list(f, uses, c.args);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            var ul4 = 0;
+            while (ul4<len(c.args)) {
+                let us4 = c.args[ul4];
+                if (f.slots[us4] != Ty::F64) {
+                    push(uses, us4);
+                }
+                ul4 = ul4 + 1;
+            }
         }
         Inst::MakeEnum(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add_list(f, uses, c.args);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            var ul5 = 0;
+            while (ul5<len(c.args)) {
+                let us5 = c.args[ul5];
+                if (f.slots[us5] != Ty::F64) {
+                    push(uses, us5);
+                }
+                ul5 = ul5 + 1;
+            }
         }
         Inst::MakeArray(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add_list(f, uses, c.elems);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            var ul6 = 0;
+            while (ul6<len(c.elems)) {
+                let us6 = c.elems[ul6];
+                if (f.slots[us6] != Ty::F64) {
+                    push(uses, us6);
+                }
+                ul6 = ul6 + 1;
+            }
         }
         Inst::ArrayRepeat(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add(f, uses, c.elem);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            if (f.slots[c.elem] != Ty::F64) {
+                push(uses, c.elem);
+            }
         }
         Inst::VecNew(c) => {
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::VecWithCapacity(c) => {
-            defs = all_ud_add(f, defs, c.dst);
-            uses = all_ud_add(f, uses, c.cap);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
+            if (f.slots[c.cap] != Ty::F64) {
+                push(uses, c.cap);
+            }
         }
         Inst::MapNew(c) => {
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::LoadField(c) => {
-            uses = all_ud_add(f, uses, c.obj);
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.obj] != Ty::F64) {
+                push(uses, c.obj);
+            }
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::LoadTag(c) => {
-            uses = all_ud_add(f, uses, c.obj);
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.obj] != Ty::F64) {
+                push(uses, c.obj);
+            }
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::StoreField(c) => {
-            uses = all_ud_add(f, uses, c.obj);
-            uses = all_ud_add(f, uses, c.value);
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.obj] != Ty::F64) {
+                push(uses, c.obj);
+            }
+            if (f.slots[c.value] != Ty::F64) {
+                push(uses, c.value);
+            }
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::LoadIndex(c) => {
-            uses = all_ud_add(f, uses, c.obj);
-            uses = all_ud_add(f, uses, c.index);
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.obj] != Ty::F64) {
+                push(uses, c.obj);
+            }
+            if (f.slots[c.index] != Ty::F64) {
+                push(uses, c.index);
+            }
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::StoreIndex(c) => {
-            uses = all_ud_add(f, uses, c.obj);
-            uses = all_ud_add(f, uses, c.index);
-            uses = all_ud_add(f, uses, c.value);
-            defs = all_ud_add(f, defs, c.dst);
+            if (f.slots[c.obj] != Ty::F64) {
+                push(uses, c.obj);
+            }
+            if (f.slots[c.index] != Ty::F64) {
+                push(uses, c.index);
+            }
+            if (f.slots[c.value] != Ty::F64) {
+                push(uses, c.value);
+            }
+            if (f.slots[c.dst] != Ty::F64) {
+                push(defs, c.dst);
+            }
         }
         Inst::UnpackStruct(c) => {
-            uses = all_ud_add(f, uses, c.obj);
+            if (f.slots[c.obj] != Ty::F64) {
+                push(uses, c.obj);
+            }
             var k = 0;
             while (k<len(c.dsts)) {
-                defs = all_ud_add(f, defs, c.dsts[k]);
+                if (f.slots[c.dsts[k]] != Ty::F64) {
+                    push(defs, c.dsts[k]);
+                }
                 k = k + 1;
             }
         }
