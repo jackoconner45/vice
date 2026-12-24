@@ -133,7 +133,7 @@ fn ir_inst(inst: Inst) -> String {
             return ir_slot(i.dst) + " = store_index " + ir_slot(i.obj) + "[" + ir_slot(i.index) + "] value " + ir_slot(i.value) + " vec " + to_string(i.is_vec) + " : " + ty_name(i.elem_ty);
         }
         Inst::UnpackStruct(u) => {
-            return "unpack_struct " + ir_slot(u.obj) + " -> (" + ir_slots(u.dsts) + ")";
+            return "unpack_struct " + ir_slot(u.obj) + " offset " + to_string(u.offset) + " size " + to_string(u.size) + " -> (" + ir_slots(u.dsts) + ")";
         }
     }
 }

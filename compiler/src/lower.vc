@@ -935,7 +935,7 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
     let irf = IrFunc {
         name: lname, params: nl.params, ret: ret, slots: nl.slots, owned: owned_flags(nl.slots), borrowed: zero_flags(len(nl.slots)), blocks: l_build_blocks(nl), entry: __h17_id
     };
-    let irf2 = ownership_pass(irf);
+    let irf2 = ownership_pass(irf, l.ctx.layouts);
     l.lambda_counter = nl.lambda_counter;
     l.lambdas = nl.lambdas;
     l = l_push_lambda(l, irf2);
@@ -1557,7 +1557,7 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
         push(field_slots, ret_slot);
     }
     l = l_emit(l, Inst::UnpackStruct(IrUnpackStruct {
-        obj: call_dst, dsts: field_slots
+        obj: call_dst, offset: 16, size: 16 + 8 * len(field_slots), dsts: field_slots
     }));
     k = 0;
     while (k<len(inout_targets)) {
@@ -1696,7 +1696,7 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
     let irf = IrFunc {
         name: f.name, params: l.params, ret: ir_ret_ty, slots: slots, owned: owned, borrowed: borrowed, blocks: blocks, entry: __h47_id
     };
-    let irf2 = ownership_pass(irf);
+    let irf2 = ownership_pass(irf, l.ctx.layouts);
     return LFuncAll {
         irf: irf2, lambda_counter: l.lambda_counter, lambdas: l.lambdas
     };

@@ -300,7 +300,7 @@ fn test_ir_verifier_handles_unpack_struct() {
     push(dsts, 1);
     var insts: Vec<Inst> = Vec::new();
     push(insts, Inst::UnpackStruct(IrUnpackStruct {
-        obj: 0, dsts: dsts
+        obj: 0, offset: 16, size: 24, dsts: dsts
     }));
     push(insts, Inst::Drop(1));
     var blocks: Vec<BasicBlock> = Vec::new();
@@ -309,7 +309,7 @@ fn test_ir_verifier_handles_unpack_struct() {
     assert(vr.ok, "unpack transfer should verify: " + vr.msg);
     var leak_insts: Vec<Inst> = Vec::new();
     push(leak_insts, Inst::UnpackStruct(IrUnpackStruct {
-        obj: 0, dsts: dsts
+        obj: 0, offset: 16, size: 24, dsts: dsts
     }));
     var leak_blocks: Vec<BasicBlock> = Vec::new();
     push(leak_blocks, ir_test_block(leak_insts, ir_test_ret_unit()));

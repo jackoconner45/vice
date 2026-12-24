@@ -2835,6 +2835,12 @@ fn emit_rax_binary(e_in: Emitter, dst: i64, op: BinOp, rhs_slot: i64) -> Emitter
     if (rid_d >= 0) {
         let dreg = phys_reg(rid_d);
         let rid_r = slot_reg(e, rhs_slot);
+        if (rid_r >= 0 && phys_reg(rid_r) == dreg) {
+            if (op == BinOp::Sub) {
+                return e_push_text(e, "subq " + dreg + ", %rax\nmovq %rax, " + dreg + "\n");
+            }
+            return e_push_text(e, mn + " %rax, " + dreg + "\n");
+        }
         if (op == BinOp::Add && rid_r >= 0) {
             return e_push_text(e, "leaq (%rax," + phys_reg(rid_r) + ",1), " + dreg + "\n");
         }
@@ -3425,14 +3431,38 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             e = e_push_text(e, fgs[c.obj * 8 + 2] + imm_frag(e, c.offset, 0) + ";" + fgs[c.value * 8 + 6] + ";leaq " + fops + "(%rip), %rcx;call vice_struct_store\n" + fgs[c.dst * 8 + 1]);
         }
         Inst::UnpackStruct(c) => {
+            let slowr = e_next_label(e, "unpslow");
+            e = slowr.e;
+            let slow = slowr.val;
+            let doner = e_next_label(e, "unpdone");
+            e = doner.e;
+            let done = doner.val;
             var s = slot_load_reg(e, c.obj, "%rdx");
+            s = s + "subq   $0x1,(%rdx)\njne " + slow + "\n";
             var k = 0;
             while (k<len(c.dsts)) {
-                s = s + "mov    " + dec_str(e, 16 + 8 * k) + "(%rdx),%rcx\n" + fgs[c.dsts[k] * 8 + 4];
+                s = s + "mov    " + dec_str(e, c.offset + 8 * k) + "(%rdx),%rcx\n" + fgs[c.dsts[k] * 8 + 4];
                 k = k + 1;
             }
-            s = s + "mov    %rdx,%rdi\nmov    $" + dec_str(e, 16 + 8 * len(c.dsts)) + ",%rsi\ncall vice_obj_free\n";
-            e = e_push_text(e, s);
+            if (c.size <= 256 &&(c.size % 8) == 0) {
+                let z = dec_str(e, c.size);
+                s = s + "movq vice_free_lists+" + z + "(%rip), %rax\nmov    %rax,(%rdx)\nmov    %rdx,vice_free_lists+" + z + "(%rip)\n";
+            } else {
+                s = s + "mov    %rdx,%rdi\nmov    $" + dec_str(e, c.size) + ",%rsi\ncall vice_obj_free\n";
+            }
+            e = e_push_text(e, s + done + ":\n");
+            var slow_s = slow + ":;";
+            var k2 = 0;
+            while (k2<len(c.dsts)) {
+                let d = c.dsts[k2];
+                slow_s = slow_s + "mov    " + dec_str(e, c.offset + 8 * k2) + "(%rdx),%rcx\n" + fgs[d * 8 + 4];
+                if (e.cur_owned[d] != 0) {
+                    slow_s = slow_s + "mov    %rcx,%rdi\naddq   $0x1,(%rdi)\n";
+                }
+                k2 = k2 + 1;
+            }
+            slow_s = slow_s + "jmp " + done + "\n";
+            e = e_push_stub(e, slow_s);
         }
         Inst::LoadIndex(c) => {
             let sr = make_error_stub(e, "E0701", "index out of bounds", "index out of bounds", c.span);

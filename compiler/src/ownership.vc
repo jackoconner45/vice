@@ -1,5 +1,5 @@
 use ast::{Ty};
-use ir::{BasicBlock, Inst, IrArrayRepeat, IrBr, IrCall, IrCallClosure, IrDup, IrFunc, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMov, IrMutCall, IrStoreField, IrStoreIndex, Terminator, call_borrows, is_owned, set_add, set_has, sort_i64};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBr, IrCall, IrCallClosure, IrDup, IrFunc, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMov, IrMutCall, IrStoreField, IrStoreIndex, IrUnpackStruct, Layouts, Terminator, call_borrows, enum_compact, is_owned, layouts_enum_variants, layouts_struct_fields, layouts_tagless_info, set_add, set_has, sort_i64};
 use liveness::{compute_liveness, live_update};
 fn la_has(v: Vec<i64>, start: i64, n: i64, slot: i64) -> bool {
     var lo = start;
@@ -708,9 +708,280 @@ fn add_edge_block(f_in: IrFunc, drops: Vec<i64>, target: i64) -> EdgeBlockRes {
         f: f, id: id
     };
 }
-fn ownership_pass(f_in: IrFunc) -> IrFunc {
+fn slot_in_vec(v: Vec<i64>, x: i64) -> bool {
+    var i = 0;
+    while (i<len(v)) {
+        if (v[i] == x) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn unpack_size(layouts: Layouts, ty: Ty) -> i64 {
+    match (ty) {
+        Ty::Struct(name, _) => {
+            let fo = layouts_struct_fields(layouts, name);
+            if (fo.found) {
+                return 16 + 8 * len(fo.fields);
+            }
+        }
+        Ty::Enum(name, args) => {
+            let vr = layouts_enum_variants(layouts, name, args);
+            if (vr.found) {
+                let tl = layouts_tagless_info(layouts, name, args);
+                let compact = enum_compact(name);
+                if (tl.has) {
+                    var hdr = 16;
+                    if (compact) {
+                        hdr = 8;
+                    }
+                    return hdr + 8 * len(tl.fields);
+                }
+                var max_fields = 0;
+                var i = 0;
+                while (i<len(vr.variants)) {
+                    if (len(vr.variants[i].fields)> max_fields) {
+                        max_fields = len(vr.variants[i].fields);
+                    }
+                    i = i + 1;
+                }
+                var hdr2 = 24;
+                if (compact) {
+                    hdr2 = 16;
+                }
+                return hdr2 + 8 * max_fields;
+            }
+        }
+        _ => {
+        }
+    }
+    return 0;
+}
+fn inst_slot_mentioned(inst: Inst, slot: i64) -> bool {
+    match (inst) {
+        Inst::ConstInt(c) => {
+            return c.dst == slot;
+        }
+        Inst::ConstFloat(c) => {
+            return c.dst == slot;
+        }
+        Inst::ConstBool(c) => {
+            return c.dst == slot;
+        }
+        Inst::ConstUnit(d) => {
+            return d == slot;
+        }
+        Inst::ConstStr(c) => {
+            return c.dst == slot;
+        }
+        Inst::Mov(m) => {
+            return m.dst == slot || m.src == slot;
+        }
+        Inst::Dup(d) => {
+            return d.dst == slot || d.src == slot;
+        }
+        Inst::Drop(s) => {
+            return s == slot;
+        }
+        Inst::Unary(u) => {
+            return u.dst == slot || u.src == slot;
+        }
+        Inst::Binary(b) => {
+            return b.dst == slot || b.lhs == slot || b.rhs == slot;
+        }
+        Inst::Call(c) => {
+            if (c.dst == slot || slot_in_vec(c.args, slot)) {
+                return true;
+            }
+            return false;
+        }
+        Inst::MutCall(c) => {
+            return c.dst == slot || c.recv_in == slot || c.recv_out == slot || slot_in_vec(c.args, slot);
+        }
+        Inst::Print(p) => {
+            return p.arg == slot;
+        }
+        Inst::MakeClosure(c) => {
+            return c.dst == slot || slot_in_vec(c.captures, slot);
+        }
+        Inst::CallClosure(c) => {
+            return c.dst == slot || c.closure == slot || slot_in_vec(c.args, slot);
+        }
+        Inst::MakeStruct(c) => {
+            return c.dst == slot || slot_in_vec(c.args, slot);
+        }
+        Inst::MakeEnum(c) => {
+            return c.dst == slot || slot_in_vec(c.args, slot);
+        }
+        Inst::MakeArray(c) => {
+            return c.dst == slot || slot_in_vec(c.elems, slot);
+        }
+        Inst::ArrayRepeat(c) => {
+            return c.dst == slot || c.elem == slot;
+        }
+        Inst::VecNew(c) => {
+            return c.dst == slot;
+        }
+        Inst::VecWithCapacity(c) => {
+            return c.dst == slot || c.cap == slot;
+        }
+        Inst::MapNew(c) => {
+            return c.dst == slot;
+        }
+        Inst::LoadField(c) => {
+            return c.dst == slot || c.obj == slot;
+        }
+        Inst::LoadTag(c) => {
+            return c.dst == slot || c.obj == slot;
+        }
+        Inst::StoreField(c) => {
+            return c.dst == slot || c.obj == slot || c.value == slot;
+        }
+        Inst::LoadIndex(c) => {
+            return c.dst == slot || c.obj == slot || c.index == slot;
+        }
+        Inst::StoreIndex(c) => {
+            return c.dst == slot || c.obj == slot || c.index == slot || c.value == slot;
+        }
+        Inst::UnpackStruct(c) => {
+            return c.obj == slot || slot_in_vec(c.dsts, slot);
+        }
+    }
+}
+fn term_slot_mentioned(term: Option<Terminator>, slot: i64) -> bool {
+    match (term) {
+        Option::Some(t) => {
+            match (t) {
+                Terminator::Jmp(_) => {
+                    return false;
+                }
+                Terminator::Br(br) => {
+                    return br.cond == slot;
+                }
+                Terminator::Ret(rt) => {
+                    match (rt.value) {
+                        Option::Some(v) => {
+                            return v == slot;
+                        }
+                        Option::None => {
+                            return false;
+                        }
+                    }
+                }
+                Terminator::Unreachable => {
+                    return false;
+                }
+            }
+        }
+        Option::None => {
+            return false;
+        }
+    }
+}
+fn rewrite_unpack_block(f_in: IrFunc, bi: i64, live_out: Vec<i64>, layouts: Layouts) -> IrFunc {
+    var f = f_in;
+    let insts = f.blocks[bi].instructions;
+    var out: Vec<Inst> = Vec::new();
+    var i = 0;
+    while (i<len(insts)) {
+        var did = false;
+        match (insts[i]) {
+            Inst::LoadField(lf) => {
+                let obj = lf.obj;
+                let size = unpack_size(layouts, f.slots[obj]);
+                if (f.owned[obj] != 0 && size> 0 && !set_has(live_out, obj)) {
+                    var clean = !term_slot_mentioned(f.blocks[bi].terminator, obj);
+                    var p = 0;
+                    while (p<i && clean) {
+                        if (inst_slot_mentioned(insts[p], obj)) {
+                            clean = false;
+                        }
+                        p = p + 1;
+                    }
+                    if (clean) {
+                        var dsts: Vec<i64> = Vec::new();
+                        var moves: Vec<Inst> = Vec::new();
+                        var j = i;
+                        var scanning = true;
+                        while (scanning && j<len(insts)) {
+                            match (insts[j]) {
+                                Inst::LoadField(l2) => {
+                                    if (l2.obj == obj && l2.offset == lf.offset + 8 * len(dsts) && l2.dst != obj && !slot_in_vec(dsts, l2.dst)) {
+                                        push(dsts, l2.dst);
+                                        j = j + 1;
+                                    } else {
+                                        scanning = false;
+                                    }
+                                }
+                                Inst::Mov(m) => {
+                                    if (m.dst != obj && !slot_in_vec(dsts, m.dst) && slot_in_vec(dsts, m.src)) {
+                                        push(moves, insts[j]);
+                                        j = j + 1;
+                                    } else {
+                                        scanning = false;
+                                    }
+                                }
+                                _ => {
+                                    scanning = false;
+                                }
+                            }
+                        }
+                        if (len(dsts) == 0) {
+                            clean = false;
+                        }
+                        var k = j;
+                        while (k<len(insts) && clean) {
+                            if (inst_slot_mentioned(insts[k], obj)) {
+                                clean = false;
+                            }
+                            k = k + 1;
+                        }
+                        if (clean) {
+                            push(out, Inst::UnpackStruct(IrUnpackStruct {
+                                obj: obj, offset: lf.offset, size: size, dsts: dsts
+                            }));
+                            var mi = 0;
+                            while (mi<len(moves)) {
+                                push(out, moves[mi]);
+                                mi = mi + 1;
+                            }
+                            i = j;
+                            did = true;
+                        }
+                    }
+                }
+            }
+            _ => {
+            }
+        }
+        if (!did) {
+            push(out, insts[i]);
+            i = i + 1;
+        }
+    }
+    var bs = f.blocks;
+    f.blocks = Vec::new();
+    var b = bs[bi];
+    b.instructions = out;
+    bs[bi] = b;
+    f.blocks = bs;
+    return f;
+}
+fn rewrite_unpacks(f_in: IrFunc, live_outs: Vec<Vec<i64>>, layouts: Layouts) -> IrFunc {
+    var f = f_in;
+    var bi = 0;
+    while (bi<len(f.blocks)) {
+        let lo = live_outs[bi];
+        f = rewrite_unpack_block(f, bi, lo, layouts);
+        bi = bi + 1;
+    }
+    return f;
+}
+fn ownership_pass(f_in: IrFunc, layouts: Layouts) -> IrFunc {
     var f = f_in;
     let lv = compute_liveness(f);
+    f = rewrite_unpacks(f, lv.live_out, layouts);
     let orig_blocks = len(f.blocks);
     var entry_drops: Vec<i64> = Vec::new();
     var pi = 0;
