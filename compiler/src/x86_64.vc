@@ -3523,6 +3523,52 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                 if (op == BinOp::Rem && d<9223372036854775807) {
                     let kk = pow2_log(d + 1);
                     if (kk >= 31 && kk <= 62) {
+                        if (kk == 31) {
+                            var negr31 = e_next_label(e, "merneg");
+                            e = negr31.e;
+                            let neg31 = negr31.val;
+                            var doner31 = e_next_label(e, "merdone");
+                            e = doner31.e;
+                            let done31 = doner31.val;
+                            let kstr31 = dec_str(e, kk);
+                            let rid_d31 = slot_reg(e, dst);
+                            let rid_l31 = slot_reg(e, lhs);
+                            let inplace31 = rid_d31 >= 0 && rid_d31 == rid_l31;
+                            var reg31 = "%rax";
+                            var pre31 = fgs[lhs * 8 + 0];
+                            if (inplace31) {
+                                reg31 = phys_reg(rid_d31);
+                                pre31 = "";
+                            }
+                            let pos31 = "mov    " + reg31 + ",%r8\nshr    $" + kstr31 + ",%r8\ncmp    $" + dec_str(e, d) + ",%r8\njae " + neg31 + "\nand    $" + dec_str(e, d) + "," + reg31 + "\nadd    %r8," + reg31 + "\nleaq   -" + dec_str(e, d) + "(" + reg31 + "),%r8\ncmp    $" + dec_str(e, d) + "," + reg31 + "\ncmovge %r8," + reg31 + "\n";
+                            let mgm31 = sdiv_magic(d);
+                            var negs31 = "mov    " + reg31 + ",%r8\n";
+                            if (inplace31) {
+                                negs31 = negs31 + "mov    " + reg31 + ",%rax\n";
+                            }
+                            negs31 = negs31 + "movabsq $" + dec_str(e, mgm31.m) + ",%r11\nimulq  %r11\n";
+                            if (mgm31.add) {
+                                negs31 = negs31 + "add    %r8,%rdx\n";
+                            }
+                            if (mgm31.s> 0) {
+                                negs31 = negs31 + "sar    $" + dec_str(e, mgm31.s) + ",%rdx\n";
+                            }
+                            negs31 = negs31 + "bt     $63,%r8\nadc    $0,%rdx\nimulq  $" + dec_str(e, d) + ",%rdx,%rdx\nsub    %rdx,%r8\n";
+                            if (inplace31) {
+                                negs31 = negs31 + "mov    %r8," + reg31 + "\n";
+                            } else {
+                                negs31 = negs31 + "mov    %r8,%rax\n";
+                            }
+                            let full31 = pre31 + pos31 + done31 + ":\n";
+                            if (!inplace31) {
+                                e = e_push_text(e, full31 + store_reg_slot(e, "%rax", dst));
+                            } else {
+                                e = e_push_text(e, full31);
+                            }
+                            let neg_stub31 = neg31 + ":;" + negs31 + "jmp " + done31 + "\n";
+                            e = e_push_stub(e, neg_stub31);
+                            return e;
+                        }
                         var negr = e_next_label(e, "merneg");
                         e = negr.e;
                         let neg = negr.val;

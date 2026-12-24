@@ -2868,6 +2868,48 @@ impl<'a> Emitter<'a> {
                     if op == Rem && d < 9223372036854775807 {
                         let kk = pow2_log(d + 1);
                         if (31..=62).contains(&kk) {
+                            if kk == 31 {
+                                let neg = self.next_label("merneg");
+                                let done = self.next_label("merdone");
+                                let kstr = kk.to_string();
+                                let rid_d = self.slot_reg(dst);
+                                let rid_l = self.slot_reg(lhs);
+                                let inplace = rid_d >= 0 && rid_d == rid_l;
+                                let reg = if inplace {
+                                    Self::phys_reg(rid_d).to_string()
+                                } else {
+                                    "%rax".to_string()
+                                };
+                                let pre = if inplace { String::new() } else { self.fg(lhs, 0) };
+                                let pos = format!(
+                                    "mov    {reg},%r8\nshr    ${kstr},%r8\ncmp    ${d},%r8\njae {neg}\nand    ${d},{reg}\nadd    %r8,{reg}\nleaq   -{d}({reg}),%r8\ncmp    ${d},{reg}\ncmovge %r8,{reg}\n"
+                                );
+                                let (m, s, add) = sdiv_magic(d);
+                                let mut negs = format!("mov    {reg},%r8\n");
+                                if inplace {
+                                    negs.push_str(&format!("mov    {reg},%rax\n"));
+                                }
+                                negs.push_str(&format!("movabsq ${m},%r11\nimulq  %r11\n"));
+                                if add {
+                                    negs.push_str("add    %r8,%rdx\n");
+                                }
+                                if s > 0 {
+                                    negs.push_str(&format!("sar    ${s},%rdx\n"));
+                                }
+                                negs.push_str(&format!("bt     $63,%r8\nadc    $0,%rdx\nimulq  ${d},%rdx,%rdx\nsub    %rdx,%r8\n"));
+                                if inplace {
+                                    negs.push_str(&format!("mov    %r8,{reg}\n"));
+                                } else {
+                                    negs.push_str("mov    %r8,%rax\n");
+                                }
+                                let full = format!("{pre}{pos}{done}:\n");
+                                self.text.push_str(&full);
+                                if !inplace {
+                                    self.store_rax(dst);
+                                }
+                                self.stubs.push_str(&format!("{neg}:;{negs}jmp {done}\n"));
+                                return;
+                            }
                             let neg = self.next_label("merneg");
                             let fix = self.next_label("merfix");
                             let done = self.next_label("merdone");
