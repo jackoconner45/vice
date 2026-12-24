@@ -1161,10 +1161,10 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             let tmpl = g.clone();
             g = si_inline_with(&g, &tmpl);
             let mut steps = 1;
-            while steps < 5 {
+            while steps < 6 {
                 let next = si_inline_with(&g, &tmpl);
-                if !si_inline_budget_ok(&next, 384, 1024) {
-                    steps = 5;
+                if !si_inline_budget_ok(&next, 768, 2048) {
+                    steps = 6;
                 } else {
                     g = next;
                     steps += 1;

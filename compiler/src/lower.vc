@@ -2341,10 +2341,10 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             let tmpl = f;
             f = si_inline_with(f, tmpl);
             var steps = 1;
-            while (steps<5) {
+            while (steps<6) {
                 let next = si_inline_with(f, tmpl);
-                if (!si_inline_budget_ok(next, 384, 1024)) {
-                    steps = 5;
+                if (!si_inline_budget_ok(next, 768, 2048)) {
+                    steps = 6;
                 } else {
                     f = next;
                     steps = steps + 1;
