@@ -3480,6 +3480,44 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                     e = e_store_rax(e, dst);
                     return e;
                 }
+                if (op == BinOp::Rem && d<9223372036854775807) {
+                    let kk = pow2_log(d + 1);
+                    if (kk >= 31 && kk <= 62) {
+                        var negr = e_next_label(e, "merneg");
+                        e = negr.e;
+                        let neg = negr.val;
+                        var doner = e_next_label(e, "merdone");
+                        e = doner.e;
+                        let done = doner.val;
+                        let kstr = dec_str(e, kk);
+                        var pos = "";
+                        if (fits_i32(d)) {
+                            pos = "mov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    $" + dec_str(e, d) + ",%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    $" + dec_str(e, d) + ",%rax\nadd    %r8,%rax\nlea    -" + dec_str(e, d) + "(%rax),%r8\ncmp    $" + dec_str(e, d) + ",%rax\ncmovge %r8,%rax\n";
+                        } else {
+                            var mm = "movabsq $" + dec_str(e, d) + ",%r11\n";
+                            pos = mm + "mov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    $" + kstr + ",%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r9\nsub    %r11,%r9\ncmp    %r11,%rax\ncmovge %r9,%rax\n";
+                        }
+                        let mgm = sdiv_magic(d);
+                        var negs = "mov    %rax,%r8\nmovabsq $" + dec_str(e, mgm.m) + ",%r11\nimulq  %r11\n";
+                        if (mgm.add) {
+                            negs = negs + "add    %r8,%rdx\n";
+                        }
+                        if (mgm.s> 0) {
+                            negs = negs + "sar    $" + dec_str(e, mgm.s) + ",%rdx\n";
+                        }
+                        negs = negs + "bt     $63,%r8\nadc    $0,%rdx\n";
+                        if (fits_i32(d)) {
+                            negs = negs + "imulq  $" + dec_str(e, d) + ",%rdx,%rdx\n";
+                        } else {
+                            negs = negs + "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rdx\n";
+                        }
+                        negs = negs + "sub    %rdx,%r8\nmov    %r8,%rax\n";
+                        let full = fgs[lhs * 8 + 0] + "test   %rax,%rax\njs " + neg + "\n" + pos + "jmp " + done + "\n" + neg + ":;" + negs + done + ":\n";
+                        e = e_push_text(e, full);
+                        e = e_store_rax(e, dst);
+                        return e;
+                    }
+                }
                 let mg = sdiv_magic(d);
                 let rid_d = slot_reg(e, dst);
                 let rid_l = slot_reg(e, lhs);

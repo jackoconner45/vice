@@ -2840,6 +2840,49 @@ impl<'a> Emitter<'a> {
                         self.store_rax(dst);
                         return;
                     }
+                    if op == Rem && d < 9223372036854775807 {
+                        let kk = pow2_log(d + 1);
+                        if (31..=62).contains(&kk) {
+                            let neg = self.next_label("merneg");
+                            let done = self.next_label("merdone");
+                            let kstr = kk.to_string();
+                            let pos = if fits_i32(d) {
+                                format!(
+                                    "mov    %rax,%r8\nshr    ${kstr},%r8\nand    ${d},%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    ${kstr},%r8\nand    ${d},%rax\nadd    %r8,%rax\nlea    -{d}(%rax),%r8\ncmp    ${d},%rax\ncmovge %r8,%rax\n"
+                                )
+                            } else {
+                                format!(
+                                    "movabsq ${d},%r11\nmov    %rax,%r8\nshr    ${kstr},%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r8\nshr    ${kstr},%r8\nand    %r11,%rax\nadd    %r8,%rax\nmov    %rax,%r9\nsub    %r11,%r9\ncmp    %r11,%rax\ncmovge %r9,%rax\n"
+                                )
+                            };
+                            let (m, s, add) = sdiv_magic(d);
+                            let mut negs = format!(
+                                "mov    %rax,%r8\nmovabsq ${m},%r11\nimulq  %r11\n"
+                            );
+                            if add {
+                                negs.push_str("add    %r8,%rdx\n");
+                            }
+                            if s > 0 {
+                                negs.push_str(&format!("sar    ${s},%rdx\n"));
+                            }
+                            negs.push_str("bt     $63,%r8\nadc    $0,%rdx\n");
+                            if fits_i32(d) {
+                                negs.push_str(&format!("imulq  ${d},%rdx,%rdx\n"));
+                            } else {
+                                negs.push_str(&format!(
+                                    "movabsq ${d},%r11\nimulq  %r11,%rdx\n"
+                                ));
+                            }
+                            negs.push_str("sub    %rdx,%r8\nmov    %r8,%rax\n");
+                            let full = format!(
+                                "{}test   %rax,%rax\njs {neg}\n{pos}jmp {done}\n{neg}:;{negs}{done}:\n",
+                                self.fg(lhs, 0)
+                            );
+                            self.text.push_str(&full);
+                            self.store_rax(dst);
+                            return;
+                        }
+                    }
                     let (m, s, add) = sdiv_magic(d);
                     let rid_d = self.slot_reg(dst);
                     let rid_l = self.slot_reg(lhs);
