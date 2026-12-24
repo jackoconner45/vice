@@ -1263,9 +1263,6 @@ fn early_ret_asm(e_in: Emitter, blocks: Vec<BasicBlock>, start: i64, params: Vec
     return "";
 }
 fn early_return_asm(e_in: Emitter, f: IrFunc, blocks: Vec<BasicBlock>, slab: String) -> String {
-    if (len(blocks)> 16) {
-        return "";
-    }
     let entry = f.entry;
     if (entry<0 || entry >= len(blocks)) {
         return "";
@@ -1413,7 +1410,7 @@ fn early_return_asm(e_in: Emitter, f: IrFunc, blocks: Vec<BasicBlock>, slab: Str
         if (!fast_singleton) {
             jt = "je";
         }
-        return "leaq vsingle_t" + dec_str(e_in, tag_tid) + "(%rip), %r10\ncmpq %r10, " + sysv_arg(tag_param) + "\n" + jt + " .L" + slab + "_pro\n" + ret_asm + ".L" + slab + "_pro:\n";
+        return "cmpq vsinglep_t" + dec_str(e_in, tag_tid) + "(%rip), " + sysv_arg(tag_param) + "\n" + jt + " .L" + slab + "_pro\n" + ret_asm + ".L" + slab + "_pro:\n";
     }
     if (lhs_slot<0 || lhs_slot >= len(slots) || slots[lhs_slot] != bin_ty) {
         return "";
@@ -1949,7 +1946,13 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                         }
                         if (br_ok) {
                             let obj_op = slot_operand(e, obj);
-                            var s = "leaq vsingle_t" + dec_str(e, tid) + "(%rip), %rcx\ncmpq %rcx, " + obj_op + "\n";
+                            var s = "";
+                            let orid = slot_reg(e, obj);
+                            if (orid >= 0) {
+                                s = "cmpq vsinglep_t" + dec_str(e, tid) + "(%rip), " + phys_reg(orid) + "\n";
+                            } else {
+                                s = "leaq vsingle_t" + dec_str(e, tid) + "(%rip), %rcx\ncmpq %rcx, " + obj_op + "\n";
+                            }
                             var cc = "jne";
                             var inv = "je";
                             if (true_on_eq) {
@@ -3385,25 +3388,45 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                     return e;
                 }
                 let mg = sdiv_magic(d);
+                let rid_d = slot_reg(e, dst);
+                let rid_l = slot_reg(e, lhs);
+                if (rid_d >= 0 && rid_d == rid_l) {
+                    let dreg = phys_reg(rid_d);
+                    e = e_push_text(e, fgs[lhs * 8 + 0]);
+                    e = e_push_text(e, "movabsq $" + dec_str(e, mg.m) + ",%r11\nimulq  %r11\n");
+                    if (mg.add) {
+                        e = e_push_text(e, "add    " + dreg + ",%rdx\n");
+                    }
+                    if (mg.s> 0) {
+                        e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rdx\n");
+                    }
+                    e = e_push_text(e, "bt     $63," + dreg + "\nadc    $0,%rdx\n");
+                    if (op == BinOp::Rem) {
+                        var im3 = "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rdx\n";
+                        if (fits_i32(d)) {
+                            im3 = "imulq  $" + dec_str(e, d) + ",%rdx,%rdx\n";
+                        }
+                        return e_push_text(e, im3 + "sub    %rdx," + dreg + "\n");
+                    }
+                    return e_push_text(e, "movq   %rdx," + dreg + "\n");
+                }
                 e = e_push_text(e, fgs[lhs * 8 + 0]);
-                e = e_push_text(e, "mov    %rax,%r8\nmovabsq $" + dec_str(e, mg.m) + ",%r11\nimulq  %r11\nmov    %rdx,%rax\n");
+                e = e_push_text(e, "mov    %rax,%r8\nmovabsq $" + dec_str(e, mg.m) + ",%r11\nimulq  %r11\n");
                 if (mg.add) {
-                    e = e_push_text(e, "add    %r8,%rax\n");
+                    e = e_push_text(e, "add    %r8,%rdx\n");
                 }
                 if (mg.s> 0) {
-                    e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rax\n");
+                    e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rdx\n");
                 }
-                e = e_push_text(e, "bt     $63,%r8\nadc    $0,%rax\n");
+                e = e_push_text(e, "bt     $63,%r8\nadc    $0,%rdx\n");
                 if (op == BinOp::Rem) {
-                    var im = "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rax\n";
+                    var im = "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rdx\n";
                     if (fits_i32(d)) {
-                        im = "imulq  $" + dec_str(e, d) + ",%rax,%rax\n";
+                        im = "imulq  $" + dec_str(e, d) + ",%rdx,%rdx\n";
                     }
-                    e = e_push_text(e, im + "sub    %rax,%r8\n" + store_reg_slot(e, "%r8", dst));
-                    return e;
+                    return e_push_text(e, im + "sub    %rdx,%r8\n" + store_reg_slot(e, "%r8", dst));
                 }
-                e = e_store_rax(e, dst);
-                return e;
+                return e_push_text(e, store_reg_slot(e, "%rdx", dst));
             }
         }
     }
@@ -3903,7 +3926,7 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             }
             if (tl_has) {
                 let id = e.cur_tids[c.obj];
-                e = e_push_text(e, fgs[c.obj * 8 + 0] + ";leaq vsingle_t" + dec_str(e, id) + "(%rip), %rcx;cmp    %rcx,%rax;" + imm_frag(e, tl_payload, 3) + ";" + imm_frag(e, tl_unit, 5) + ";cmove  %r8,%rdx\n" + fgs[c.dst * 8 + 7]);
+                e = e_push_text(e, fgs[c.obj * 8 + 0] + ";cmpq vsinglep_t" + dec_str(e, id) + "(%rip),%rax;" + imm_frag(e, tl_payload, 3) + ";" + imm_frag(e, tl_unit, 5) + ";cmove  %r8,%rdx\n" + fgs[c.dst * 8 + 7]);
             } else {
                 var tag_off = "0x10";
                 if (tag_compact) {
@@ -3927,7 +3950,14 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             s = s + "cmpq   $0x1,(%rdx)\njne " + slow + "\n";
             var k = 0;
             while (k<len(c.dsts)) {
-                s = s + "mov    " + dec_str(e, c.offset + 8 * k) + "(%rdx),%rcx\n" + fgs[c.dsts[k] * 8 + 4];
+                let dd = c.dsts[k];
+                let rr = slot_reg(e, dd);
+                let off = dec_str(e, c.offset + 8 * k);
+                if (rr >= 0) {
+                    s = s + "movq " + off + "(%rdx), " + phys_reg(rr) + "\n";
+                } else {
+                    s = s + "mov    " + off + "(%rdx),%rcx\n" + fgs[dd * 8 + 4];
+                }
                 k = k + 1;
             }
             if (c.size <= 256 &&(c.size % 8) == 0) {

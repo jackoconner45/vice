@@ -141,9 +141,9 @@ fn emit_type_funcs(e_in: Emitter, id: i64, ty: Ty) -> Emitter {
             let compact = enum_compact(name);
             if (tl.has) {
                 if (compact) {
-                    e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + dec_str(e, id) + ":;.quad 0x4000000000000000\n.section .rodata\n");
+                    e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + dec_str(e, id) + ":;.quad 0x4000000000000000\n.section .rodata\n.align 8\nvsinglep_t" + dec_str(e, id) + ":;.quad vsingle_t" + dec_str(e, id) + "\n");
                 } else {
-                    e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + dec_str(e, id) + ":;.quad 0x4000000000000000;.quad vops_t" + dec_str(e, id) + "\n.section .rodata\n");
+                    e = e_push_rod(e, ".section .data\n.align 8\nvsingle_t" + dec_str(e, id) + ":;.quad 0x4000000000000000;.quad vops_t" + dec_str(e, id) + "\n.section .rodata\n.align 8\nvsinglep_t" + dec_str(e, id) + ":;.quad vsingle_t" + dec_str(e, id) + "\n");
                 }
             } else {
                 var i = 0;
@@ -370,7 +370,7 @@ fn emit_enum_clone(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tl: Tagless
         } else {
             alloc = alloc + ";leaq vops_t" + dec_str(e, id) + "(%rip), %rsi;call vice_obj_new\n";
         }
-        push(parts, "vtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);leaq vsingle_t" + dec_str(e, id) + "(%rip), %rax;cmp    %rax,%rdi;jne .Ltclone_" + dec_str(e, id) + "_alloc;mov    %rdi,%rax\nleave\nret\n.Ltclone_" + dec_str(e, id) + "_alloc:;" + alloc + "mov    %rax,-0x10(%rbp)\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_clone:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp);cmpq vsinglep_t" + dec_str(e, id) + "(%rip),%rdi;jne .Ltclone_" + dec_str(e, id) + "_alloc;mov    %rdi,%rax\nleave\nret\n.Ltclone_" + dec_str(e, id) + "_alloc:;" + alloc + "mov    %rax,-0x10(%rbp)\n");
         var j = 0;
         while (j<len(fields)) {
             let off = base + 8 * j;
@@ -616,7 +616,7 @@ fn emit_enum_eq(e_in: Emitter, id: i64, variants: Vec<IrVariant>, tagless: bool,
                 vi = vi + 1;
             }
         }
-        push(parts, "vtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\ncmp    %rsi,%rdi;je .Lteq_" + dec_str(e, id) + "_true;leaq vsingle_t" + dec_str(e, id) + "(%rip), %rcx;cmp    %rcx,%rdi;je .Lteq_" + dec_str(e, id) + "_false;cmp    %rcx,%rsi;je .Lteq_" + dec_str(e, id) + "_false\n");
+        push(parts, "vtype_t" + dec_str(e, id) + "_eq:;push   %rbp\nmov    %rsp,%rbp\nsub    $0x20,%rsp\nmov    %rdi,-0x8(%rbp)\nmov    %rsi,-0x10(%rbp)\ncmp    %rsi,%rdi;je .Lteq_" + dec_str(e, id) + "_true;cmpq vsinglep_t" + dec_str(e, id) + "(%rip),%rdi;je .Lteq_" + dec_str(e, id) + "_false;cmpq vsinglep_t" + dec_str(e, id) + "(%rip),%rsi;je .Lteq_" + dec_str(e, id) + "_false\n");
         var base = 16;
         if (compact) {
             base = 8;

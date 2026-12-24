@@ -895,7 +895,19 @@ fn rewrite_unpack_block(f_in: IrFunc, bi: i64, live_out: Vec<i64>, layouts: Layo
                     var p = 0;
                     while (p<i && clean) {
                         if (inst_slot_mentioned(insts[p], obj)) {
-                            clean = false;
+                            var def_only = false;
+                            match (insts[p]) {
+                                Inst::Mov(m) => {
+                                    if (m.dst == obj && m.src != obj) {
+                                        def_only = true;
+                                    }
+                                }
+                                _ => {
+                                }
+                            }
+                            if (!def_only) {
+                                clean = false;
+                            }
                         }
                         p = p + 1;
                     }
@@ -929,6 +941,15 @@ fn rewrite_unpack_block(f_in: IrFunc, bi: i64, live_out: Vec<i64>, layouts: Layo
                         }
                         if (len(dsts) == 0) {
                             clean = false;
+                        }
+                        match (f.slots[obj]) {
+                            Ty::Struct(_, _) => {
+                                if (lf.offset != 16 || 16 + 8 * len(dsts) != size) {
+                                    clean = false;
+                                }
+                            }
+                            _ => {
+                            }
                         }
                         var k = j;
                         while (k<len(insts) && clean) {

@@ -815,9 +815,6 @@ fn early_ret_asm(
 }
 
 fn early_return_asm(e_in: &Emitter, f: &IrFunc, blocks: &[BasicBlock], slab: &str) -> String {
-    if blocks.len() > 16 {
-        return String::new();
-    }
     let entry = f.entry;
     if entry >= blocks.len() {
         return String::new();
@@ -941,7 +938,7 @@ fn early_return_asm(e_in: &Emitter, f: &IrFunc, blocks: &[BasicBlock], slab: &st
         let fast_singleton = fast_then == singleton_then;
         let jt = if fast_singleton { "jne" } else { "je" };
         return format!(
-            "leaq vsingle_t{tag_tid}(%rip), %r10\ncmpq %r10, {}\n{jt} .L{slab}_pro\n{ret_asm}.L{slab}_pro:\n",
+            "cmpq vsinglep_t{tag_tid}(%rip), {}\n{jt} .L{slab}_pro\n{ret_asm}.L{slab}_pro:\n",
             Emitter::sysv_arg(tag_param as usize)
         );
     }
@@ -1720,9 +1717,15 @@ impl<'a> Emitter<'a> {
                                 }
                             }
                             if br_ok {
-                                let obj_op = self.slot_operand(Slot(obj as u32));
+                                let oslot = Slot(obj as u32);
+                                let obj_op = self.slot_operand(oslot);
                                 let (cc, inv) = if true_on_eq { ("je", "jne") } else { ("jne", "je") };
-                                let mut s_cmp = format!("leaq vsingle_t{tid}(%rip), %rcx\ncmpq %rcx, {obj_op}\n");
+                                let orid = self.slot_reg(oslot);
+                                let mut s_cmp = if orid >= 0 {
+                                    format!("cmpq vsinglep_t{tid}(%rip), {}\n", Self::phys_reg(orid))
+                                } else {
+                                    format!("leaq vsingle_t{tid}(%rip), %rcx\ncmpq %rcx, {obj_op}\n")
+                                };
                                 if br_then == nextb {
                                     s_cmp.push_str(&format!("{inv} .L{slab}_b{br_else}\n"));
                                 } else if br_else == nextb {
@@ -2795,32 +2798,60 @@ impl<'a> Emitter<'a> {
                         return;
                     }
                     let (m, s, add) = sdiv_magic(d);
+                    let rid_d = self.slot_reg(dst);
+                    let rid_l = self.slot_reg(lhs);
+                    if rid_d >= 0 && rid_d == rid_l {
+                        let dreg = Self::phys_reg(rid_d);
+                        let mut out = self.fg(lhs, 0);
+                        out.push_str(&format!("movabsq ${m},%r11\nimulq  %r11\n"));
+                        if add {
+                            out.push_str(&format!("add    {dreg},%rdx\n"));
+                        }
+                        if s > 0 {
+                            out.push_str(&format!("sar    ${s},%rdx\n"));
+                        }
+                        out.push_str(&format!("bt     $63,{dreg}\nadc    $0,%rdx\n"));
+                        if op == Rem {
+                            if fits_i32(d) {
+                                out.push_str(&format!("imulq  ${d},%rdx,%rdx\n"));
+                            } else {
+                                out.push_str(&format!(
+                                    "movabsq ${d},%r11\nimulq  %r11,%rdx\n"
+                                ));
+                            }
+                            out.push_str(&format!("sub    %rdx,{dreg}\n"));
+                        } else {
+                            out.push_str(&format!("movq   %rdx,{dreg}\n"));
+                        }
+                        self.text.push_str(&out);
+                        return;
+                    }
                     let mut out = self.fg(lhs, 0);
                     out.push_str(&format!(
-                        "mov    %rax,%r8\nmovabsq ${m},%r11\nimulq  %r11\nmov    %rdx,%rax\n"
+                        "mov    %rax,%r8\nmovabsq ${m},%r11\nimulq  %r11\n"
                     ));
                     if add {
-                        out.push_str("add    %r8,%rax\n");
+                        out.push_str("add    %r8,%rdx\n");
                     }
                     if s > 0 {
-                        out.push_str(&format!("sar    ${s},%rax\n"));
+                        out.push_str(&format!("sar    ${s},%rdx\n"));
                     }
-                    out.push_str("bt     $63,%r8\nadc    $0,%rax\n");
+                    out.push_str("bt     $63,%r8\nadc    $0,%rdx\n");
                     if op == Rem {
                         if fits_i32(d) {
-                            out.push_str(&format!("imulq  ${d},%rax,%rax\n"));
+                            out.push_str(&format!("imulq  ${d},%rdx,%rdx\n"));
                         } else {
                             out.push_str(&format!(
-                                "movabsq ${d},%r11\nimulq  %r11,%rax\n"
+                                "movabsq ${d},%r11\nimulq  %r11,%rdx\n"
                             ));
                         }
-                        out.push_str("sub    %rax,%r8\n");
+                        out.push_str("sub    %rdx,%r8\n");
                         out.push_str(&store_reg_slot(self, "%r8", dst));
                         self.text.push_str(&out);
                         return;
                     }
+                    out.push_str(&store_reg_slot(self, "%rdx", dst));
                     self.text.push_str(&out);
-                    self.store_rax(dst);
                     return;
                 }
             }
@@ -3327,7 +3358,12 @@ impl<'a> Emitter<'a> {
                 let mut s = self.slot_load_reg(*obj, "%rdx");
                 s.push_str(&format!("cmpq   $0x1,(%rdx)\njne {slow}\n"));
                 for (k, d) in dsts.iter().enumerate() {
-                    s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
+                    let rr = self.slot_reg(*d);
+                    if rr >= 0 {
+                        s.push_str(&format!("movq {}(%rdx), {}\n", offset + 8 * k, Self::phys_reg(rr)));
+                    } else {
+                        s.push_str(&format!("mov    {}(%rdx),%rcx\n{}", offset + 8 * k, self.fg(*d, 4)));
+                    }
                 }
                 if *size <= 256 && (*size % 8) == 0 {
                     s.push_str(&format!(
@@ -3367,7 +3403,7 @@ impl<'a> Emitter<'a> {
                 if tl_has {
                     let id = self.cur_tids[obj.idx()];
                     let s = format!(
-                        "{};leaq vsingle_t{id}(%rip), %rcx;cmp    %rcx,%rax;{};{};cmove  %r8,%rdx\n{}",
+                        "{};cmpq vsinglep_t{id}(%rip),%rax;{};{};cmove  %r8,%rdx\n{}",
                         self.fg(*obj, 0),
                         self.imm_frag(tl_payload as i64, 3),
                         self.imm_frag(tl_unit as i64, 5),
@@ -6296,12 +6332,12 @@ impl<'a> Emitter<'a> {
                     if compact {
                         let _ = writeln!(
                             self.rodata,
-                            ".section .data\n.align 8\nvsingle_t{id}:\n    .quad 0x4000000000000000\n.section .rodata"
+                            ".section .data\n.align 8\nvsingle_t{id}:\n    .quad 0x4000000000000000\n.section .rodata\n.align 8\nvsinglep_t{id}:\n    .quad vsingle_t{id}"
                         );
                     } else {
                         let _ = writeln!(
                             self.rodata,
-                            ".section .data\n.align 8\nvsingle_t{id}:\n    .quad 0x4000000000000000\n    .quad vops_t{id}\n.section .rodata"
+                            ".section .data\n.align 8\nvsingle_t{id}:\n    .quad 0x4000000000000000\n    .quad vops_t{id}\n.section .rodata\n.align 8\nvsinglep_t{id}:\n    .quad vsingle_t{id}"
                         );
                     }
                 } else {
@@ -6574,7 +6610,7 @@ impl<'a> Emitter<'a> {
             };
             let _ = writeln!(
                 s,
-                "vtype_t{id}_clone:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x20, %rsp\n    mov %rdi, -8(%rbp)\n    leaq vsingle_t{id}(%rip), %rax\n    cmp %rax, %rdi\n    jne .Ltclone_{id}_alloc\n    mov %rdi, %rax\n    leave\n    ret\n.Ltclone_{id}_alloc:\n{}    mov %rax, -16(%rbp)",
+                "vtype_t{id}_clone:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x20, %rsp\n    mov %rdi, -8(%rbp)\n    cmpq vsinglep_t{id}(%rip), %rdi\n    jne .Ltclone_{id}_alloc\n    mov %rdi, %rax\n    leave\n    ret\n.Ltclone_{id}_alloc:\n{}    mov %rax, -16(%rbp)",
                 alloc
             );
             for (j, f) in fields.iter().enumerate() {
@@ -6894,7 +6930,7 @@ impl<'a> Emitter<'a> {
             let base = if compact { 8i64 } else { 16i64 };
             let _ = writeln!(
                 s,
-                "vtype_t{id}_eq:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x20, %rsp\n    mov %rdi, -8(%rbp)\n    mov %rsi, -16(%rbp)\n    cmp %rsi, %rdi\n    je .Lteq_{id}_true\n    leaq vsingle_t{id}(%rip), %rcx\n    cmp %rcx, %rdi\n    je .Lteq_{id}_false\n    cmp %rcx, %rsi\n    je .Lteq_{id}_false"
+                "vtype_t{id}_eq:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x20, %rsp\n    mov %rdi, -8(%rbp)\n    mov %rsi, -16(%rbp)\n    cmp %rsi, %rdi\n    je .Lteq_{id}_true\n    cmpq vsinglep_t{id}(%rip), %rdi\n    je .Lteq_{id}_false\n    cmpq vsinglep_t{id}(%rip), %rsi\n    je .Lteq_{id}_false"
             );
             for (j, f) in payload_fields.iter().enumerate() {
                 let fid = self.tid(f);

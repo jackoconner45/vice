@@ -769,8 +769,23 @@ pub fn layouts_from_program(prog: &Program) -> Layouts {
     layouts
 }
 
+fn si_type_ok(ty: &Ty) -> bool {
+    matches!(
+        ty,
+        Ty::I64
+            | Ty::Bool
+            | Ty::String
+            | Ty::Struct(_, _)
+            | Ty::Enum(_, _)
+            | Ty::Array(_, _)
+            | Ty::Vec(_)
+            | Ty::Map(_, _)
+            | Ty::Fn(_, _)
+    )
+}
+
 fn si_qualifies(f: &IrFunc) -> bool {
-    if f.ret != Ty::I64 {
+    if !si_type_ok(&f.ret) {
         return false;
     }
     let params = &f.params;
@@ -778,7 +793,7 @@ fn si_qualifies(f: &IrFunc) -> bool {
         return false;
     }
     for t in &f.slots {
-        if *t != Ty::I64 && *t != Ty::Bool {
+        if !si_type_ok(t) {
             return false;
         }
     }
@@ -792,25 +807,25 @@ fn si_qualifies(f: &IrFunc) -> bool {
     for blk in blocks {
         for inst in &blk.instructions {
             ninstr += 1;
-            if ninstr > 48 {
+            if ninstr > 64 {
                 return false;
             }
             match inst {
-                Inst::ConstInt { dst, .. } => {
+                Inst::ConstInt { dst, .. }
+                | Inst::ConstBool { dst, .. }
+                | Inst::ConstUnit { dst }
+                | Inst::Mov { dst, .. }
+                | Inst::Dup { dst, .. }
+                | Inst::LoadField { dst, .. }
+                | Inst::LoadTag { dst, .. }
+                | Inst::MakeStruct { dst, .. }
+                | Inst::MakeEnum { dst, .. }
+                | Inst::MakeArray { dst, .. } => {
                     if params.contains(dst) {
                         return false;
                     }
                 }
-                Inst::ConstBool { dst, .. } => {
-                    if params.contains(dst) {
-                        return false;
-                    }
-                }
-                Inst::Mov { dst, .. } => {
-                    if params.contains(dst) {
-                        return false;
-                    }
-                }
+                Inst::Drop { .. } => {}
                 Inst::Binary { dst, op, operand_ty, .. } => {
                     if params.contains(dst) {
                         return false;
@@ -837,10 +852,15 @@ fn si_qualifies(f: &IrFunc) -> bool {
                     if params.contains(dst) {
                         return false;
                     }
-                    if callee != &f.name || *ret_ty != Ty::I64 || args.len() != params.len() {
+                    if callee != &f.name || *ret_ty != f.ret || args.len() != params.len() {
                         return false;
                     }
                     ncall += 1;
+                }
+                Inst::UnpackStruct { dsts, .. } => {
+                    if dsts.iter().any(|d| params.contains(d)) {
+                        return false;
+                    }
                 }
                 _ => return false,
             }
@@ -861,18 +881,19 @@ fn si_qualifies(f: &IrFunc) -> bool {
                 }
             }
             Some(Terminator::Ret { value, ty }) => {
-                if *ty != Ty::I64 {
+                if *ty != f.ret {
                     return false;
                 }
                 match value {
                     Some(v) => {
-                        if v.idx() >= f.slots.len() || f.slots[v.idx()] != Ty::I64 {
+                        if v.idx() >= f.slots.len() || f.slots[v.idx()] != f.ret {
                             return false;
                         }
                     }
                     None => return false,
                 }
             }
+            Some(Terminator::Unreachable) => {}
             _ => return false,
         }
     }
@@ -882,10 +903,27 @@ fn si_qualifies(f: &IrFunc) -> bool {
 fn si_remap_inst(inst: &Inst, slot_map: &[Slot]) -> Inst {
     match inst {
         Inst::ConstInt { dst, val } => Inst::ConstInt { dst: slot_map[dst.idx()], val: *val },
+        Inst::ConstFloat { dst, val } => Inst::ConstFloat { dst: slot_map[dst.idx()], val: *val },
         Inst::ConstBool { dst, val } => Inst::ConstBool { dst: slot_map[dst.idx()], val: *val },
+        Inst::ConstUnit { dst } => Inst::ConstUnit { dst: slot_map[dst.idx()] },
+        Inst::ConstStr { dst, bytes } => Inst::ConstStr {
+            dst: slot_map[dst.idx()],
+            bytes: bytes.clone(),
+        },
         Inst::Mov { dst, src } => Inst::Mov {
             dst: slot_map[dst.idx()],
             src: slot_map[src.idx()],
+        },
+        Inst::Dup { dst, src } => Inst::Dup {
+            dst: slot_map[dst.idx()],
+            src: slot_map[src.idx()],
+        },
+        Inst::Drop { slot } => Inst::Drop { slot: slot_map[slot.idx()] },
+        Inst::Unary { dst, op, src, operand_ty } => Inst::Unary {
+            dst: slot_map[dst.idx()],
+            op: *op,
+            src: slot_map[src.idx()],
+            operand_ty: operand_ty.clone(),
         },
         Inst::Binary { dst, op, lhs, rhs, operand_ty, span } => Inst::Binary {
             dst: slot_map[dst.idx()],
@@ -902,7 +940,113 @@ fn si_remap_inst(inst: &Inst, slot_map: &[Slot]) -> Inst {
             ret_ty: ret_ty.clone(),
             span: span.clone(),
         },
-        _ => inst.clone(),
+        Inst::MutCall { dst, recv_in, recv_out, op, args, recv_ty, ret_ty, span } => Inst::MutCall {
+            dst: slot_map[dst.idx()],
+            recv_in: slot_map[recv_in.idx()],
+            recv_out: slot_map[recv_out.idx()],
+            op: op.clone(),
+            args: args.iter().map(|a| slot_map[a.idx()]).collect(),
+            recv_ty: recv_ty.clone(),
+            ret_ty: ret_ty.clone(),
+            span: span.clone(),
+        },
+        Inst::Print { arg, ty, stderr } => Inst::Print {
+            arg: slot_map[arg.idx()],
+            ty: ty.clone(),
+            stderr: *stderr,
+        },
+        Inst::MakeClosure { dst, lambda_name, lambda_id, capture_tys, captures } => Inst::MakeClosure {
+            dst: slot_map[dst.idx()],
+            lambda_name: lambda_name.clone(),
+            lambda_id: *lambda_id,
+            capture_tys: capture_tys.clone(),
+            captures: captures.iter().map(|c| slot_map[c.idx()]).collect(),
+        },
+        Inst::CallClosure { dst, closure, args, ret_ty, span } => Inst::CallClosure {
+            dst: slot_map[dst.idx()],
+            closure: slot_map[closure.idx()],
+            args: args.iter().map(|a| slot_map[a.idx()]).collect(),
+            ret_ty: ret_ty.clone(),
+            span: span.clone(),
+        },
+        Inst::MakeStruct { dst, name, args } => Inst::MakeStruct {
+            dst: slot_map[dst.idx()],
+            name: name.clone(),
+            args: args.iter().map(|a| slot_map[a.idx()]).collect(),
+        },
+        Inst::MakeEnum { dst, enum_name, type_args, variant_idx, args } => Inst::MakeEnum {
+            dst: slot_map[dst.idx()],
+            enum_name: enum_name.clone(),
+            type_args: type_args.clone(),
+            variant_idx: *variant_idx,
+            args: args.iter().map(|a| slot_map[a.idx()]).collect(),
+        },
+        Inst::MakeArray { dst, elem_ty, elems } => Inst::MakeArray {
+            dst: slot_map[dst.idx()],
+            elem_ty: elem_ty.clone(),
+            elems: elems.iter().map(|e| slot_map[e.idx()]).collect(),
+        },
+        Inst::ArrayRepeat { dst, elem_ty, count, elem } => Inst::ArrayRepeat {
+            dst: slot_map[dst.idx()],
+            elem_ty: elem_ty.clone(),
+            count: *count,
+            elem: slot_map[elem.idx()],
+        },
+        Inst::VecNew { dst, elem_ty } => Inst::VecNew {
+            dst: slot_map[dst.idx()],
+            elem_ty: elem_ty.clone(),
+        },
+        Inst::VecWithCapacity { dst, elem_ty, cap, span } => Inst::VecWithCapacity {
+            dst: slot_map[dst.idx()],
+            elem_ty: elem_ty.clone(),
+            cap: slot_map[cap.idx()],
+            span: span.clone(),
+        },
+        Inst::MapNew { dst, key_ty, val_ty } => Inst::MapNew {
+            dst: slot_map[dst.idx()],
+            key_ty: key_ty.clone(),
+            val_ty: val_ty.clone(),
+        },
+        Inst::LoadField { dst, obj, offset, ty } => Inst::LoadField {
+            dst: slot_map[dst.idx()],
+            obj: slot_map[obj.idx()],
+            offset: *offset,
+            ty: ty.clone(),
+        },
+        Inst::LoadTag { dst, obj } => Inst::LoadTag {
+            dst: slot_map[dst.idx()],
+            obj: slot_map[obj.idx()],
+        },
+        Inst::StoreField { dst, obj, offset, field_ty, value } => Inst::StoreField {
+            dst: slot_map[dst.idx()],
+            obj: slot_map[obj.idx()],
+            offset: *offset,
+            field_ty: field_ty.clone(),
+            value: slot_map[value.idx()],
+        },
+        Inst::LoadIndex { dst, obj, index, elem_ty, is_vec, span } => Inst::LoadIndex {
+            dst: slot_map[dst.idx()],
+            obj: slot_map[obj.idx()],
+            index: slot_map[index.idx()],
+            elem_ty: elem_ty.clone(),
+            is_vec: *is_vec,
+            span: span.clone(),
+        },
+        Inst::StoreIndex { dst, obj, index, elem_ty, is_vec, value, span } => Inst::StoreIndex {
+            dst: slot_map[dst.idx()],
+            obj: slot_map[obj.idx()],
+            index: slot_map[index.idx()],
+            elem_ty: elem_ty.clone(),
+            is_vec: *is_vec,
+            value: slot_map[value.idx()],
+            span: span.clone(),
+        },
+        Inst::UnpackStruct { obj, offset, size, dsts } => Inst::UnpackStruct {
+            obj: slot_map[obj.idx()],
+            offset: *offset,
+            size: *size,
+            dsts: dsts.iter().map(|d| slot_map[d.idx()]).collect(),
+        },
     }
 }
 
@@ -931,13 +1075,13 @@ fn si_inline_with(target: &IrFunc, tmpl: &IrFunc) -> IrFunc {
                             out_slots.push(tmpl_slots[s].clone());
                         }
                     }
-                    let cont_id = out_blocks.len();
-                    out_blocks.push(BasicBlock::default());
                     let mut block_map: Vec<BlockId> = Vec::new();
                     for _oj in 0..nt {
                         block_map.push(out_blocks.len());
                         out_blocks.push(BasicBlock::default());
                     }
+                    let cont_id = out_blocks.len();
+                    out_blocks.push(BasicBlock::default());
                     for oj in 0..nt {
                         let cb = &tmpl_blocks[oj];
                         let mut ninsts: Vec<Inst> = Vec::new();
@@ -1017,10 +1161,10 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             let tmpl = g.clone();
             g = si_inline_with(&g, &tmpl);
             let mut steps = 1;
-            while steps < 4 {
+            while steps < 5 {
                 let next = si_inline_with(&g, &tmpl);
-                if !si_inline_budget_ok(&next, 256, 512) {
-                    steps = 4;
+                if !si_inline_budget_ok(&next, 384, 1024) {
+                    steps = 5;
                 } else {
                     g = next;
                     steps += 1;
@@ -1239,6 +1383,10 @@ fn term_slot_mentioned(term: &Option<Terminator>, slot: Slot) -> bool {
     }
 }
 
+fn pattern_subs_irrefutable(subs: &[Pattern]) -> bool {
+    subs.iter().all(|p| matches!(p, Pattern::Wild(_) | Pattern::Binding(_, _)))
+}
+
 fn rewrite_unpack_block(
     f: &mut IrFunc,
     bi: usize,
@@ -1259,7 +1407,15 @@ fn rewrite_unpack_block(
                 let mut p = 0usize;
                 while p < i && clean {
                     if inst_slot_mentioned(&insts[p], obj) {
-                        clean = false;
+                        let mut def_only = false;
+                        if let Inst::Mov { dst, src } = &insts[p] {
+                            if *dst == obj && *src != obj {
+                                def_only = true;
+                            }
+                        }
+                        if !def_only {
+                            clean = false;
+                        }
                     }
                     p += 1;
                 }
@@ -1295,6 +1451,11 @@ fn rewrite_unpack_block(
                     }
                     if dsts.is_empty() {
                         clean = false;
+                    }
+                    if let Ty::Struct(_, _) = &f.slots[obj.idx()] {
+                        if offset != 16 || 16 + 8 * dsts.len() != size {
+                            clean = false;
+                        }
                     }
                     let mut k = j;
                     while k < insts.len() && clean {
@@ -2044,14 +2205,30 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
             Stmt::Match { scrutinee, arms, .. } => {
                 let scrut = self.lower_expr(scrutinee);
                 let sty = scrutinee.ty.clone();
+                let sty_enum = matches!(sty, Ty::Enum(_, _));
                 let mut shared_tag: Option<Slot> = None;
                 if arms.len() > 1 {
-                    let sty_enum = matches!(sty, Ty::Enum(_, _));
                     let has_enum_pat = arms.iter().any(|a| matches!(a.pattern, Pattern::Enum { .. }));
                     if sty_enum && has_enum_pat {
                         let tag = self.alloc_slot(Ty::I64);
                         shared_tag = Some(tag);
                         self.emit(Inst::LoadTag { dst: tag, obj: scrut });
+                    }
+                }
+                let mut skip_second_tag = false;
+                if sty_enum && arms.len() == 2 {
+                    if let Ty::Enum(enm, eargs) = &sty {
+                        if let Some((unit_idx, payload_idx, _)) = self.ctx.layouts.enum_tagless_info(enm, eargs) {
+                            if let (Pattern::Enum { variant: v0, subs: s0, .. }, Pattern::Enum { variant: v1, subs: s1, .. }) = (&arms[0].pattern, &arms[1].pattern) {
+                                if pattern_subs_irrefutable(s0) && pattern_subs_irrefutable(s1) {
+                                    let (i0, _) = self.enum_variant_index(enm, eargs, v0);
+                                    let (i1, _) = self.enum_variant_index(enm, eargs, v1);
+                                    if (i0 == unit_idx && i1 == payload_idx) || (i0 == payload_idx && i1 == unit_idx) {
+                                        skip_second_tag = true;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 let end_b = self.new_block();
@@ -2067,7 +2244,8 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                     let body_b = self.new_block();
                     let next_b = self.new_block();
                     self.scopes.push(Vec::new());
-                    self.lower_pattern_test(&arm.pattern, scrut, &sty, next_b, shared_tag);
+                    let assume_tag = skip_second_tag && ai == 1;
+                    self.lower_pattern_test(&arm.pattern, scrut, &sty, next_b, shared_tag, assume_tag);
                     if !self.terminated() {
                         self.terminate(Terminator::Jmp(body_b));
                     }
@@ -2241,7 +2419,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
         panic!("IR lowering: unknown variant `{variant}` of `{ename}`");
     }
 
-    fn lower_pattern_test(&mut self, pat: &Pattern, value: Slot, val_ty: &Ty, fail_b: BlockId, top_tag: Option<Slot>) {
+    fn lower_pattern_test(&mut self, pat: &Pattern, value: Slot, val_ty: &Ty, fail_b: BlockId, top_tag: Option<Slot>, assume_tag: bool) {
         match pat {
             Pattern::Wild(_) => {}
             Pattern::Binding(name, _) => {
@@ -2278,17 +2456,19 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                     panic!("IR lowering: enum pattern mismatch");
                 }
                 let (vidx, fields) = self.enum_variant_index(ename, args, variant);
-                let tag = match top_tag {
-                    Some(t) => t,
-                    None => {
-                        let t = self.alloc_slot(Ty::I64);
-                        self.emit(Inst::LoadTag { dst: t, obj: value });
-                        t
-                    }
-                };
-                let idx = self.alloc_slot(Ty::I64);
-                self.emit(Inst::ConstInt { dst: idx, val: vidx as i64 });
-                self.branch_eq(tag, idx, Ty::I64, pat.span(), fail_b);
+                if !assume_tag {
+                    let tag = match top_tag {
+                        Some(t) => t,
+                        None => {
+                            let t = self.alloc_slot(Ty::I64);
+                            self.emit(Inst::LoadTag { dst: t, obj: value });
+                            t
+                        }
+                    };
+                    let idx = self.alloc_slot(Ty::I64);
+                    self.emit(Inst::ConstInt { dst: idx, val: vidx as i64 });
+                    self.branch_eq(tag, idx, Ty::I64, pat.span(), fail_b);
+                }
                 let base_off = self.ctx.layouts.enum_payload_offset(ename, args, vidx);
                 for (i, sub) in subs.iter().enumerate() {
                     let fty = fields[i].clone();
@@ -2299,7 +2479,7 @@ impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
                         offset: base_off + 8 * i,
                         ty: fty.clone(),
                     });
-                    self.lower_pattern_test(sub, ftemp, &fty, fail_b, None);
+                    self.lower_pattern_test(sub, ftemp, &fty, fail_b, None, false);
                 }
             }
         }
