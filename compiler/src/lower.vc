@@ -1922,16 +1922,18 @@ fn si_remap_inst(inst: Inst, slot_map: Vec<i64>) -> Inst {
         }
     }
 }
-fn si_inline_func_raw(f: IrFunc) -> IrFunc {
-    let orig = f;
-    let orig_blocks = orig.blocks;
-    let n0 = len(orig_blocks);
-    let orig_slots = orig.slots;
-    var out_slots = orig_slots;
-    var out_blocks = orig_blocks;
+fn si_inline_with(target: IrFunc, tmpl: IrFunc) -> IrFunc {
+    let target_blocks = target.blocks;
+    let n0 = len(target_blocks);
+    let tmpl_blocks = tmpl.blocks;
+    let nt = len(tmpl_blocks);
+    let tmpl_slots = tmpl.slots;
+    let tmpl_params = tmpl.params;
+    var out_slots = target.slots;
+    var out_blocks = target_blocks;
     var bi = 0;
     while (bi<n0) {
-        let ob = orig_blocks[bi];
+        let ob = target_blocks[bi];
         var cur_id = bi;
         var seg: Vec<Inst> = Vec::new();
         var ii = 0;
@@ -1942,11 +1944,11 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
                 Inst::Call(c) => {
                     var slot_map: Vec<i64> = Vec::new();
                     var s = 0;
-                    while (s<len(orig_slots)) {
+                    while (s<len(tmpl_slots)) {
                         var mapped =- 1;
                         var qpi = 0;
-                        while (qpi<len(orig.params)) {
-                            if (orig.params[qpi] == s) {
+                        while (qpi<len(tmpl_params)) {
+                            if (tmpl_params[qpi] == s) {
                                 mapped = c.args[qpi];
                             }
                             qpi = qpi + 1;
@@ -1955,7 +1957,7 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
                             push(slot_map, mapped);
                         } else {
                             push(slot_map, len(out_slots));
-                            push(out_slots, orig_slots[s]);
+                            push(out_slots, tmpl_slots[s]);
                         }
                         s = s + 1;
                     }
@@ -1963,14 +1965,14 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
                     push(out_blocks, si_empty_block());
                     var block_map: Vec<i64> = Vec::new();
                     var oj = 0;
-                    while (oj<n0) {
+                    while (oj<nt) {
                         push(block_map, len(out_blocks));
                         push(out_blocks, si_empty_block());
                         oj = oj + 1;
                     }
                     oj = 0;
-                    while (oj<n0) {
-                        let cb = orig_blocks[oj];
+                    while (oj<nt) {
+                        let cb = tmpl_blocks[oj];
                         var ninsts: Vec<Inst> = Vec::new();
                         let cins = cb.instructions;
                         var q = 0;
@@ -2016,7 +2018,7 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
                         oj = oj + 1;
                     }
                     out_blocks[cur_id] = BasicBlock {
-                        instructions: seg, terminator: Option::Some(Terminator::Jmp(block_map[orig.entry]))
+                        instructions: seg, terminator: Option::Some(Terminator::Jmp(block_map[tmpl.entry]))
                     };
                     seg = Vec::new();
                     cur_id = cont_id;
@@ -2034,21 +2036,24 @@ fn si_inline_func_raw(f: IrFunc) -> IrFunc {
         bi = bi + 1;
     }
     return IrFunc {
-        name: orig.name, params: orig.params, ret: orig.ret, slots: out_slots, owned: owned_flags(out_slots), borrowed: zero_flags(len(out_slots)), blocks: out_blocks, entry: orig.entry
+        name: target.name, params: target.params, ret: target.ret, slots: out_slots, owned: owned_flags(out_slots), borrowed: zero_flags(len(out_slots)), blocks: out_blocks, entry: target.entry
     };
 }
-fn si_inline_second_ok(f: IrFunc) -> bool {
+fn si_inline_budget_ok(f: IrFunc, max_blocks: i64, max_instr: i64) -> bool {
     let blocks = f.blocks;
-    if (len(blocks)> 20) {
+    if (len(blocks)> max_blocks) {
         return false;
     }
     var ninstr = 0;
     var bi = 0;
     while (bi<len(blocks)) {
         ninstr = ninstr + len(blocks[bi].instructions);
+        if (ninstr> max_instr) {
+            return false;
+        }
         bi = bi + 1;
     }
-    return ninstr <= 60;
+    return true;
 }
 fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     var out: Vec<IrFunc> = Vec::new();
@@ -2056,9 +2061,17 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     while (i<len(funcs)) {
         var f = funcs[i];
         if (si_qualifies(f)) {
-            f = si_inline_func_raw(f);
-            if (si_inline_second_ok(f)) {
-                f = si_inline_func_raw(f);
+            let tmpl = f;
+            f = si_inline_with(f, tmpl);
+            var steps = 1;
+            while (steps<4) {
+                let next = si_inline_with(f, tmpl);
+                if (!si_inline_budget_ok(next, 256, 512)) {
+                    steps = 4;
+                } else {
+                    f = next;
+                    steps = steps + 1;
+                }
             }
         }
         push(out, f);

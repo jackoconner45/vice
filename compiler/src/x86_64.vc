@@ -304,11 +304,11 @@ fn obj_new_fast(e_in: Emitter, size: i64, ops: String, has_ops: bool) -> ObjNewF
     let l3 = l3r.val;
     let sz = dec_str(e, size);
     let idx = dec_str(e, (size / 8) * 8);
-    var s = "leaq vice_free_lists(%rip), %r8\n";
+    var s = "";
     if (has_ops) {
         s = s + "leaq " + ops + "(%rip), %rsi\n";
     }
-    s = s + "movq   " + idx + "(%r8), %rax\ntest   %rax, %rax\nje " + l1 + "\nmov    (%rax), %rdx\nmov    %rdx, " + idx + "(%r8)\nmovq   $1, (%rax)\n";
+    s = s + "movq   vice_free_lists+" + idx + "(%rip), %rax\ntest   %rax, %rax\nje " + l1 + "\nmov    (%rax), %rdx\nmov    %rdx, vice_free_lists+" + idx + "(%rip)\nmovq   $1, (%rax)\n";
     if (has_ops) {
         s = s + "mov    %rsi, 8(%rax)\n";
     }
@@ -852,13 +852,20 @@ fn si_is_param_x(f: IrFunc, slot: i64) -> bool {
     }
     return false;
 }
-fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> Vec<i64> {
+struct SlotAnalysis {
+    spill: Vec<i64>, dead: Vec<i64>, const_valid: Vec<i64>, const_val: Vec<i64>,
+}
+fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> SlotAnalysis {
     var use_count: Vec<i64> = Vec::new();
     var def_count: Vec<i64> = Vec::new();
+    var const_valid: Vec<i64> = Vec::new();
+    var const_vals: Vec<i64> = Vec::new();
     var zi = 0;
     while (zi<nslots) {
         push(use_count, 0);
         push(def_count, 0);
+        push(const_valid, 0);
+        push(const_vals, 0);
         zi = zi + 1;
     }
     let blocks = f.blocks;
@@ -868,12 +875,32 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> Vec<i64> {
         let ins = bs.instructions;
         var ii = 0;
         while (ii<len(ins)) {
-            let ud = all_inst_ud(f, ins[ii]);
+            let inst = ins[ii];
+            let ud = all_inst_ud(f, inst);
+            var is_ci = false;
+            match (inst) {
+                Inst::ConstInt(c) => {
+                    if (c.dst >= 0 && c.dst<nslots) {
+                        if (const_valid[c.dst] == 0) {
+                            const_valid[c.dst] = 1;
+                            const_vals[c.dst] = c.val;
+                        } else {
+                            const_valid[c.dst] = 2;
+                        }
+                        is_ci = true;
+                    }
+                }
+                _ => {
+                }
+            }
             var di = 0;
             while (di<len(ud.defs)) {
                 let d = ud.defs[di];
                 if (d >= 0 && d<nslots) {
                     def_count[d] = def_count[d] + 1;
+                    if (!is_ci) {
+                        const_valid[d] = 2;
+                    }
                 }
                 di = di + 1;
             }
@@ -958,9 +985,11 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> Vec<i64> {
                         } else {
                             match (ins[ii + 1]) {
                                 Inst::Binary(b) => {
-                                    if (b.operand_ty == Ty::I64 && foldable_imm_op(b.op)) {
+                                    if (b.operand_ty == Ty::I64) {
                                         if (b.rhs == d && b.lhs != d) {
-                                            ok = true;
+                                            if (foldable_imm_op(b.op) ||((b.op == BinOp::Div || b.op == BinOp::Rem) && c.val >= 2)) {
+                                                ok = true;
+                                            }
                                         } else if (b.lhs == d && b.rhs != d &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or || is_cmp_binop(b.op))) {
                                             ok = true;
                                         }
@@ -1082,58 +1111,389 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> Vec<i64> {
         }
         bi = bi + 1;
     }
-    return spill;
-}
-struct ConstSlots {
-    valid: Vec<i64>, val: Vec<i64>,
-}
-fn function_const_slots(f: IrFunc, nslots: i64) -> ConstSlots {
-    // Marks slots set exactly once by a ConstInt so codegen can fold constant operands.
-    var valid: Vec<i64> = Vec::new();
-    var vals: Vec<i64> = Vec::new();
-    var zi = 0;
-    while (zi<nslots) {
-        push(valid, 0);
-        push(vals, 0);
-        zi = zi + 1;
+    var dead: Vec<i64> = Vec::new();
+    var di0 = 0;
+    while (di0<nslots) {
+        if (use_count[di0] == 0) {
+            push(dead, 1);
+        } else {
+            push(dead, 0);
+        }
+        di0 = di0 + 1;
     }
-    let blocks = f.blocks;
-    var bi = 0;
-    while (bi<len(blocks)) {
-        let ins = blocks[bi].instructions;
-        var ii = 0;
-        while (ii<len(ins)) {
-            let inst = ins[ii];
-            match (inst) {
-                Inst::ConstInt(c) => {
-                    if (c.dst >= 0 && c.dst<nslots) {
-                        if (valid[c.dst] == 0) {
-                            valid[c.dst] = 1;
-                            vals[c.dst] = c.val;
+    return SlotAnalysis {
+        spill: spill, dead: dead, const_valid: const_valid, const_val: const_vals
+    };
+}
+fn obj_field_store(e: Emitter, base: String, arg: i64, off: i64) -> String {
+    let rid = slot_reg(e, arg);
+    if (rid >= 0) {
+        return "movq " + phys_reg(rid) + ", " + dec_str(e, off) + "(" + base + ")\n";
+    }
+    let offs = e.off_strs;
+    return "movq " + offs[arg] + "(%rsp), %rax\nmovq %rax, " + dec_str(e, off) + "(" + base + ")\n";
+}
+fn early_param_index(params: Vec<i64>, slot: i64) -> i64 {
+    var i = 0;
+    while (i<len(params)) {
+        if (params[i] == slot) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn early_const_index(cs: Vec<i64>, slot: i64) -> i64 {
+    var i = 0;
+    while (i<len(cs)) {
+        if (cs[i] == slot) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn swap_cmp_op(op: BinOp) -> BinOp {
+    if (op == BinOp::Lt) {
+        return BinOp::Gt;
+    }
+    if (op == BinOp::Gt) {
+        return BinOp::Lt;
+    }
+    if (op == BinOp::Le) {
+        return BinOp::Ge;
+    }
+    if (op == BinOp::Ge) {
+        return BinOp::Le;
+    }
+    return op;
+}
+fn early_ret_asm(e_in: Emitter, blocks: Vec<BasicBlock>, start: i64, params: Vec<i64>, const_slots: Vec<i64>, const_vals: Vec<i64>, slots: Vec<Ty>, allow_drop_slot: i64) -> String {
+    var b = start;
+    var steps = 0;
+    while (steps<16) {
+        if (b<0 || b >= len(blocks)) {
+            return "";
+        }
+        let blk = blocks[b];
+        let ins = blk.instructions;
+        var ins_ok = true;
+        var di = 0;
+        while (di<len(ins)) {
+            match (ins[di]) {
+                Inst::Drop(s) => {
+                    if (allow_drop_slot<0 || s != allow_drop_slot) {
+                        ins_ok = false;
+                    }
+                }
+                _ => {
+                    ins_ok = false;
+                }
+            }
+            di = di + 1;
+        }
+        let empty_ins = ins_ok &&((len(ins) == 0) || allow_drop_slot >= 0);
+        match (blk.terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(tt) => {
+                        if (!empty_ins) {
+                            return "";
+                        }
+                        b = tt;
+                    }
+                    Terminator::Ret(rt) => {
+                        if (rt.ty == Ty::F64) {
+                            return "";
+                        }
+                        if (empty_ins) {
+                            match (rt.value) {
+                                Option::Some(v) => {
+                                    let pi = early_param_index(params, v);
+                                    if (pi >= 0 && pi<6 && v >= 0 && v<len(slots) &&(slots[v] == Ty::I64 || slots[v] == Ty::Bool)) {
+                                        return "movq " + sysv_arg(pi) + ", %rax\nret\n";
+                                    }
+                                    let ci = early_const_index(const_slots, v);
+                                    if (ci >= 0) {
+                                        return "movabsq $" + dec_str(e_in, const_vals[ci]) + ", %rax\nret\n";
+                                    }
+                                    return "";
+                                }
+                                Option::None => {
+                                    return "xor    %eax,%eax\nret\n";
+                                }
+                            }
+                        }
+                        if (len(ins) == 1) {
+                            let inst = ins[0];
+                            match (inst) {
+                                Inst::MakeEnum(c) => {
+                                    if (len(c.args)> 0) {
+                                        return "";
+                                    }
+                                    match (rt.value) {
+                                        Option::Some(v) => {
+                                            if (v != c.dst) {
+                                                return "";
+                                            }
+                                        }
+                                        Option::None => {
+                                            return "";
+                                        }
+                                    }
+                                    let id = e_in.cur_tids[c.dst];
+                                    let tl = layouts_tagless_info(e_in.prog.layouts, c.enum_name, c.type_args);
+                                    var label = "vsingle_t" + dec_str(e_in, id) + "_v" + dec_str(e_in, c.variant_idx);
+                                    if (tl.has) {
+                                        label = "vsingle_t" + dec_str(e_in, id);
+                                    }
+                                    return "leaq " + label + "(%rip), %rax\nret\n";
+                                }
+                                Inst::ConstInt(c) => {
+                                    match (rt.value) {
+                                        Option::Some(v) => {
+                                            if (v == c.dst) {
+                                                return "movabsq $" + dec_str(e_in, c.val) + ", %rax\nret\n";
+                                            }
+                                        }
+                                        Option::None => {
+                                        }
+                                    }
+                                    return "";
+                                }
+                                Inst::ConstUnit(dst) => {
+                                    match (rt.value) {
+                                        Option::Some(v) => {
+                                            if (v != dst) {
+                                                return "";
+                                            }
+                                        }
+                                        Option::None => {
+                                        }
+                                    }
+                                    return "xor    %eax,%eax\nret\n";
+                                }
+                                _ => {
+                                    return "";
+                                }
+                            }
+                        }
+                        return "";
+                    }
+                    _ => {
+                        return "";
+                    }
+                }
+            }
+            Option::None => {
+                return "";
+            }
+        }
+        steps = steps + 1;
+    }
+    return "";
+}
+fn early_return_asm(e_in: Emitter, f: IrFunc, blocks: Vec<BasicBlock>, slab: String) -> String {
+    if (len(blocks)> 16) {
+        return "";
+    }
+    let entry = f.entry;
+    if (entry<0 || entry >= len(blocks)) {
+        return "";
+    }
+    let params = f.params;
+    let slots = f.slots;
+    let eb = blocks[entry];
+    let ins = eb.instructions;
+    var const_slots: Vec<i64> = Vec::new();
+    var const_vals: Vec<i64> = Vec::new();
+    var cond_slot =- 1;
+    var cop = BinOp::Add;
+    var lhs_slot =- 1;
+    var rhs_slot =- 1;
+    var bin_ty = Ty::I64;
+    var nbin = 0;
+    var tag_slot =- 1;
+    var tag_obj =- 1;
+    var has_tag = false;
+    var ii = 0;
+    while (ii<len(ins)) {
+        let inst = ins[ii];
+        match (inst) {
+            Inst::LoadTag(c) => {
+                if (tag_slot >= 0) {
+                    return "";
+                }
+                tag_slot = c.dst;
+                tag_obj = c.obj;
+                has_tag = true;
+            }
+            Inst::ConstInt(c) => {
+                push(const_slots, c.dst);
+                push(const_vals, c.val);
+            }
+            Inst::ConstBool(c) => {
+                var bv = 0;
+                if (c.val) {
+                    bv = 1;
+                }
+                push(const_slots, c.dst);
+                push(const_vals, bv);
+            }
+            Inst::Binary(b) => {
+                if (!is_cmp_binop(b.op) ||(b.operand_ty != Ty::I64 && b.operand_ty != Ty::Bool)) {
+                    return "";
+                }
+                cond_slot = b.dst;
+                cop = b.op;
+                lhs_slot = b.lhs;
+                rhs_slot = b.rhs;
+                bin_ty = b.operand_ty;
+                nbin = nbin + 1;
+            }
+            _ => {
+                return "";
+            }
+        }
+        ii = ii + 1;
+    }
+    if (nbin != 1) {
+        return "";
+    }
+    var then_b =- 1;
+    var else_b =- 1;
+    match (eb.terminator) {
+        Option::Some(t) => {
+            match (t) {
+                Terminator::Br(br) => {
+                    if (br.cond != cond_slot) {
+                        return "";
+                    }
+                    then_b = br.then_block;
+                    else_b = br.else_block;
+                }
+                _ => {
+                    return "";
+                }
+            }
+        }
+        Option::None => {
+            return "";
+        }
+    }
+    var tag_ok = false;
+    var singleton_then = false;
+    var tag_tid = 0;
+    var tag_param =- 1;
+    if (has_tag && tag_slot >= 0 && tag_obj >= 0 && tag_obj<len(slots)) {
+        var other_slot =- 1;
+        if (lhs_slot == tag_slot && rhs_slot != tag_slot) {
+            other_slot = rhs_slot;
+        } else if (rhs_slot == tag_slot && lhs_slot != tag_slot) {
+            other_slot = lhs_slot;
+        }
+        let cidx = early_const_index(const_slots, other_slot);
+        if (cidx >= 0 &&(cop == BinOp::Eq || cop == BinOp::Ne)) {
+            let cval = const_vals[cidx];
+            match (slots[tag_obj]) {
+                Ty::Enum(nm, ta) => {
+                    let tl = layouts_tagless_info(e_in.prog.layouts, nm, ta);
+                    if (tl.has) {
+                        tag_ok = true;
+                        tag_tid = e_in.cur_tids[tag_obj];
+                        tag_param = early_param_index(params, tag_obj);
+                        if (cop == BinOp::Eq) {
+                            singleton_then = cval == tl.unit_idx;
                         } else {
-                            valid[c.dst] = 2;
+                            singleton_then = cval != tl.unit_idx;
                         }
                     }
                 }
                 _ => {
-                    let ud = all_inst_ud(f, inst);
-                    var di = 0;
-                    while (di<len(ud.defs)) {
-                        let d = ud.defs[di];
-                        if (d >= 0 && d<nslots) {
-                            valid[d] = 2;
-                        }
-                        di = di + 1;
-                    }
                 }
             }
-            ii = ii + 1;
         }
-        bi = bi + 1;
     }
-    return ConstSlots {
-        valid: valid, val: vals
-    };
+    var then_allow =- 1;
+    if (tag_ok && singleton_then) {
+        then_allow = tag_obj;
+    }
+    var else_allow =- 1;
+    if (tag_ok && !singleton_then) {
+        else_allow = tag_obj;
+    }
+    let then_asm = early_ret_asm(e_in, blocks, then_b, params, const_slots, const_vals, slots, then_allow);
+    let else_asm = early_ret_asm(e_in, blocks, else_b, params, const_slots, const_vals, slots, else_allow);
+    var fast_then = true;
+    var ret_asm = "";
+    if (len(then_asm)> 0) {
+        fast_then = true;
+        ret_asm = then_asm;
+    } else if (len(else_asm)> 0) {
+        fast_then = false;
+        ret_asm = else_asm;
+    } else {
+        return "";
+    }
+    if (tag_ok) {
+        if (tag_param<0 || tag_param >= 6) {
+            return "";
+        }
+        let fast_singleton = fast_then == singleton_then;
+        var jt = "jne";
+        if (!fast_singleton) {
+            jt = "je";
+        }
+        return "leaq vsingle_t" + dec_str(e_in, tag_tid) + "(%rip), %r10\ncmpq %r10, " + sysv_arg(tag_param) + "\n" + jt + " .L" + slab + "_pro\n" + ret_asm + ".L" + slab + "_pro:\n";
+    }
+    if (lhs_slot<0 || lhs_slot >= len(slots) || slots[lhs_slot] != bin_ty) {
+        return "";
+    }
+    if (rhs_slot<0 || rhs_slot >= len(slots) || slots[rhs_slot] != bin_ty) {
+        return "";
+    }
+    let lp = early_param_index(params, lhs_slot);
+    let rp = early_param_index(params, rhs_slot);
+    let lc = early_const_index(const_slots, lhs_slot);
+    let rc = early_const_index(const_slots, rhs_slot);
+    var l_ok = false;
+    var r_ok = false;
+    if ((lp >= 0 && lp<6) || lc >= 0) {
+        l_ok = true;
+    }
+    if ((rp >= 0 && rp<6) || rc >= 0) {
+        r_ok = true;
+    }
+    if (!l_ok || !r_ok) {
+        return "";
+    }
+    var cmp_asm = "";
+    var test_op = cop;
+    if (lp >= 0 && rp >= 0) {
+        cmp_asm = "cmpq " + sysv_arg(rp) + ", " + sysv_arg(lp) + "\n";
+    } else if (lp >= 0 && rc >= 0) {
+        let rv = const_vals[rc];
+        if (fits_i32(rv)) {
+            cmp_asm = "cmpq $" + dec_str(e_in, rv) + ", " + sysv_arg(lp) + "\n";
+        } else {
+            cmp_asm = "movabsq $" + dec_str(e_in, rv) + ", %r10\ncmpq %r10, " + sysv_arg(lp) + "\n";
+        }
+    } else if (lc >= 0 && rp >= 0) {
+        let lv = const_vals[lc];
+        test_op = swap_cmp_op(cop);
+        if (fits_i32(lv)) {
+            cmp_asm = "cmpq $" + dec_str(e_in, lv) + ", " + sysv_arg(rp) + "\n";
+        } else {
+            cmp_asm = "movabsq $" + dec_str(e_in, lv) + ", %r10\ncmpq %r10, " + sysv_arg(rp) + "\n";
+        }
+    } else {
+        return "";
+    }
+    var j = jcc_for(test_op);
+    if (fast_then) {
+        j = inv_jcc_for(test_op);
+    }
+    return cmp_asm + j + " .L" + slab + "_pro\n" + ret_asm + ".L" + slab + "_pro:\n";
 }
 fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     var e = e_in;
@@ -1146,10 +1506,11 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     let blocks = f.blocks;
     let nblocks = len(blocks);
     let tagrw = find_tagless_tags(f, nslots, e.cur_tids, e.prog.layouts);
-    let spill = find_spill_slots(f, slots, nslots);
-    let cslots = function_const_slots(f, nslots);
-    e.cur_const_valid = cslots.valid;
-    e.cur_const_val = cslots.val;
+    let sa = find_spill_slots(f, slots, nslots);
+    let spill = sa.spill;
+    e.cur_const_valid = sa.const_valid;
+    e.cur_const_val = sa.const_val;
+    e.cur_dead = sa.dead;
     var mentions: Vec<i64> = Vec::new();
     var bi = 0;
     while (bi<nblocks) {
@@ -1423,7 +1784,13 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     let label = mlr.val;
     e = mlr.e;
     let slab = dec_str(e, fid);
-    e = e_push_text(e, ".p2align 4\n" + label + ":\nsubq $" + dec_str(e, frame) + ", %rsp\n");
+    let early = early_return_asm(e, f, blocks, slab);
+    if (len(early)> 0) {
+        e = e_push_text(e, ".p2align 4\n" + label + ":\n" + early);
+    } else {
+        e = e_push_text(e, ".p2align 4\n" + label + ":\n");
+    }
+    e = e_push_text(e, "subq $" + dec_str(e, frame) + ", %rsp\n");
     var ri = 0;
     while (ri<reg_count) {
         let save_off = 8 * ri;
@@ -1934,7 +2301,12 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                             }
                                         }
                                         if (!did_fold) {
-                                            if (has_pc) {
+                                            var keep_const = false;
+                                            if (has_pc && b.operand_ty == Ty::I64 &&(b.op == BinOp::Div || b.op == BinOp::Rem) && b.rhs == pc_slot && b.lhs != pc_slot && pc_val >= 2 && pc_slot >= 0 && pc_slot<len(e.cur_const_valid) && e.cur_const_valid[pc_slot] == 1 && e.cur_const_val[pc_slot] == pc_val) {
+                                                keep_const = true;
+                                                has_pc = false;
+                                            }
+                                            if (!keep_const && has_pc) {
                                                 e = emit_const_int(e, fg, pc_slot, pc_val);
                                                 has_pc = false;
                                             }
@@ -2585,6 +2957,14 @@ fn slot_operand(e: Emitter, slot: i64) -> String {
     let offs = e.off_strs;
     return offs[slot] + "(%rsp)";
 }
+fn store_reg_slot(e: Emitter, reg: String, slot: i64) -> String {
+    let rid = slot_reg(e, slot);
+    if (rid >= 0) {
+        return "movq " + reg + ", " + phys_reg(rid) + "\n";
+    }
+    let offs = e.off_strs;
+    return "movq " + reg + ", " + offs[slot] + "(%rsp)\n";
+}
 fn fits_i32(v: i64) -> bool {
     return v >=- 2147483648 && v <= 2147483647;
 }
@@ -3023,7 +3403,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                     if (fits_i32(d)) {
                         im = "imulq  $" + dec_str(e, d) + ",%rax,%rax\n";
                     }
-                    e = e_push_text(e, im + "mov    %r8,%rdx\nsub    %rax,%rdx\n" + fgs[dst * 8 + 7]);
+                    e = e_push_text(e, im + "sub    %rax,%r8\n" + store_reg_slot(e, "%r8", dst));
                     return e;
                 }
                 e = e_store_rax(e, dst);
@@ -3154,6 +3534,9 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             e = e_push_text(e, imm_frag(e, v, 2) + fgs[c.dst * 8 + 1]);
         }
         Inst::ConstUnit(dst) => {
+            if (dst >= 0 && dst<len(e.cur_dead) && e.cur_dead[dst] != 0) {
+                return e;
+            }
             e = e_push_text(e, "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
         }
         Inst::ConstStr(c) => {
@@ -3174,7 +3557,16 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                 }
             }
             if (!same) {
-                e = e_push_text(e, fgs[m.src * 8 + 0] + fgs[m.dst * 8 + 1]);
+                let offs = e.off_strs;
+                if (rs >= 0 && rd >= 0) {
+                    e = e_push_text(e, "movq " + phys_reg(rs) + ", " + phys_reg(rd) + "\n");
+                } else if (rs >= 0 && rd<0) {
+                    e = e_push_text(e, "movq " + phys_reg(rs) + ", " + offs[m.dst] + "(%rsp)\n");
+                } else if (rs<0 && rd >= 0) {
+                    e = e_push_text(e, "movq " + offs[m.src] + "(%rsp), " + phys_reg(rd) + "\n");
+                } else {
+                    e = e_push_text(e, fgs[m.src * 8 + 0] + fgs[m.dst * 8 + 1]);
+                }
             }
         }
         Inst::Dup(d) => {
@@ -3309,9 +3701,16 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             } else {
                 s = imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n" + fgs[c.dst * 8 + 1];
             }
+            let dr = slot_reg(e, c.dst);
+            var oreg = "%rcx";
+            if (dr >= 0) {
+                oreg = phys_reg(dr);
+            } else {
+                s = s + "movq %rax, %rcx\n";
+            }
             var i = 0;
             while (i<len(c.args)) {
-                s = s + fgs[c.args[i] * 8 + 0] + ";" + fgs[c.dst * 8 + 3] + fld_frag(e, 16 + 8 * i, 4);
+                s = s + obj_field_store(e, oreg, c.args[i], 16 + 8 * i);
                 i = i + 1;
             }
             e = e_push_text(e, s);
@@ -3349,9 +3748,16 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                         alloc = imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n";
                     }
                     var s = alloc + fgs[c.dst * 8 + 1];
+                    let dr = slot_reg(e, c.dst);
+                    var oreg = "%rcx";
+                    if (dr >= 0) {
+                        oreg = phys_reg(dr);
+                    } else {
+                        s = s + "movq %rax, %rcx\n";
+                    }
                     var i = 0;
                     while (i<len(c.args)) {
-                        s = s + fgs[c.args[i] * 8 + 0] + ";" + fgs[c.dst * 8 + 3] + fld_frag(e, base + 8 * i, 4);
+                        s = s + obj_field_store(e, oreg, c.args[i], base + 8 * i);
                         i = i + 1;
                     }
                     e = e_push_text(e, s);
@@ -3383,10 +3789,18 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                     } else {
                         alloc = imm_frag(e, size, 1) + ";leaq " + ops + "(%rip), %rsi;call vice_obj_new\n";
                     }
-                    var s = alloc + fgs[c.dst * 8 + 1] + fgs[c.dst * 8 + 3] + ";movq $" + dec_str(e, c.variant_idx) + ", " + dec_str(e, tagoff) + "(%rcx)\n";
+                    var s = alloc + fgs[c.dst * 8 + 1];
+                    let dr = slot_reg(e, c.dst);
+                    var oreg = "%rcx";
+                    if (dr >= 0) {
+                        oreg = phys_reg(dr);
+                    } else {
+                        s = s + "movq %rax, %rcx\n";
+                    }
+                    s = s + "movq $" + dec_str(e, c.variant_idx) + ", " + dec_str(e, tagoff) + "(" + oreg + ")\n";
                     var i = 0;
                     while (i<len(c.args)) {
-                        s = s + fgs[c.args[i] * 8 + 0] + ";" + fgs[c.dst * 8 + 3] + fld_frag(e, base + 8 * i, 4);
+                        s = s + obj_field_store(e, oreg, c.args[i], base + 8 * i);
                         i = i + 1;
                     }
                     e = e_push_text(e, s);
@@ -3514,7 +3928,7 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             e = doner.e;
             let done = doner.val;
             var s = slot_load_reg(e, c.obj, "%rdx");
-            s = s + "subq   $0x1,(%rdx)\njne " + slow + "\n";
+            s = s + "cmpq   $0x1,(%rdx)\njne " + slow + "\n";
             var k = 0;
             while (k<len(c.dsts)) {
                 s = s + "mov    " + dec_str(e, c.offset + 8 * k) + "(%rdx),%rcx\n" + fgs[c.dsts[k] * 8 + 4];
@@ -3527,7 +3941,7 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                 s = s + "mov    %rdx,%rdi\nmov    $" + dec_str(e, c.size) + ",%rsi\ncall vice_obj_free\n";
             }
             e = e_push_text(e, s + done + ":\n");
-            var slow_s = slow + ":;";
+            var slow_s = slow + ":;subq   $0x1,(%rdx)\n";
             var k2 = 0;
             while (k2<len(c.dsts)) {
                 let d = c.dsts[k2];
@@ -3895,6 +4309,14 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
 fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: String, args: Vec<i64>, recv_ty: Ty, ret_ty: Ty, span: Span, dst_tid: i64) -> Emitter {
     var e = e_in;
     let fgs = e.off_frags;
+    var unit_out = "xor    %eax,%eax\n" + fgs[dst * 8 + 1];
+    if (ret_ty == Ty::Unit && dst >= 0 && dst<len(e.cur_dead) && e.cur_dead[dst] != 0) {
+        unit_out = "";
+    }
+    var unit_tail = "\n";
+    if (len(unit_out)> 0) {
+        unit_tail = ";" + unit_out;
+    }
     if (op == "push") {
         match (recv_ty) {
             Ty::Vec(elem) => {
@@ -3922,7 +4344,7 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 if (!same_loc) {
                     fast_store = "mov    %rdi,%rax\n" + fgs[recv_out * 8 + 1];
                 }
-                var s = fgs[recv_in * 8 + 2] + ";cmpq   $0x1,(%rdi);jne " + slow + ";mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge " + slow + ";mov    0x20(%rdi),%rdx;" + elem_store + "inc    %rcx;mov    %rcx,0x10(%rdi)\n" + fast_store + "jmp " + done + "\n" + slow + ":;" + fgs[args[0] * 8 + 5] + ";leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + fgs[recv_out * 8 + 1] + done + ":;xor    %eax,%eax\n" + fgs[dst * 8 + 1];
+                var s = fgs[recv_in * 8 + 2] + ";cmpq   $0x1,(%rdi);jne " + slow + ";mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge " + slow + ";mov    0x20(%rdi),%rdx;" + elem_store + "inc    %rcx;mov    %rcx,0x10(%rdi)\n" + fast_store + "jmp " + done + "\n" + slow + ":;" + fgs[args[0] * 8 + 5] + ";leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + fgs[recv_out * 8 + 1] + done + ":" + unit_tail;
                 e = e_push_text(e, s);
                 return e;
             }
@@ -3960,8 +4382,8 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 if (is_owned(elem)) {
                     fast = fast + "mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je " + slow + "\nsubq   $1,(%rax)\n";
                 }
-                fast = fast + fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8,%rcx,8)\nmov    %rdi,%rax\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1] + "jmp    " + done + "\n";
-                var slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1] + done + ":\n";
+                fast = fast + fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8,%rcx,8)\nmov    %rdi,%rax\n" + fgs[recv_out * 8 + 1] + unit_out + "jmp    " + done + "\n";
+                var slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + unit_out + done + ":\n";
                 e = e_push_text(e, fast + slow_s);
                 return e;
             }
@@ -3975,11 +4397,11 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 let el = e_ops_label(e, elem);
                 e = el.e;
                 let eops = el.val;
-                e = e_push_text(e, fgs[recv_in * 8 + 2] + ";leaq " + eops + "(%rip), %rsi;call vice_vec_clear\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+                e = e_push_text(e, fgs[recv_in * 8 + 2] + ";leaq " + eops + "(%rip), %rsi;call vice_vec_clear\n" + fgs[recv_out * 8 + 1] + unit_out);
                 return e;
             }
             Ty::Map(_, _) => {
-                e = e_push_text(e, fgs[recv_in * 8 + 2] + ";call vice_map_clear\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+                e = e_push_text(e, fgs[recv_in * 8 + 2] + ";call vice_map_clear\n" + fgs[recv_out * 8 + 1] + unit_out);
                 return e;
             }
             _ => {
@@ -3989,7 +4411,7 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
     if (op == "insert") {
         match (recv_ty) {
             Ty::Map(_, _) => {
-                e = e_push_text(e, fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";call vice_map_insert\n" + fgs[recv_out * 8 + 1] + "xor    %eax,%eax\n" + fgs[dst * 8 + 1]);
+                e = e_push_text(e, fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";call vice_map_insert\n" + fgs[recv_out * 8 + 1] + unit_out);
                 return e;
             }
             _ => {
