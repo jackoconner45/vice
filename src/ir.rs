@@ -1340,20 +1340,15 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             if ok {
                 let base = slots.len() as i64;
                 let ns_a2 = base;
-                let ns_mul2 = base + 1;
-                let ns_c2 = base + 2;
-                let ns_x2 = base + 3;
-                let ns_t2 = base + 4;
-                let ns_a3 = base + 5;
-                let ns_c3 = base + 6;
-                let ns_x3 = base + 7;
-                let ns_a4 = base + 8;
-                let ns_c4 = base + 9;
-                let ns_x4 = base + 10;
-                let ns_cond = base + 11;
-                let ns_limit = base + 12;
-                for nk in 0..13 {
-                    if nk == 11 {
+                let ns_c2 = base + 1;
+                let ns_a3 = base + 2;
+                let ns_c3 = base + 3;
+                let ns_a4 = base + 4;
+                let ns_c4 = base + 5;
+                let ns_cond = base + 6;
+                let ns_limit = base + 7;
+                for nk in 0..8 {
+                    if nk == 6 {
                         slots.push(Ty::Bool);
                     } else {
                         slots.push(Ty::I64);
@@ -1393,25 +1388,25 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     cint(a_slot, a_val),
                     bin(xmul_slot, BinOp::Mul, x_slot, a_slot),
                     cint(c_slot, c_val),
-                    bin(xtmp_slot, BinOp::Add, xmul_slot, c_slot),
-                    bin(ttmp_slot, BinOp::Add, t_slot, xtmp_slot),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, c_slot),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xmul_slot),
                     cint(s(ns_a2), a2_val),
                     bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a2)),
                     cint(s(ns_c2), c2_val),
-                    bin(s(ns_x2), BinOp::Add, xmul_slot, s(ns_c2)),
-                    bin(ttmp_slot, BinOp::Add, ttmp_slot, s(ns_x2)),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c2)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, xmul_slot),
                     cint(s(ns_a3), a3_val),
                     bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a3)),
                     cint(s(ns_c3), c3_val),
-                    bin(s(ns_x3), BinOp::Add, xmul_slot, s(ns_c3)),
-                    bin(ttmp_slot, BinOp::Add, ttmp_slot, s(ns_x3)),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c3)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, xmul_slot),
                     cint(s(ns_a4), a4_val),
                     bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a4)),
                     cint(s(ns_c4), c4_val),
-                    bin(s(ns_x4), BinOp::Add, xmul_slot, s(ns_c4)),
-                    bin(ttmp_slot, BinOp::Add, ttmp_slot, s(ns_x4)),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c4)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, xmul_slot),
                     mv(t_slot, ttmp_slot),
-                    mv(x_slot, s(ns_x4)),
+                    mv(x_slot, xmul_slot),
                     cint(one_slot, 4),
                     bin(itmp_slot, BinOp::Add, i_slot, one_slot),
                     mv(i_slot, itmp_slot),
@@ -1438,15 +1433,15 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     cint(a_slot, a_val),
                     bin(xmul_slot, BinOp::Mul, x_slot, a_slot),
                     cint(c_slot, c_val),
-                    bin(xtmp_slot, BinOp::Add, xmul_slot, c_slot),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, c_slot),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xmul_slot),
                     cint(s(ns_a2), a2_val),
-                    bin(s(ns_mul2), BinOp::Mul, x_slot, s(ns_a2)),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a2)),
                     cint(s(ns_c2), c2_val),
-                    bin(s(ns_x2), BinOp::Add, s(ns_mul2), s(ns_c2)),
-                    bin(ttmp_slot, BinOp::Add, t_slot, xtmp_slot),
-                    bin(s(ns_t2), BinOp::Add, ttmp_slot, s(ns_x2)),
-                    mv(t_slot, s(ns_t2)),
-                    mv(x_slot, s(ns_x2)),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c2)),
+                    bin(ttmp_slot, BinOp::Add, ttmp_slot, xmul_slot),
+                    mv(t_slot, ttmp_slot),
+                    mv(x_slot, xmul_slot),
                     cint(one_slot, 2),
                     bin(itmp_slot, BinOp::Add, i_slot, one_slot),
                     mv(i_slot, itmp_slot),

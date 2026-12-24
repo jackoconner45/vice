@@ -2608,21 +2608,16 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             }
             if (match_ok) {
                 let ns_a2 = len(slots);
-                let ns_mul2 = ns_a2 + 1;
-                let ns_c2 = ns_a2 + 2;
-                let ns_x2 = ns_a2 + 3;
-                let ns_t2 = ns_a2 + 4;
-                let ns_a3 = ns_a2 + 5;
-                let ns_c3 = ns_a2 + 6;
-                let ns_x3 = ns_a2 + 7;
-                let ns_a4 = ns_a2 + 8;
-                let ns_c4 = ns_a2 + 9;
-                let ns_x4 = ns_a2 + 10;
-                let ns_cond = ns_a2 + 11;
-                let ns_limit = ns_a2 + 12;
+                let ns_c2 = ns_a2 + 1;
+                let ns_a3 = ns_a2 + 2;
+                let ns_c3 = ns_a2 + 3;
+                let ns_a4 = ns_a2 + 4;
+                let ns_c4 = ns_a2 + 5;
+                let ns_cond = ns_a2 + 6;
+                let ns_limit = ns_a2 + 7;
                 var nk = 0;
-                while (nk<13) {
-                    if (nk == 11) {
+                while (nk<8) {
+                    if (nk == 6) {
                         push(slots, Ty::Bool);
                     } else {
                         push(slots, Ty::I64);
@@ -2670,10 +2665,10 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     dst: c_slot, val: c_val
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: xtmp_slot, op: BinOp::Add, lhs: xmul_slot, rhs: c_slot, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: c_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xtmp_slot, operand_ty: Ty::I64, span: sp
+                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::ConstInt(IrConstInt {
                     dst: ns_a2, val: a2_val
@@ -2685,10 +2680,10 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     dst: ns_c2, val: c2_val
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ns_x2, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c2, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c2, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: ns_x2, operand_ty: Ty::I64, span: sp
+                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::ConstInt(IrConstInt {
                     dst: ns_a3, val: a3_val
@@ -2700,10 +2695,10 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     dst: ns_c3, val: c3_val
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ns_x3, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c3, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c3, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: ns_x3, operand_ty: Ty::I64, span: sp
+                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::ConstInt(IrConstInt {
                     dst: ns_a4, val: a4_val
@@ -2715,16 +2710,16 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     dst: ns_c4, val: c4_val
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ns_x4, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: ns_x4, operand_ty: Ty::I64, span: sp
+                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b4i, Inst::Mov(IrMov {
                     dst: t_slot, src: ttmp_slot
                 }));
                 push(b4i, Inst::Mov(IrMov {
-                    dst: x_slot, src: ns_x4
+                    dst: x_slot, src: xmul_slot
                 }));
                 push(b4i, Inst::ConstInt(IrConstInt {
                     dst: one_slot, val: 4
@@ -2767,31 +2762,31 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     dst: c_slot, val: c_val
                 }));
                 push(b2i, Inst::Binary(IrBinary {
-                    dst: xtmp_slot, op: BinOp::Add, lhs: xmul_slot, rhs: c_slot, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: c_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b2i, Inst::Binary(IrBinary {
+                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b2i, Inst::ConstInt(IrConstInt {
                     dst: ns_a2, val: a2_val
                 }));
                 push(b2i, Inst::Binary(IrBinary {
-                    dst: ns_mul2, op: BinOp::Mul, lhs: x_slot, rhs: ns_a2, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a2, operand_ty: Ty::I64, span: sp
                 }));
                 push(b2i, Inst::ConstInt(IrConstInt {
                     dst: ns_c2, val: c2_val
                 }));
                 push(b2i, Inst::Binary(IrBinary {
-                    dst: ns_x2, op: BinOp::Add, lhs: ns_mul2, rhs: ns_c2, operand_ty: Ty::I64, span: sp
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c2, operand_ty: Ty::I64, span: sp
                 }));
                 push(b2i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xtmp_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: ns_t2, op: BinOp::Add, lhs: ttmp_slot, rhs: ns_x2, operand_ty: Ty::I64, span: sp
+                    dst: ttmp_slot, op: BinOp::Add, lhs: ttmp_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
                 }));
                 push(b2i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ns_t2
+                    dst: t_slot, src: ttmp_slot
                 }));
                 push(b2i, Inst::Mov(IrMov {
-                    dst: x_slot, src: ns_x2
+                    dst: x_slot, src: xmul_slot
                 }));
                 push(b2i, Inst::ConstInt(IrConstInt {
                     dst: one_slot, val: 2
