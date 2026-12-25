@@ -3926,7 +3926,20 @@ impl<'a> Emitter<'a> {
             }
             Inst::Call { dst: __v_dst, callee: __v_callee, args: __v_args, ret_ty: __v_ret_ty, span: __v_span } => {
                 let c = ViewCall { dst: (*__v_dst).clone(), callee: (*__v_callee).clone(), args: (*__v_args).clone(), ret_ty: (*__v_ret_ty).clone(), span: (*__v_span).clone() };
-                if is_builtin_fn(&c.callee) {
+                if c.callee == "__vec_push4_i64" && c.args.len() == 5 {
+                    let i64_id = self.tid(&Ty::I64);
+                    let s = format!(
+                        "{}{}{}{}{}leaq vops_t{}(%rip), %r9\ncall vice_vec_push4_i64\n{}",
+                        self.slot_load_reg(c.args[0], "%rdi"),
+                        self.slot_load_reg(c.args[1], "%rsi"),
+                        self.slot_load_reg(c.args[2], "%rdx"),
+                        self.slot_load_reg(c.args[3], "%rcx"),
+                        self.slot_load_reg(c.args[4], "%r8"),
+                        i64_id,
+                        self.fg(c.dst, 1)
+                    );
+                    self.text.push_str(&s);
+                } else if is_builtin_fn(&c.callee) {
                     let dst_tid = self.cur_tids[c.dst.idx()];
                     self.emit_builtin_call(c.dst, &c.callee, &c.args, &c.ret_ty, c.span, dst_tid);
                 } else {
@@ -5992,6 +6005,8 @@ mov    -0x10(%rbp),%rsi
 mov    -0x18(%rbp),%rdx;call vice_vec_new;leave
 ret
 
+vice_vec_push4_i64:;cmpq $1,(%rdi);jne .vpush4_slow;mov 0x10(%rdi),%rax;lea 4(%rax),%r10;cmp 0x18(%rdi),%r10;jg .vpush4_slow;mov 0x20(%rdi),%r11;mov %rsi,(%r11,%rax,8);mov %rdx,8(%r11,%rax,8);mov %rcx,16(%r11,%rax,8);mov %r8,24(%r11,%rax,8);mov %r10,0x10(%rdi);mov %rdi,%rax;ret
+.vpush4_slow:;push %rbp;mov %rsp,%rbp;push %rbx;push %r12;push %r13;push %r14;push %r15;push %r9;mov %rdi,%rbx;mov %rsi,%r12;mov %rdx,%r13;mov %rcx,%r14;mov %r8,%r15;mov %rbx,%rdi;mov %r12,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;mov %rbx,%rdi;mov %r13,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;mov %rbx,%rdi;mov %r14,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;mov %rbx,%rdi;mov %r15,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;pop %r9;pop %r15;pop %r14;pop %r13;pop %r12;pop %rbx;pop %rbp;ret
 vice_vec_push:;cmpq   $0x1,(%rdi);jne .Lvp_slow;mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge .Lvp_slow;mov    0x20(%rdi),%rdx;mov    %rsi,(%rdx,%rcx,8);inc    %rcx;mov    %rcx,0x10(%rdi);mov    %rdi,%rax;ret
 .Lvp_slow:;push   %rbp
 mov    %rsp,%rbp
