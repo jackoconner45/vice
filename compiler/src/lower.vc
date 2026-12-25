@@ -3511,6 +3511,8 @@ fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                                                     }
                                                 }
                                                 if (vec_ok && f.slots[c.args[1]] == Ty::I64 && f.slots[l.dst] == Ty::I64) {
+                                                    push(ni, ins[ii]);
+                                                    push(ni, ins[ii + 1]);
                                                     push(ni, Inst::Mov(IrMov {
                                                         dst: l.dst, src: c.args[1]
                                                     }));

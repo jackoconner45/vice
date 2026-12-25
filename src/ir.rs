@@ -1998,6 +1998,8 @@ fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                                 _ => false,
                             };
                             if vec_ok && f.slots[args[1].idx()] == Ty::I64 && f.slots[ldst.idx()] == Ty::I64 {
+                                ni.push(ins[ii].clone());
+                                ni.push(ins[ii + 1].clone());
                                 ni.push(Inst::Mov { dst: *ldst, src: args[1] });
                                 folded = true;
                                 ii += 3;
