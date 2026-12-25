@@ -2674,14 +2674,56 @@ impl<'a> Emitter<'a> {
                             }
                         }
                         if match_borrow2 {
-                            self.emit_inst(inst, Some(dst_slot2));
-                            self.emit_inst(&insts2[ii2 + 1], None);
-                            ii2 += 3;
-                            handled = true;
+                            let mut did_br = false;
+                            if let Inst::Call { dst: __v_dst, callee: __v_callee, args: __v_args, ret_ty: __v_ret_ty, span: __v_span } = &insts2[ii2 + 1] {
+                                let cc = ViewCall { dst: (*__v_dst).clone(), callee: (*__v_callee).clone(), args: (*__v_args).clone(), ret_ty: (*__v_ret_ty).clone(), span: (*__v_span).clone() };
+                                if cc.callee.starts_with("__mg_raw_") {
+                                    if let Some(Terminator::Br { cond, then_block, else_block }) = &b2.terminator {
+                                        if *cond == cc.dst {
+                                            let rthen = resolve_jmp(*then_block as i64, &jump_to);
+                                            let relse = resolve_jmp(*else_block as i64, &jump_to);
+                                            self.emit_inst(inst, Some(dst_slot2));
+                                            self.emit_map_raw_branch(&cc, &slab, rthen, relse, nextb);
+                                            ii2 = nins2;
+                                            skip_term = true;
+                                            handled = true;
+                                            did_br = true;
+                                        }
+                                    }
+                                }
+                            }
+                            if !did_br {
+                                self.emit_inst(inst, Some(dst_slot2));
+                                self.emit_inst(&insts2[ii2 + 1], None);
+                                ii2 += 3;
+                                handled = true;
+                            }
                         }
                     }
                     Inst::Call { dst: __v_dst, callee: __v_callee, args: __v_args, ret_ty: __v_ret_ty, span: __v_span } => {
                         let c = ViewCall { dst: (*__v_dst).clone(), callee: (*__v_callee).clone(), args: (*__v_args).clone(), ret_ty: (*__v_ret_ty).clone(), span: (*__v_span).clone() };
+                        if is_internal_mg(&c.callee) && c.callee.starts_with("__mg_raw_") {
+                            let mut trail_ok = false;
+                            if ii2 + 1 == nins2 {
+                                trail_ok = true;
+                            } else if ii2 + 2 == nins2 && ii2 as i64 + 1 == drop_marks[bi2] {
+                                if matches!(insts2[ii2 + 1], Inst::Drop { .. }) {
+                                    trail_ok = true;
+                                }
+                            }
+                            if trail_ok {
+                                if let Some(Terminator::Br { cond, then_block, else_block }) = &b2.terminator {
+                                    if *cond == c.dst {
+                                        let rthen = resolve_jmp(*then_block as i64, &jump_to);
+                                        let relse = resolve_jmp(*else_block as i64, &jump_to);
+                                        self.emit_map_raw_branch(&c, &slab, rthen, relse, nextb);
+                                        ii2 = nins2;
+                                        skip_term = true;
+                                        handled = true;
+                                    }
+                                }
+                            }
+                        }
                         let cur_preset = preset_next;
                         preset_next = -1;
                         let mut fuse_cb = false;
@@ -2906,6 +2948,31 @@ impl<'a> Emitter<'a> {
             "{slow}:;{}leaq vice_mgv_{suffix}(%rip),%rdx\ncall vice_map_get_raw\n{}jmp {done}\n",
             self.slot_load_reg(map_s, "%rdi") + &self.slot_load_reg(key_s, "%rsi"),
             self.fg(dst, 1)
+        );
+        let bss = format!(".section .bss\n.align 8\nvice_mgv_{suffix}:;.skip 8\n.section .text\n");
+        self.text.push_str(&bss);
+        self.text.push_str(&fast);
+        self.stubs.push_str(&slow_s);
+    }
+
+    fn emit_map_raw_branch(&mut self, c: &ViewCall, slab: &str, thenb: i64, elseb: i64, nextb: i64) {
+        let suffix = &c.callee[9..];
+        let map_s = c.args[0];
+        let key_s = c.args[1];
+        let slow = self.next_label("mgraw_slow");
+        let fast_tail = if thenb != nextb {
+            format!("jmp .L{slab}_b{thenb}\n")
+        } else {
+            String::new()
+        };
+        let fast = format!(
+            "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_{suffix}(%rip)\n{fast_tail}",
+            self.slot_load_reg(map_s, "%rdi"),
+            self.slot_load_reg(key_s, "%rsi")
+        );
+        let slow_s = format!(
+            "{slow}:;{}leaq vice_mgv_{suffix}(%rip),%rdx\ncall vice_map_get_raw\ntest   %rax,%rax\nje .L{slab}_b{elseb}\njmp .L{slab}_b{thenb}\n",
+            self.slot_load_reg(map_s, "%rdi") + &self.slot_load_reg(key_s, "%rsi")
         );
         let bss = format!(".section .bss\n.align 8\nvice_mgv_{suffix}:;.skip 8\n.section .text\n");
         self.text.push_str(&bss);

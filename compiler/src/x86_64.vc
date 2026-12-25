@@ -3245,13 +3245,82 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                         }
                     }
                     if (match_borrow2) {
-                        e = emit_inst(e, fg, inst, dst_slot2);
-                        e = emit_inst(e, fg, insts2[ii2 + 1], - 1);
-                        ii2 = ii2 + 3;
-                        handled = true;
+                        var did_br = false;
+                        match (insts2[ii2 + 1]) {
+                            Inst::Call(cc) => {
+                                if (is_internal_mg(cc.callee) && slice(cc.callee, 0, 9) == "__mg_raw_") {
+                                    match (b2.terminator) {
+                                        Option::Some(tt) => {
+                                            match (tt) {
+                                                Terminator::Br(br) => {
+                                                    if (br.cond == cc.dst) {
+                                                        let rthen = resolve_jmp(br.then_block, jump_to);
+                                                        let relse = resolve_jmp(br.else_block, jump_to);
+                                                        e = emit_inst(e, fg, inst, dst_slot2);
+                                                        e = emit_map_raw_branch(e, cc, slab, rthen, relse, nextb);
+                                                        ii2 = nins2;
+                                                        skip_term = true;
+                                                        handled = true;
+                                                        did_br = true;
+                                                    }
+                                                }
+                                                _ => {
+                                                }
+                                            }
+                                        }
+                                        Option::None => {
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                            }
+                        }
+                        if (!did_br) {
+                            e = emit_inst(e, fg, inst, dst_slot2);
+                            e = emit_inst(e, fg, insts2[ii2 + 1], - 1);
+                            ii2 = ii2 + 3;
+                            handled = true;
+                        }
                     }
                 }
                 Inst::Call(c) => {
+                    if (is_internal_mg(c.callee) && slice(c.callee, 0, 9) == "__mg_raw_") {
+                        var trail_ok = false;
+                        if (ii2 + 1 == nins2) {
+                            trail_ok = true;
+                        } else if (ii2 + 2 == nins2 && ii2 + 1 == drop_marks[bi2]) {
+                            match (insts2[ii2 + 1]) {
+                                Inst::Drop(_) => {
+                                    trail_ok = true;
+                                }
+                                _ => {
+                                }
+                            }
+                        }
+                        if (trail_ok) {
+                            match (b2.terminator) {
+                                Option::Some(tt) => {
+                                    match (tt) {
+                                        Terminator::Br(br) => {
+                                            if (br.cond == c.dst) {
+                                                let rthen = resolve_jmp(br.then_block, jump_to);
+                                                let relse = resolve_jmp(br.else_block, jump_to);
+                                                e = emit_map_raw_branch(e, c, slab, rthen, relse, nextb);
+                                                ii2 = nins2;
+                                                skip_term = true;
+                                                handled = true;
+                                            }
+                                        }
+                                        _ => {
+                                        }
+                                    }
+                                }
+                                Option::None => {
+                                }
+                            }
+                        }
+                    }
                     var cur_preset = preset_next;
                     preset_next =- 1;
                     var fuse_cb = false;
@@ -5484,6 +5553,27 @@ fn emit_map_raw_call(e_in: Emitter, c: IrCall) -> Emitter {
     let done = doner.val;
     let fast = slot_load_reg(e, map_s, "%rdi") + slot_load_reg(e, key_s, "%rsi") + "mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne " + slow + "\ncmpq %rsi,8(%r8);jne " + slow + "\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne " + slow + "\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_" + suffix + "(%rip)\nmov $1,%eax\n" + fgs[dst * 8 + 1] + done + ":\n";
     let slow_s = slow + ":;" + slot_load_reg(e, map_s, "%rdi") + slot_load_reg(e, key_s, "%rsi") + "leaq vice_mgv_" + suffix + "(%rip),%rdx\ncall vice_map_get_raw\n" + fgs[dst * 8 + 1] + "jmp " + done + "\n";
+    let bss = ".section .bss\n.align 8\nvice_mgv_" + suffix + ":;.skip 8\n.section .text\n";
+    e = e_push_text(e, bss);
+    e = e_push_text(e, fast);
+    e = e_push_stub(e, slow_s);
+    return e;
+}
+fn emit_map_raw_branch(e_in: Emitter, c: IrCall, slab: String, thenb: i64, elseb: i64, nextb: i64) -> Emitter {
+    var e = e_in;
+    let fgs = e.off_frags;
+    let suffix = slice(c.callee, 9, len(c.callee));
+    let map_s = c.args[0];
+    let key_s = c.args[1];
+    let slowr = e_next_label(e, "mgraw_slow");
+    e = slowr.e;
+    let slow = slowr.val;
+    var fast_tail = "";
+    if (thenb != nextb) {
+        fast_tail = "jmp .L" + slab + "_b" + dec_str(e, thenb) + "\n";
+    }
+    let fast = slot_load_reg(e, map_s, "%rdi") + slot_load_reg(e, key_s, "%rsi") + "mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne " + slow + "\ncmpq %rsi,8(%r8);jne " + slow + "\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne " + slow + "\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_" + suffix + "(%rip)\n" + fast_tail;
+    let slow_s = slow + ":;" + slot_load_reg(e, map_s, "%rdi") + slot_load_reg(e, key_s, "%rsi") + "leaq vice_mgv_" + suffix + "(%rip),%rdx\ncall vice_map_get_raw\ntest   %rax,%rax\nje .L" + slab + "_b" + dec_str(e, elseb) + "\njmp .L" + slab + "_b" + dec_str(e, thenb) + "\n";
     let bss = ".section .bss\n.align 8\nvice_mgv_" + suffix + ":;.skip 8\n.section .text\n";
     e = e_push_text(e, bss);
     e = e_push_text(e, fast);
