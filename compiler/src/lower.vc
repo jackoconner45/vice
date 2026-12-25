@@ -2909,7 +2909,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 var prev_a = a_val;
                 var prev_c = c_val;
                 var kc = 2;
-                while (kc <= 32) {
+                while (kc <= 128) {
                     let sa = base + 2 *(kc - 2);
                     push(chain_a, sa);
                     push(chain_c, sa + 1);
@@ -2983,7 +2983,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         cond: ns_cond, then_block: check_first, else_block: exitb
                     }))
                 });
-                var w = 32;
+                var w = 128;
                 var wi = 0;
                 while (w >= 2) {
                     let check_id = g1_id + 3 + wi * 2;
