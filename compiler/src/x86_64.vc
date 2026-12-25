@@ -956,7 +956,7 @@ fn find_spill_slots(f: IrFunc, slots: Vec<Ty>, nslots: i64) -> SlotAnalysis {
                                 Inst::Binary(b) => {
                                     if (b.operand_ty == Ty::I64) {
                                         if (b.rhs == d && b.lhs != d) {
-                                            if (foldable_imm_op(b.op) ||((b.op == BinOp::Div || b.op == BinOp::Rem) && c.val >= 2)) {
+                                            if (foldable_imm_op(b.op) ||((b.op == BinOp::Div || b.op == BinOp::Rem || b.op == BinOp::RemPos) && c.val >= 2)) {
                                                 ok = true;
                                             }
                                         } else if (b.lhs == d && b.rhs != d &&(b.op == BinOp::Add || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or || is_cmp_binop(b.op))) {
@@ -2314,7 +2314,7 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                         }
                                         if (!did_fold) {
                                             var keep_const = false;
-                                            if (has_pc && b.operand_ty == Ty::I64 &&(b.op == BinOp::Div || b.op == BinOp::Rem) && b.rhs == pc_slot && b.lhs != pc_slot && pc_val >= 2 && pc_slot >= 0 && pc_slot<len(e.cur_const_valid) && e.cur_const_valid[pc_slot] == 1 && e.cur_const_val[pc_slot] == pc_val) {
+                                            if (has_pc && b.operand_ty == Ty::I64 &&(b.op == BinOp::Div || b.op == BinOp::Rem || b.op == BinOp::RemPos) && b.rhs == pc_slot && b.lhs != pc_slot && pc_val >= 2 && pc_slot >= 0 && pc_slot<len(e.cur_const_valid) && e.cur_const_valid[pc_slot] == 1 && e.cur_const_val[pc_slot] == pc_val) {
                                                 keep_const = true;
                                                 has_pc = false;
                                             }
@@ -3512,7 +3512,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
         e = e_store_rax(e, dst);
         return e;
     }
-    if (!is_owned(operand_ty) && operand_ty == Ty::I64 &&(op == BinOp::Div || op == BinOp::Rem)) {
+    if (!is_owned(operand_ty) && operand_ty == Ty::I64 &&(op == BinOp::Div || op == BinOp::Rem || op == BinOp::RemPos)) {
         let cvalid = e.cur_const_valid;
         let cvals = e.cur_const_val;
         if (rhs >= 0 && rhs<len(cvalid) && cvalid[rhs] == 1) {
@@ -3531,9 +3531,27 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                     e = e_store_rax(e, dst);
                     return e;
                 }
-                if (op == BinOp::Rem && d<9223372036854775807) {
+                if ((op == BinOp::Rem || op == BinOp::RemPos) && d<9223372036854775807) {
                     let kk = pow2_log(d + 1);
                     if (kk >= 31 && kk <= 62) {
+                        if (op == BinOp::RemPos && kk == 31) {
+                            let kstrp = dec_str(e, kk);
+                            let rid_dp = slot_reg(e, dst);
+                            let rid_lp = slot_reg(e, lhs);
+                            let inplacep = rid_dp >= 0 && rid_dp == rid_lp;
+                            var regp = "%rax";
+                            var prep = fgs[lhs * 8 + 0];
+                            if (inplacep) {
+                                regp = phys_reg(rid_dp);
+                                prep = "";
+                            }
+                            let posp = "mov    " + regp + ",%r8\nshr    $" + kstrp + ",%r8\nand    $" + dec_str(e, d) + "," + regp + "\nadd    %r8," + regp + "\nleaq   -" + dec_str(e, d) + "(" + regp + "),%r8\ncmp    $" + dec_str(e, d) + "," + regp + "\ncmovge %r8," + regp + "\n";
+                            e = e_push_text(e, prep + posp);
+                            if (!inplacep) {
+                                e = e_store_rax(e, dst);
+                            }
+                            return e;
+                        }
                         if (kk == 31) {
                             var negr31 = e_next_label(e, "merneg");
                             e = negr31.e;
@@ -3662,7 +3680,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                         e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rdx\n");
                     }
                     e = e_push_text(e, "bt     $63," + dreg + "\nadc    $0,%rdx\n");
-                    if (op == BinOp::Rem) {
+                    if (op == BinOp::Rem || op == BinOp::RemPos) {
                         var im3 = "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rdx\n";
                         if (fits_i32(d)) {
                             im3 = "imulq  $" + dec_str(e, d) + ",%rdx,%rdx\n";
@@ -3680,7 +3698,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                     e = e_push_text(e, "sar    $" + dec_str(e, mg.s) + ",%rdx\n");
                 }
                 e = e_push_text(e, "bt     $63,%r8\nadc    $0,%rdx\n");
-                if (op == BinOp::Rem) {
+                if (op == BinOp::Rem || op == BinOp::RemPos) {
                     var im = "movabsq $" + dec_str(e, d) + ",%r11\nimulq  %r11,%rdx\n";
                     if (fits_i32(d)) {
                         im = "imulq  $" + dec_str(e, d) + ",%rdx,%rdx\n";
@@ -3691,7 +3709,7 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
             }
         }
     }
-    if (op != BinOp::Div && op != BinOp::Rem) {
+    if (op != BinOp::Div && op != BinOp::Rem && op != BinOp::RemPos) {
         let rid_dst = slot_reg(e, dst);
         let arith_op = op == BinOp::Add || op == BinOp::Sub || op == BinOp::Mul || op == BinOp::And || op == BinOp::Or;
         if (rid_dst >= 0 && arith_op) {
@@ -3772,6 +3790,23 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
             e = e_push_text(e, "jmp " + done_lbl + "\n" + err_lbl + ":;call " + stub + "\n" + done_lbl + ":\n");
         }
         BinOp::Rem => {
+            let sr = make_error_stub(e, "E0601", "integer division by zero or overflow", "integer division by zero or overflow", span);
+            e = sr.e;
+            let stub = sr.lbl;
+            let er = e_next_label(e, "div_err");
+            e = er.e;
+            let err_lbl = er.val;
+            let orr = e_next_label(e, "div_ok");
+            e = orr.e;
+            let ok_lbl = orr.val;
+            let dr = e_next_label(e, "div_done");
+            e = dr.e;
+            let done_lbl = dr.val;
+            e = e_push_text(e, "test   %rdx,%rdx;je " + err_lbl + ";movabs $0x8000000000000000,%rcx\ncmp    %rcx,%rax;jne " + ok_lbl + ";cmp    $0xffffffffffffffff,%rdx;je " + err_lbl + "\n" + ok_lbl + ":;mov    %rdx,%rcx\ncqto\nidiv   %rcx\n");
+            e = e_push_text(e, "mov    %rdx,%rax\n");
+            e = e_push_text(e, "jmp " + done_lbl + "\n" + err_lbl + ":;call " + stub + "\n" + done_lbl + ":\n");
+        }
+        BinOp::RemPos => {
             let sr = make_error_stub(e, "E0601", "integer division by zero or overflow", "integer division by zero or overflow", span);
             e = sr.e;
             let stub = sr.lbl;

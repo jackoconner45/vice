@@ -2789,7 +2789,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         dst: t1_slot, op: BinOp::Add, lhs: t1_slot, rhs: csl8, operand_ty: Ty::I64, span: sp
                     }));
                     push(b8, Inst::Binary(IrBinary {
-                        dst: t1_slot, op: BinOp::Rem, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
+                        dst: t1_slot, op: BinOp::RemPos, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
                     }));
                     if (k8 == 0) {
                         push(b8, Inst::Binary(IrBinary {
@@ -2864,7 +2864,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         dst: t1_slot, op: BinOp::Add, lhs: t1_slot, rhs: csl, operand_ty: Ty::I64, span: sp
                     }));
                     push(b4, Inst::Binary(IrBinary {
-                        dst: t1_slot, op: BinOp::Rem, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
+                        dst: t1_slot, op: BinOp::RemPos, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
                     }));
                     if (k4 == 0) {
                         push(b4, Inst::Binary(IrBinary {
@@ -2939,7 +2939,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         dst: t1_slot, op: BinOp::Add, lhs: t1_slot, rhs: csl2, operand_ty: Ty::I64, span: sp
                     }));
                     push(b2, Inst::Binary(IrBinary {
-                        dst: t1_slot, op: BinOp::Rem, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
+                        dst: t1_slot, op: BinOp::RemPos, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
                     }));
                     if (k2 == 0) {
                         push(b2, Inst::Binary(IrBinary {

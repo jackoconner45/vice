@@ -1381,6 +1381,12 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                             res_ty = Ty::I64;
                         }
                     }
+                    BinOp::RemPos => {
+                        if (lt == Ty::I64 && rt == Ty::I64) {
+                            res_has = true;
+                            res_ty = Ty::I64;
+                        }
+                    }
                     BinOp::Lt => {
                         if (lt == rt &&(lt == Ty::I64 || lt == Ty::F64 || lt == Ty::String)) {
                             res_has = true;

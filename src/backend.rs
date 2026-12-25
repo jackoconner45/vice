@@ -2040,7 +2040,7 @@ impl<'a> Emitter<'a> {
                                         }
                                         if !did_fold {
                                             let mut keep_const = false;
-                                            if has_pc && b.operand_ty == Ty::I64 && matches!(b.op, BinOp::Div | BinOp::Rem) && b.rhs == pc_slot && b.lhs != pc_slot && pc_val >= 2 {
+                                            if has_pc && b.operand_ty == Ty::I64 && matches!(b.op, BinOp::Div | BinOp::Rem | BinOp::RemPos) && b.rhs == pc_slot && b.lhs != pc_slot && pc_val >= 2 {
                                                 let pi = pc_slot.idx();
                                                 if pi < self.cur_const_valid.len() && self.cur_const_valid[pi] == 1 && self.cur_const_val[pi] == pc_val {
                                                     keep_const = true;
@@ -2805,7 +2805,7 @@ impl<'a> Emitter<'a> {
                 Ge => self.text.push_str("ucomisd %xmm1,%xmm0\nsetae  %al\nmovzbl %al,%eax\n"),
                 Eq => self.text.push_str("ucomisd %xmm1,%xmm0\nsete   %al\nsetnp  %dl\nand    %dl,%al\nmovzbl %al,%eax\n"),
                 Ne => self.text.push_str("ucomisd %xmm1,%xmm0\nsetne  %al\nsetp   %dl\nor     %dl,%al\nmovzbl %al,%eax\n"),
-                Rem | And | Or => {}
+                Rem | RemPos | And | Or => {}
             }
             if matches!(op, Add | Sub | Mul | Div) {
                 let s = format!("movsd %xmm0, {}(%rsp)\n", self.off(dst));
@@ -2867,7 +2867,7 @@ impl<'a> Emitter<'a> {
             self.store_rax(dst);
             return;
         }
-        if !is_owned(operand_ty) && *operand_ty == Ty::I64 && matches!(op, Div | Rem) {
+        if !is_owned(operand_ty) && *operand_ty == Ty::I64 && matches!(op, Div | Rem | RemPos) {
             let ri = rhs.idx();
             if ri < self.cur_const_valid.len() && self.cur_const_valid[ri] == 1 {
                 let d = self.cur_const_val[ri];
@@ -2886,9 +2886,29 @@ impl<'a> Emitter<'a> {
                         self.store_rax(dst);
                         return;
                     }
-                    if op == Rem && d < 9223372036854775807 {
+                    if matches!(op, Rem | RemPos) && d < 9223372036854775807 {
                         let kk = pow2_log(d + 1);
                         if (31..=62).contains(&kk) {
+                            if op == BinOp::RemPos && kk == 31 {
+                                let kstr = kk.to_string();
+                                let rid_d = self.slot_reg(dst);
+                                let rid_l = self.slot_reg(lhs);
+                                let inplace = rid_d >= 0 && rid_d == rid_l;
+                                let reg = if inplace {
+                                    Self::phys_reg(rid_d).to_string()
+                                } else {
+                                    "%rax".to_string()
+                                };
+                                let pre = if inplace { String::new() } else { self.fg(lhs, 0) };
+                                let pos = format!(
+                                    "mov    {reg},%r8\nshr    ${kstr},%r8\nand    ${d},{reg}\nadd    %r8,{reg}\nleaq   -{d}({reg}),%r8\ncmp    ${d},{reg}\ncmovge %r8,{reg}\n"
+                                );
+                                self.text.push_str(&format!("{pre}{pos}"));
+                                if !inplace {
+                                    self.store_rax(dst);
+                                }
+                                return;
+                            }
                             if kk == 31 {
                                 let neg = self.next_label("merneg");
                                 let done = self.next_label("merdone");
@@ -3015,7 +3035,7 @@ impl<'a> Emitter<'a> {
                             out.push_str(&format!("sar    ${s},%rdx\n"));
                         }
                         out.push_str(&format!("bt     $63,{dreg}\nadc    $0,%rdx\n"));
-                        if op == Rem {
+                        if matches!(op, Rem | RemPos) {
                             if fits_i32(d) {
                                 out.push_str(&format!("imulq  ${d},%rdx,%rdx\n"));
                             } else {
@@ -3041,7 +3061,7 @@ impl<'a> Emitter<'a> {
                         out.push_str(&format!("sar    ${s},%rdx\n"));
                     }
                     out.push_str("bt     $63,%r8\nadc    $0,%rdx\n");
-                    if op == Rem {
+                    if matches!(op, Rem | RemPos) {
                         if fits_i32(d) {
                             out.push_str(&format!("imulq  ${d},%rdx,%rdx\n"));
                         } else {
@@ -3060,7 +3080,7 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
-        if op != BinOp::Div && op != BinOp::Rem {
+        if op != BinOp::Div && op != BinOp::Rem && op != BinOp::RemPos {
             let rid_dst = self.slot_reg(dst);
             let arith_op = matches!(op, Add | Sub | Mul | And | Or);
             if rid_dst >= 0 && arith_op {
@@ -3124,6 +3144,17 @@ impl<'a> Emitter<'a> {
                 self.text.push_str(&s2);
             }
             Rem => {
+                let stub = self.make_error_stub("E0601", "integer division by zero or overflow", "integer division by zero or overflow", span);
+                let err_lbl = self.next_label("div_err");
+                let ok_lbl = self.next_label("div_ok");
+                let done_lbl = self.next_label("div_done");
+                let s = format!("test   %rdx,%rdx;je {err_lbl};movabs $0x8000000000000000,%rcx\ncmp    %rcx,%rax;jne {ok_lbl};cmp    $0xffffffffffffffff,%rdx;je {err_lbl}\n{ok_lbl}:;mov    %rdx,%rcx\ncqto\nidiv   %rcx\n");
+                self.text.push_str(&s);
+                self.text.push_str("mov    %rdx,%rax\n");
+                let s2 = format!("jmp {done_lbl}\n{err_lbl}:;call {stub}\n{done_lbl}:\n");
+                self.text.push_str(&s2);
+            }
+            RemPos => {
                 let stub = self.make_error_stub("E0601", "integer division by zero or overflow", "integer division by zero or overflow", span);
                 let err_lbl = self.next_label("div_err");
                 let ok_lbl = self.next_label("div_ok");
@@ -6620,7 +6651,7 @@ fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> (Vec<bool>, Vec<i64>) {
                                     _ => 0,
                                 };
                                 if r == d && l != d {
-                                    if foldable_imm_op(*op) || (matches!(op, BinOp::Div | BinOp::Rem) && cval >= 2) {
+                                    if foldable_imm_op(*op) || (matches!(op, BinOp::Div | BinOp::Rem | BinOp::RemPos) && cval >= 2) {
                                         ok = true;
                                     }
                                 } else if l == d && r != d && matches!(op, BinOp::Add | BinOp::Mul | BinOp::And | BinOp::Or) || (l == d && r != d && is_cmp_binop(*op)) {

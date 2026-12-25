@@ -296,7 +296,7 @@ impl IrProgram {
                             let expected = match op {
                                 BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
                                 | BinOp::And | BinOp::Or => Ty::Bool,
-                                BinOp::Rem => Ty::I64,
+                                BinOp::Rem | BinOp::RemPos => Ty::I64,
                                 BinOp::Add if *operand_ty == Ty::String => Ty::String,
                                 _ => operand_ty.clone(),
                             };
@@ -2053,7 +2053,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     b8.push(bin(t1_slot, BinOp::Mul, x_slot, asl8));
                     b8.push(cint(csl8, cvv8));
                     b8.push(bin(t1_slot, BinOp::Add, t1_slot, csl8));
-                    b8.push(bin(t1_slot, BinOp::Rem, t1_slot, s(ns_d)));
+                    b8.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
                     if k8 == 0 {
                         b8.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
                     } else {
@@ -2094,7 +2094,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     b4.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
                     b4.push(cint(csl, cvv));
                     b4.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
-                    b4.push(bin(t1_slot, BinOp::Rem, t1_slot, s(ns_d)));
+                    b4.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
                     if k4 == 0 {
                         b4.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
                     } else {
@@ -2135,7 +2135,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     b2.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
                     b2.push(cint(csl, cvv));
                     b2.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
-                    b2.push(bin(t1_slot, BinOp::Rem, t1_slot, s(ns_d)));
+                    b2.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
                     if k2 == 0 {
                         b2.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
                     } else {

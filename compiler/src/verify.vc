@@ -305,6 +305,9 @@ fn verify_inst_types(f: IrFunc, inst: Inst) -> bool {
                 BinOp::Rem => {
                     expected = Ty::I64;
                 }
+                BinOp::RemPos => {
+                    expected = Ty::I64;
+                }
                 BinOp::Add => {
                     if (b.operand_ty == Ty::String) {
                         expected = Ty::String;

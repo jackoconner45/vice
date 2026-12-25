@@ -1842,7 +1842,7 @@ impl Checker {
                             None
                         }
                     }
-                    Rem => {
+                    Rem | RemPos => {
                         if lt == Ty::I64 && rt == Ty::I64 {
                             Some(Ty::I64)
                         } else {
