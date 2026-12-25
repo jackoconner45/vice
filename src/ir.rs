@@ -1359,8 +1359,18 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let c3_val = c2_val.wrapping_mul(a_val).wrapping_add(c_val);
                 let a4_val = a3_val.wrapping_mul(a_val);
                 let c4_val = c3_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a5_val = a4_val.wrapping_mul(a_val);
+                let c5_val = c4_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a6_val = a5_val.wrapping_mul(a_val);
+                let c6_val = c5_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a7_val = a6_val.wrapping_mul(a_val);
+                let c7_val = c6_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a8_val = a7_val.wrapping_mul(a_val);
+                let c8_val = c7_val.wrapping_mul(a_val).wrapping_add(c_val);
                 let asum4 = a_val.wrapping_add(a2_val).wrapping_add(a3_val).wrapping_add(a4_val);
                 let csum4 = c_val.wrapping_add(c2_val).wrapping_add(c3_val).wrapping_add(c4_val);
+                let asum8 = asum4.wrapping_add(a5_val).wrapping_add(a6_val).wrapping_add(a7_val).wrapping_add(a8_val);
+                let csum8 = csum4.wrapping_add(c5_val).wrapping_add(c6_val).wrapping_add(c7_val).wrapping_add(c8_val);
                 let asum2 = a_val.wrapping_add(a2_val);
                 let csum2 = c_val.wrapping_add(c2_val);
                 let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
@@ -1368,10 +1378,46 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 };
                 let cint = |dst: Slot, val: i64| -> Inst { Inst::ConstInt { dst, val } };
                 let mv = |dst: Slot, src: Slot| -> Inst { Inst::Mov { dst, src } };
-                let check4_id = blocks.len();
-                let b4_id = check4_id + 1;
-                let check2_id = check4_id + 2;
-                let b2_id = check4_id + 3;
+                let check8_id = blocks.len();
+                let b8_id = check8_id + 1;
+                let check4_id = check8_id + 2;
+                let b4_id = check8_id + 3;
+                let check2_id = check8_id + 4;
+                let b2_id = check8_id + 5;
+                let chk8 = vec![
+                    cint(one_slot, 7),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: chk8,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: b8_id,
+                        else_block: check4_id,
+                    }),
+                });
+                let b8i = vec![
+                    cint(s(ns_asum), asum8),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_asum)),
+                    cint(s(ns_csum), csum8),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_csum)),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xmul_slot),
+                    cint(s(ns_a4), a8_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a4)),
+                    cint(s(ns_c4), c8_val),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c4)),
+                    mv(t_slot, ttmp_slot),
+                    mv(x_slot, xmul_slot),
+                    cint(one_slot, 8),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    mv(i_slot, itmp_slot),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: b8i,
+                    terminator: Some(Terminator::Jmp(h)),
+                });
                 let chk4 = vec![
                     cint(one_slot, 3),
                     bin(itmp_slot, BinOp::Add, i_slot, one_slot),
@@ -1445,7 +1491,7 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     instructions: hi_inst,
                     terminator: Some(Terminator::Br {
                         cond: cond_slot,
-                        then_block: check4_id,
+                        then_block: check8_id,
                         else_block: exitb,
                     }),
                 };
