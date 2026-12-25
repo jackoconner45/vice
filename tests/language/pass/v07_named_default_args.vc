@@ -1,0 +1,15 @@
+fn describe(a: i64, b: i64 = 5, text: String = "x") -> String {
+    return to_string(a) + ":" + to_string(b) + ":" + text;
+}
+fn generic<T>(value: T, suffix: String = "!") -> String {
+    return suffix;
+}
+fn main() {
+    print(describe(1));
+    print(describe(2, b: 7));
+    print(describe(3, text: "z"));
+    print(describe(4, b: 8, text: "q"));
+    print(slice(text: "hello", start: 1, end: 4));
+    print(generic(10));
+    print(generic(20, suffix: "?"));
+}

@@ -1,4 +1,4 @@
-use ast::{AssignStmt, Block, CallExpr, Capture, ClosureExpr, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, IndexExpr, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructLit, Ty, WhileStmt};
+use ast::{AssignStmt, Block, CallExpr, Capture, ClosureExpr, DeferStmt, Expr, ExprKind, Field, FieldExpr, FieldInit, ForStmt, Func, IfStmt, IndexExpr, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructLit, Ty, WhileStmt};
 use diag::{Span};
 fn is_reserved(name: String) -> bool {
     if (is_builtin_fn(name)) {
@@ -7,6 +7,9 @@ fn is_reserved(name: String) -> bool {
     return name == "Vec" || name == "Map" || name == "Option" || name == "Result" || name == "RunResult" || name == "main" || name == "Self";
 }
 fn is_builtin_fn(name: String) -> bool {
+    if (name == "map_key_at" || name == "map_value_at") {
+        return true;
+    }
     let l = len(name);
     if (l<3 || l> 17) {
         return false;
@@ -585,7 +588,7 @@ fn subst_expr_types(e: Expr, subst: Map<String, Ty>) -> Expr {
             }
             return Expr {
                 kind: ExprKind::Call(CallExpr {
-                    path: c.path, args: args
+                    path: c.path, args: args, arg_names: c.arg_names
                 }), span: sp, ty: ety
             };
         }
@@ -640,7 +643,7 @@ fn subst_expr_types(e: Expr, subst: Map<String, Ty>) -> Expr {
             while (i<len(cl.params)) {
                 let p = cl.params[i];
                 push(params, Param {
-                    name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span, mode: p.mode
+                    name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span, mode: p.mode, default: p.default
                 });
                 i = i + 1;
             }
@@ -719,6 +722,21 @@ fn subst_stmt_types(s: Stmt, subst: Map<String, Ty>) -> Stmt {
                 cond: cond, body: body, span: st.span
             });
         }
+        Stmt::For(st) => {
+            let iter_e = subst_expr_types(st.iter, subst);
+            var range_e: Option<Expr> = Option::None;
+            match (st.range_end) {
+                Option::Some(re) => {
+                    range_e = Option::Some(subst_expr_types(re, subst));
+                }
+                Option::None => {
+                }
+            }
+            let body = subst_block_types(st.body, subst);
+            return Stmt::For(ForStmt {
+                binding: st.binding, binding2: st.binding2, iter: iter_e, range_end: range_e, body: body, span: st.span
+            });
+        }
         Stmt::Match(st) => {
             let scrutinee = subst_expr_types(st.scrutinee, subst);
             var arms: Vec<MatchArm> = Vec::new();
@@ -751,6 +769,11 @@ fn subst_stmt_types(s: Stmt, subst: Map<String, Ty>) -> Stmt {
         Stmt::Expr(e) => {
             return Stmt::Expr(subst_expr_types(e, subst));
         }
+        Stmt::Defer(st) => {
+            return Stmt::Defer(DeferStmt {
+                expr: subst_expr_types(st.expr, subst), span: st.span
+            });
+        }
     }
 }
 fn subst_func_types(f: Func, subst: Map<String, Ty>) -> Func {
@@ -759,7 +782,7 @@ fn subst_func_types(f: Func, subst: Map<String, Ty>) -> Func {
     while (i<len(f.params)) {
         let p = f.params[i];
         push(params, Param {
-            name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span, mode: p.mode
+            name: p.name, ty: subst_ty_vars(p.ty, subst), span: p.span, mode: p.mode, default: p.default
         });
         i = i + 1;
     }
@@ -783,6 +806,9 @@ fn stmt_span(s: Stmt) -> Span {
         Stmt::While(st) => {
             return st.span;
         }
+        Stmt::For(st) => {
+            return st.span;
+        }
         Stmt::Match(st) => {
             return st.span;
         }
@@ -791,6 +817,9 @@ fn stmt_span(s: Stmt) -> Span {
         }
         Stmt::Expr(e) => {
             return e.span;
+        }
+        Stmt::Defer(st) => {
+            return st.span;
         }
     }
 }
@@ -993,6 +1022,31 @@ fn free_block(b: Block, bound: Vec<String>, out: Vec<FreeVar>) -> FreeBlockRes {
                 let r2 = free_block(st.body, bnd, o);
                 o = r2.out;
             }
+            Stmt::For(st) => {
+                o = free_expr(st.iter, bnd, o);
+                match (st.range_end) {
+                    Option::Some(re) => {
+                        o = free_expr(re, bnd, o);
+                    }
+                    Option::None => {
+                    }
+                }
+                var b2 = bnd;
+                if (st.binding != "_") {
+                    b2 = vec_add_string(b2, st.binding);
+                }
+                match (st.binding2) {
+                    Option::Some(nm2) => {
+                        if (nm2 != "_") {
+                            b2 = vec_add_string(b2, nm2);
+                        }
+                    }
+                    Option::None => {
+                    }
+                }
+                let r2 = free_block(st.body, b2, o);
+                o = r2.out;
+            }
             Stmt::Match(st) => {
                 o = free_expr(st.scrutinee, bnd, o);
                 var ai = 0;
@@ -1015,6 +1069,9 @@ fn free_block(b: Block, bound: Vec<String>, out: Vec<FreeVar>) -> FreeBlockRes {
             }
             Stmt::Expr(e) => {
                 o = free_expr(e, bnd, o);
+            }
+            Stmt::Defer(st) => {
+                o = free_expr(st.expr, bnd, o);
             }
         }
         i = i + 1;

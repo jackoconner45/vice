@@ -19,6 +19,7 @@ pass=0
 fail=0
 ok() { pass=$((pass + 1)); }
 bad() { echo "FAIL: $*" >&2; fail=$((fail + 1)); }
+is_stage1_only() { [[ $(basename "$1") == v07_* ]]; }
 
 # compare_invocation <label> <args...>
 # Runs both compilers with identical args from repo root; compares rc/stdout/stderr.
@@ -62,6 +63,7 @@ fi
 # --- Check parity on all sources --------------------------------------------
 sources=(hello.vc bench/corpus/main.vc examples/v02_syntax.vc)
 for vc in tests/language/pass/*.vc tests/diagnostics/errors/*.vc tests/runtime/check_ok/*.vc; do
+  if is_stage1_only "$vc"; then continue; fi
   sources+=("$vc")
 done
 for vc in "${sources[@]}"; do
@@ -80,6 +82,7 @@ done
 # --- Run parity --------------------------------------------------------------
 runs=(hello.vc bench/corpus/main.vc examples/v02_syntax.vc tests/compiler/modules/ok/main.vc)
 for vc in tests/language/pass/*.vc tests/runtime/check_ok/*.vc; do
+  if is_stage1_only "$vc"; then continue; fi
   runs+=("$vc")
 done
 for vc in "${runs[@]}"; do
@@ -115,6 +118,7 @@ format_pair() { # relative source path
   fi
 }
 for vc in hello.vc tests/language/pass/*.vc tests/diagnostics/errors/*.vc tests/diagnostics/warnings/*.vc tests/compiler/cli/fmt_comments.vc examples/v02_syntax.vc; do
+  if is_stage1_only "$vc"; then continue; fi
   format_pair "$vc"
 done
 

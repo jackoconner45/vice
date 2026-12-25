@@ -1,6 +1,6 @@
-use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, ParamMode, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UnOp, UseDecl, VariantDef, WhileStmt, dummy_expr, empty_block, pattern_span};
+use ast::{AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, DeferStmt, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, ForStmt, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, ParamMode, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UnOp, UseDecl, VariantDef, WhileStmt, dummy_expr, empty_block, pattern_span};
 use diag::{Diag, Span, diag_new, diag_with_fixit, fixit_new};
-use lexer::{Token, tok_describe};
+use lexer::{Token, lex, tok_describe, utf8_len};
 struct Parser {
     ntoks: i64,
     pos: i64,
@@ -9,6 +9,7 @@ struct Parser {
     failed: bool,
     err: Diag,
     type_params: Vec<String>,
+    no_struct_lit: bool,
     v_expr: Expr,
     v_stmt: Stmt,
     v_block: Block,
@@ -197,6 +198,7 @@ fn parser_new(toks: Vec<Token>) -> Parser {
             start: 0, end: 0
         }),
         type_params: tps,
+        no_struct_lit: false,
         v_expr: dummy_expr(),
         v_stmt: dummy_stmt(),
         v_block: empty_block(),
@@ -279,6 +281,38 @@ fn vec_has_str(v: Vec<String>, s: String) -> bool {
         i = i + 1;
     }
     return false;
+}
+fn default_is_literal(e: Expr) -> bool {
+    match (e.kind) {
+        ExprKind::Int(_) => {
+            return true;
+        }
+        ExprKind::Float(_) => {
+            return true;
+        }
+        ExprKind::Bool(_) => {
+            return true;
+        }
+        ExprKind::Str(_) => {
+            return true;
+        }
+        ExprKind::Unary(UnOp::Neg, a) => {
+            match (a.kind) {
+                ExprKind::Int(_) => {
+                    return true;
+                }
+                ExprKind::Float(_) => {
+                    return true;
+                }
+                _ => {
+                    return false;
+                }
+            }
+        }
+        _ => {
+            return false;
+        }
+    }
 }
 fn p_add_tps(p_in: Parser, params: Vec<TypeParam>) -> Parser {
     var p = p_in;
@@ -555,6 +589,7 @@ fn parse_params(p_in: Parser, toks: Vec<Token>) -> PParams {
         };
     }
     var looping = true;
+    var seen_default = false;
     while (looping && !(p.cur == 23) && !(p.cur == 51)) {
         var mode = ParamMode::Normal;
         if (p.cur == 4 && p.pos + 1<p.ntoks && toks[p.pos + 1].tag == 4) {
@@ -592,6 +627,30 @@ fn parse_params(p_in: Parser, toks: Vec<Token>) -> PParams {
                 p: p, val: params
             };
         }
+        var default: Option<Expr> = Option::None;
+        if ((p.cur == 41)) {
+            p = p_skip(p, toks);
+            p = parse_bin_expr(p, toks, 1);
+            let dval = p.v_expr;
+            if (p.failed) {
+                return PParams {
+                    p: p, val: params
+                };
+            }
+            if (!default_is_literal(dval)) {
+                let d = diag_new("E0010", "default argument must be a literal", dval.span);
+                return PParams {
+                    p: p_set_fail(p, d), val: params
+                };
+            }
+            default = Option::Some(dval);
+            seen_default = true;
+        } else if (seen_default) {
+            let d = diag_new("E0010", "required parameter `" + __h2_val + "` follows a parameter with a default", __h2_span);
+            return PParams {
+                p: p_set_fail(p, d), val: params
+            };
+        }
         var dup = false;
         var di = 0;
         while (di<len(params)) {
@@ -607,7 +666,7 @@ fn parse_params(p_in: Parser, toks: Vec<Token>) -> PParams {
             };
         }
         push(params, Param {
-            name: __h2_val, ty: __k20004_val, span: __h2_span, mode: mode
+            name: __h2_val, ty: __k20004_val, span: __h2_span, mode: mode, default: default
         });
         if ((p.cur == 28)) {
             p = p_skip(p, toks);
@@ -1504,6 +1563,80 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
         });
         return p;
     }
+    if ((p.cur == 20)) {
+        p = p_bump(p, toks);
+        let for_tok = p.v_tok;
+        var b1 = "";
+        var b2: Option<String> = Option::None;
+        if ((p.cur == 22)) {
+            p = p_skip(p, toks);
+            p = p_expect_ident(p, toks, "first loop binding");
+            b1 = p.v_ident;
+            if (p.failed) {
+                p.v_stmt = dummy_stmt();
+                return p;
+            }
+            p = p_require(p, toks, 28, "`,` between loop bindings");
+            if (p.failed) {
+                p.v_stmt = dummy_stmt();
+                return p;
+            }
+            p = p_expect_ident(p, toks, "second loop binding");
+            b2 = Option::Some(p.v_ident);
+            if (p.failed) {
+                p.v_stmt = dummy_stmt();
+                return p;
+            }
+            p = p_require(p, toks, 23, "`)` after loop bindings");
+            if (p.failed) {
+                p.v_stmt = dummy_stmt();
+                return p;
+            }
+        } else {
+            p = p_expect_ident(p, toks, "loop binding");
+            b1 = p.v_ident;
+            if (p.failed) {
+                p.v_stmt = dummy_stmt();
+                return p;
+            }
+        }
+        p = p_require(p, toks, 54, "`in` after loop binding");
+        if (p.failed) {
+            p.v_stmt = dummy_stmt();
+            return p;
+        }
+        p.no_struct_lit = true;
+        p = parse_bin_expr(p, toks, 1);
+        let iter_e = p.v_expr;
+        if (p.failed) {
+            p.v_stmt = dummy_stmt();
+            return p;
+        }
+        var range_end: Option<Expr> = Option::None;
+        if ((p.cur == 55)) {
+            p = p_skip(p, toks);
+            p = parse_bin_expr(p, toks, 1);
+            let end_e = p.v_expr;
+            if (p.failed) {
+                p.v_stmt = dummy_stmt();
+                return p;
+            }
+            range_end = Option::Some(end_e);
+        }
+        p.no_struct_lit = false;
+        p = parse_block(p, toks);
+        let body = p.v_block;
+        if (p.failed) {
+            p.v_stmt = dummy_stmt();
+            return p;
+        }
+        p.v_stmt = Stmt::For(ForStmt {
+            binding: b1, binding2: b2, iter: iter_e, range_end: range_end, body: body, span: Span {
+                start: for_tok.start, end: for_tok.end
+            }
+        });
+        return p;
+    }
     if ((p.cur == 16)) {
         p = p_bump(p, toks);
         let __h19_val = p.v_tok;
@@ -1588,6 +1721,27 @@ fn parse_stmt(p_in: Parser, toks: Vec<Token>) -> Parser {
         p.v_stmt = Stmt::Match(MatchStmt {
             scrutinee: __k20039_val, arms: arms, span: Span {
                 start: __h19_val.start, end: __h19_val.end
+            }
+        });
+        return p;
+    }
+    if ((p.cur == 53)) {
+        p = p_bump(p, toks);
+        let __h20d_val = p.v_tok;
+        p = parse_bin_expr(p, toks, 1);
+        let __k20defer_val = p.v_expr;
+        if (p.failed) {
+            p.v_stmt = dummy_stmt();
+            return p;
+        }
+        p = p_require(p, toks, 31, "`;` after defer");
+        if (p.failed) {
+            p.v_stmt = dummy_stmt();
+            return p;
+        }
+        p.v_stmt = Stmt::Defer(DeferStmt {
+            expr: __k20defer_val, span: Span {
+                start: __h20d_val.start, end: __h20d_val.end
             }
         });
         return p;
@@ -1946,6 +2100,195 @@ fn parse_postfix(p_in: Parser, toks: Vec<Token>) -> Parser {
     p.v_expr = e;
     return p;
 }
+struct InterpRes {
+    expr: Expr, diags: Vec<Diag>,
+}
+fn interp_str_expr(text: String, span: Span) -> Expr {
+    return Expr {
+        kind: ExprKind::Str(text), span: span, ty: Ty::Unit
+    };
+}
+fn interp_add_expr(lhs: Expr, rhs: Expr, span: Span) -> Expr {
+    return Expr {
+        kind: ExprKind::Binary(BinOp::Add, lhs, rhs), span: span, ty: Ty::Unit
+    };
+}
+fn interp_decode_literal(s: String) -> String {
+    var out = "";
+    var i = 0;
+    while (i<len(s)) {
+        let c = byte_at(s, i);
+        if (c == 92 && i + 1<len(s)) {
+            let esc = byte_at(s, i + 1);
+            if (esc == 110) {
+                out = out + "\n";
+            } else if (esc == 116) {
+                out = out + "\t";
+            } else if (esc == 114) {
+                out = out + "\r";
+            } else if (esc == 92) {
+                out = out + "\\";
+            } else if (esc == 34) {
+                out = out + "\"";
+            } else if (esc == 48) {
+                out = out + from_byte(0);
+            } else {
+                out = out + slice(s, i, i + 2);
+            }
+            i = i + 2;
+        } else if (c >= 192) {
+            let n = utf8_len(c);
+            out = out + slice(s, i, i + n);
+            i = i + n;
+        } else {
+            out = out + slice(s, i, i + 1);
+            i = i + 1;
+        }
+    }
+    return out;
+}
+fn interp_to_string_expr(inner: Expr, span: Span) -> Expr {
+    var path: Vec<String> = Vec::new();
+    push(path, "to_string");
+    var args: Vec<Expr> = Vec::new();
+    push(args, inner);
+    return Expr {
+        kind: ExprKind::Call(CallExpr {
+            path: path, args: args, arg_names: Vec::new()
+        }), span: span, ty: Ty::Unit
+    };
+}
+fn interp_find_close(s: String, open: i64) -> i64 {
+    var depth = 0;
+    var in_string = false;
+    var i = open + 1;
+    while (i<len(s)) {
+        let c = byte_at(s, i);
+        if (in_string) {
+            if (c == 92) {
+                i = i + 2;
+            } else {
+                if (c == 34) {
+                    in_string = false;
+                }
+                i = i + 1;
+            }
+        } else if (c == 34) {
+            in_string = true;
+            i = i + 1;
+        } else if (c == 123) {
+            depth = depth + 1;
+            i = i + 1;
+        } else if (c == 125) {
+            if (depth == 0) {
+                return i;
+            }
+            depth = depth - 1;
+            i = i + 1;
+        } else {
+            i = i + 1;
+        }
+    }
+    return- 1;
+}
+fn parse_interp_value(raw: String, base: i64, full_span: Span) -> InterpRes {
+    var parts: Vec<Expr> = Vec::new();
+    var chunk = "";
+    var diags: Vec<Diag> = Vec::new();
+    var i = 0;
+    while (i<len(raw) && len(diags) == 0) {
+        let c = byte_at(raw, i);
+        if (c == 92) {
+            if (i + 1 >= len(raw)) {
+                push(diags, diag_new("E0004", "unterminated escape in interpolated string", full_span));
+            } else {
+                let esc = byte_at(raw, i + 1);
+                if (esc == 110) {
+                    chunk = chunk + "\n";
+                } else if (esc == 116) {
+                    chunk = chunk + "\t";
+                } else if (esc == 114) {
+                    chunk = chunk + "\r";
+                } else if (esc == 92) {
+                    chunk = chunk + "\\";
+                } else if (esc == 34) {
+                    chunk = chunk + "\"";
+                } else if (esc == 48) {
+                    chunk = chunk + from_byte(0);
+                } else {
+                    let ch = slice(raw, i + 1, i + 1 + utf8_len(esc));
+                    push(diags, diag_new("E0005", "unknown escape `\\" + ch + "`", full_span));
+                }
+                i = i + 2;
+            }
+        } else if (c == 123) {
+            if (i + 1<len(raw) && byte_at(raw, i + 1) == 123) {
+                chunk = chunk + "{";
+                i = i + 2;
+            } else {
+                let close = interp_find_close(raw, i);
+                if (close<0) {
+                    chunk = chunk + interp_decode_literal(slice(raw, i, len(raw)));
+                    i = len(raw);
+                } else {
+                    let seg = slice(raw, i + 1, close);
+                    var interpolated = false;
+                    if (len(seg)> 0) {
+                        let lr = lex(seg, base + i + 1, false);
+                        if (len(lr.diags) == 0) {
+                            var sp = parser_new(lr.tokens);
+                            sp = parse_bin_expr(sp, lr.tokens, 1);
+                            if (!sp.failed && sp.cur == 51) {
+                                if (len(chunk)> 0) {
+                                    push(parts, interp_str_expr(chunk, full_span));
+                                    chunk = "";
+                                }
+                                push(parts, interp_to_string_expr(sp.v_expr, full_span));
+                                interpolated = true;
+                            }
+                        }
+                    }
+                    if (!interpolated) {
+                        chunk = chunk + interp_decode_literal(slice(raw, i, close + 1));
+                    }
+                    i = close + 1;
+                }
+            }
+        } else if (c == 125) {
+            if (i + 1<len(raw) && byte_at(raw, i + 1) == 125) {
+                chunk = chunk + "}";
+                i = i + 2;
+            } else {
+                chunk = chunk + "}";
+                i = i + 1;
+            }
+        } else {
+            if (c >= 192) {
+                let n = utf8_len(c);
+                chunk = chunk + slice(raw, i, i + n);
+                i = i + n;
+            } else {
+                chunk = chunk + slice(raw, i, i + 1);
+                i = i + 1;
+            }
+        }
+    }
+    if (len(chunk)> 0) {
+        push(parts, interp_str_expr(chunk, full_span));
+    }
+    var e = interp_str_expr("", full_span);
+    if (len(parts)> 0) {
+        e = parts[0];
+        var pi = 1;
+        while (pi<len(parts)) {
+            e = interp_add_expr(e, parts[pi], full_span);
+            pi = pi + 1;
+        }
+    }
+    return InterpRes {
+        expr: e, diags: diags
+    };
+}
 fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
     var p = p_in;
     let t = toks[p.pos];
@@ -1980,7 +2323,7 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
             push(path, t.sval);
             p = p_skip(p, toks);
         }
-        if (len(path) == 1 &&(p.cur == 24)) {
+        if (len(path) == 1 &&(p.cur == 24) && !p.no_struct_lit) {
             p = p_skip(p, toks);
             var fields: Vec<FieldInit> = Vec::new();
             var looping = true;
@@ -2027,14 +2370,27 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
         if ((p.cur == 22)) {
             p = p_skip(p, toks);
             var args: Vec<Expr> = Vec::new();
+            var arg_names: Vec<String> = Vec::new();
+            var saw_named = false;
             var a_looping = true;
             while (a_looping && !(p.cur == 23) && !(p.cur == 51)) {
+                var arg_name = "";
+                if (p.cur == 4 && p.pos + 1<p.ntoks && toks[p.pos + 1].tag == 29) {
+                    arg_name = p_peek(p, toks).sval;
+                    p = p_skip(p, toks);
+                    p = p_skip(p, toks);
+                    saw_named = true;
+                } else if (saw_named) {
+                    let d = p_err_now(p, toks, "positional argument follows a named argument");
+                    return p_fail_expr(p, d);
+                }
                 p = parse_bin_expr(p, toks, 1);
                 let __k20063_val = p.v_expr;
                 if (p.failed) {
                     return p_empty_expr(p);
                 }
                 push(args, __k20063_val);
+                push(arg_names, arg_name);
                 if ((p.cur == 28)) {
                     p = p_skip(p, toks);
                 } else {
@@ -2051,7 +2407,7 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
             };
             p.v_expr = Expr {
                 kind: ExprKind::Call(CallExpr {
-                    path: path, args: args
+                    path: path, args: args, arg_names: arg_names
                 }), span: call_span, ty: Ty::Unit
             };
             return p;
@@ -2098,6 +2454,20 @@ fn parse_primary(p_in: Parser, toks: Vec<Token>) -> Parser {
         p.v_expr = Expr {
             kind: ExprKind::Str(s), span: span, ty: Ty::Unit
         };
+        return p;
+    } else if (tag == 52) {
+        let span = Span {
+            start: t.start, end: t.end
+        };
+        let raw = t.sval;
+        let base = t.ival;
+        p = p_skip(p, toks);
+        let ir = parse_interp_value(raw, base, span);
+        p.v_expr = ir.expr;
+        if (len(ir.diags)> 0) {
+            p.failed = true;
+            p.err = ir.diags[0];
+        }
         return p;
     } else if (tag == 12) {
         let span = Span {

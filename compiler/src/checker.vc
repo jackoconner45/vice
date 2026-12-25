@@ -1,4 +1,4 @@
-use ast::{ParamMode, param_mode_code, param_mode_name, AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, Ty, TypeParam, UnOp, VariantDef, WhileStmt, binop_sym, dummy_expr, empty_block, option_ty, result_ty, ty_is_error, ty_name};
+use ast::{ParamMode, param_mode_code, param_mode_name, AssignStmt, BinOp, Block, CallExpr, Capture, ClosureExpr, DeferStmt, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, ForStmt, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, Ty, TypeParam, UnOp, VariantDef, WhileStmt, binop_sym, dummy_expr, empty_block, option_ty, result_ty, ty_is_error, ty_name};
 use checkstate::{BoolRes, Checker, EnumInfo, MonoRevInfo, NameTy, OptTy, PendingBound, Sig, StructInfo, VarInfo, VariantInfo, ck_buckets_new, ck_push_diag, ck_push_out_enum, ck_push_out_struct, ck_set_concrete_raw, ck_set_enum, ck_set_struct, ck_set_used_name, empty_sig, raw_find, raw_get, sig_find, struct_info};
 use diag::{Diag, Span, diag_is_warning, diag_new, diag_warning, diag_with_label, label_new};
 use generics::{check_bounds_now, dummy_enum_tmpl, dummy_func_tmpl, dummy_struct_tmpl, instantiate_enum, instantiate_func, instantiate_struct, reach_concrete, resolve_ty, solve_all, subst_partial, unify_pattern};
@@ -1019,6 +1019,65 @@ fn is_exhaustive(ck: Checker, ty: Ty, pats: Vec<Pattern>) -> bool {
         }
     }
 }
+fn expr_uses_mutable(ck: Checker, e: Expr) -> bool {
+    match (e.kind) {
+        ExprKind::Var(name) => {
+            let lk = ck_lookup(ck, name);
+            return lk.found && lk.v.mutable;
+        }
+        ExprKind::Unary(_, a) => {
+            return expr_uses_mutable(ck, a);
+        }
+        ExprKind::Binary(_, a, b) => {
+            return expr_uses_mutable(ck, a) || expr_uses_mutable(ck, b);
+        }
+        ExprKind::Call(c) => {
+            var i = 0;
+            while (i<len(c.args)) {
+                if (expr_uses_mutable(ck, c.args[i])) {
+                    return true;
+                }
+                i = i + 1;
+            }
+            return false;
+        }
+        ExprKind::Field(f) => {
+            return expr_uses_mutable(ck, f.base);
+        }
+        ExprKind::Index(ix) => {
+            return expr_uses_mutable(ck, ix.base) || expr_uses_mutable(ck, ix.index);
+        }
+        ExprKind::Try(a) => {
+            return expr_uses_mutable(ck, a);
+        }
+        ExprKind::StructLit(sl) => {
+            var i = 0;
+            while (i<len(sl.fields)) {
+                if (expr_uses_mutable(ck, sl.fields[i].value)) {
+                    return true;
+                }
+                i = i + 1;
+            }
+            return false;
+        }
+        ExprKind::ArrayLit(xs) => {
+            var i = 0;
+            while (i<len(xs)) {
+                if (expr_uses_mutable(ck, xs[i])) {
+                    return true;
+                }
+                i = i + 1;
+            }
+            return false;
+        }
+        ExprKind::ArrayRepeat(a, _) => {
+            return expr_uses_mutable(ck, a);
+        }
+        _ => {
+            return false;
+        }
+    }
+}
 fn block(ck_in: Checker, b_in: Block) -> Checker {
     var c = ck_in;
     var has_scope = false;
@@ -1168,6 +1227,92 @@ fn stmt(ck_in: Checker, s: Stmt) -> Checker {
             });
             return c;
         }
+        Stmt::For(st) => {
+            var iter_e = st.iter;
+            var range_e: Option<Expr> = Option::None;
+            var b1ty = Ty::Error;
+            var b2ty = Ty::Error;
+            var has_b2 = false;
+            match (st.range_end) {
+                Option::Some(re) => {
+                    c = expr(c, iter_e, Option::Some(Ty::I64));
+                    iter_e = c.v_expr;
+                    if (!ty_is_error(iter_e.ty) && iter_e.ty != Ty::I64) {
+                        c = ck_push_diag(c, diag_new("E0204", "range start must be `i64`, found `" + ty_name(iter_e.ty) + "`", iter_e.span));
+                    }
+                    c = expr(c, re, Option::Some(Ty::I64));
+                    let ce = c.v_expr;
+                    if (!ty_is_error(ce.ty) && ce.ty != Ty::I64) {
+                        c = ck_push_diag(c, diag_new("E0204", "range end must be `i64`, found `" + ty_name(ce.ty) + "`", ce.span));
+                    }
+                    range_e = Option::Some(ce);
+                    b1ty = Ty::I64;
+                    c = ck_push_scope_empty(c);
+                    c = ck_scope_insert(c, st.binding, VarInfo {
+                        ty: b1ty, mutable: false, borrowed: false
+                    });
+                    c = block(c, st.body);
+                    let body = c.v_block;
+                    c = ck_pop_scope(c);
+                    if (st.binding2 != Option::None) {
+                        c = ck_push_diag(c, diag_new("E0204", "range iteration binds one value", st.span));
+                    }
+                    c.v_stmt = Stmt::For(ForStmt {
+                        binding: st.binding, binding2: st.binding2, iter: iter_e, range_end: range_e, body: body, span: st.span
+                    });
+                    return c;
+                }
+                Option::None => {
+                }
+            }
+            c = expr(c, iter_e, Option::None);
+            iter_e = c.v_expr;
+            match (iter_e.ty) {
+                Ty::Vec(t) => {
+                    b1ty = t;
+                }
+                Ty::Array(t, _) => {
+                    b1ty = t;
+                }
+                Ty::Map(k, v) => {
+                    b1ty = k;
+                    b2ty = v;
+                    has_b2 = true;
+                }
+                Ty::Error => {
+                }
+                _ => {
+                    c = ck_push_diag(c, diag_new("E0204", "`for` requires a range, `Vec`, array, or `Map`, found `" + ty_name(iter_e.ty) + "`", st.span));
+                }
+            }
+            c = ck_push_scope_empty(c);
+            if (st.binding != "_") {
+                c = ck_scope_insert(c, st.binding, VarInfo {
+                    ty: b1ty, mutable: false, borrowed: false
+                });
+            }
+            match (st.binding2) {
+                Option::Some(b2) => {
+                    if (!has_b2) {
+                        c = ck_push_diag(c, diag_new("E0204", "two-value `for` bindings require a `Map`", st.span));
+                    }
+                    if (b2 != "_") {
+                        c = ck_scope_insert(c, b2, VarInfo {
+                            ty: b2ty, mutable: false, borrowed: false
+                        });
+                    }
+                }
+                Option::None => {
+                }
+            }
+            c = block(c, st.body);
+            let __k20forbody = c.v_block;
+            c = ck_pop_scope(c);
+            c.v_stmt = Stmt::For(ForStmt {
+                binding: st.binding, binding2: st.binding2, iter: iter_e, range_end: range_e, body: __k20forbody, span: st.span
+            });
+            return c;
+        }
         Stmt::Match(st) => {
             c = expr(c, st.scrutinee, Option::None);
             let __h22_expr = c.v_expr;
@@ -1243,6 +1388,27 @@ fn stmt(ck_in: Checker, s: Stmt) -> Checker {
             c = expr(c, e, Option::None);
             let __h24_expr = c.v_expr;
             c.v_stmt = Stmt::Expr(__h24_expr);
+            return c;
+        }
+        Stmt::Defer(st) => {
+            c = expr(c, st.expr, Option::Some(Ty::Unit));
+            let de = c.v_expr;
+            if (!ty_is_error(de.ty) && de.ty != Ty::Unit) {
+                c = ck_push_diag(c, diag_new("E0204", "`defer` expression must return `()`", st.span));
+            }
+            match (de.kind) {
+                ExprKind::Call(_) => {
+                }
+                _ => {
+                    c = ck_push_diag(c, diag_new("E0204", "`defer` expects a function call", st.span));
+                }
+            }
+            if (expr_uses_mutable(c, de)) {
+                c = ck_push_diag(c, diag_new("E0205", "`defer` arguments must reference immutable bindings", st.span));
+            }
+            c.v_stmt = Stmt::Defer(DeferStmt {
+                expr: de, span: st.span
+            });
             return c;
         }
     }
@@ -1468,14 +1634,14 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             return c;
         }
         ExprKind::Call(call) => {
-            let cr = check_call(c, call.path, call.args, expected, span);
+            let cr = check_call(c, call.path, call.args, call.arg_names, expected, span);
             let __h28_path = cr.path;
             let __h28_args = cr.args;
             let __h28_ty = cr.ty;
             c = cr.ck;
             c.v_expr = Expr {
                 kind: ExprKind::Call(CallExpr {
-                    path: __h28_path, args: __h28_args
+                    path: __h28_path, args: __h28_args, arg_names: Vec::new()
                 }), span: span, ty: __h28_ty
             };
             return c;
@@ -1551,10 +1717,23 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
             if (!ty_is_error(ity)) {
                 match (ity) {
                     Ty::Enum(name, args) => {
-                        if (name != "Result" || len(args) != 2) {
-                            c = ck_push_diag(c, diag_new("E0410", "`?` requires a `Result`, found `" + ty_name(ity) + "`", span));
-                            ty = Ty::Error;
-                        } else {
+                        if (name == "Option" && len(args) == 1) {
+                            let ok_ty = args[0];
+                            match (c.ret) {
+                                Ty::Enum(rname, rargs) => {
+                                    if (rname == "Option" && len(rargs) == 1) {
+                                        ty = ok_ty;
+                                    } else {
+                                        c = ck_push_diag(c, diag_new("E0410", "`?` is only valid in a function returning `Option`", span));
+                                        ty = Ty::Error;
+                                    }
+                                }
+                                _ => {
+                                    c = ck_push_diag(c, diag_new("E0410", "`?` is only valid in a function returning `Option`", span));
+                                    ty = Ty::Error;
+                                }
+                            }
+                        } else if (name == "Result" && len(args) == 2) {
                             let inner_err = args[1];
                             let ok_ty = args[0];
                             match (c.ret) {
@@ -1577,10 +1756,13 @@ fn expr(ck_in: Checker, e: Expr, expected: Option<Ty>) -> Checker {
                                     ty = Ty::Error;
                                 }
                             }
+                        } else {
+                            c = ck_push_diag(c, diag_new("E0410", "`?` requires a `Result` or `Option`, found `" + ty_name(ity) + "`", span));
+                            ty = Ty::Error;
                         }
                     }
                     _ => {
-                        c = ck_push_diag(c, diag_new("E0410", "`?` requires a `Result`, found `" + ty_name(ity) + "`", span));
+                        c = ck_push_diag(c, diag_new("E0410", "`?` requires a `Result` or `Option`, found `" + ty_name(ity) + "`", span));
                         ty = Ty::Error;
                     }
                 }
@@ -1735,7 +1917,7 @@ fn check_closure(ck_in: Checker, params_in: Vec<Param>, ret_in: Ty, body_in: Blo
         c = r.ck;
         push(ptypes, __h36_ty);
         push(params, Param {
-            name: p.name, ty: __h36_ty, span: p.span, mode: p.mode
+            name: p.name, ty: __h36_ty, span: p.span, mode: p.mode, default: p.default
         });
         i = i + 1;
     }
@@ -2663,6 +2845,271 @@ fn dummy_variant() -> VariantDef {
         }
     };
 }
+struct NamedArgsRes {
+    ck: Checker, args: Vec<Expr>, ok: bool,
+}
+fn vec_param_index(names: Vec<String>, name: String) -> i64 {
+    var i = 0;
+    while (i<len(names)) {
+        if (names[i] == name) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
+fn args_have_named(names: Vec<String>) -> bool {
+    var i = 0;
+    while (i<len(names)) {
+        if (len(names[i])> 0) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+fn resolve_named_args(ck_in: Checker, callee: String, pnames: Vec<String>, defaults: Vec<Option<Expr>>, args_in: Vec<Expr>, arg_names: Vec<String>, span: Span) -> NamedArgsRes {
+    var c = ck_in;
+    var args = args_in;
+    var names = arg_names;
+    if (len(names) != len(args)) {
+        names = Vec::new();
+        var ni = 0;
+        while (ni<len(args)) {
+            push(names, "");
+            ni = ni + 1;
+        }
+    }
+    if (!args_have_named(names)) {
+        if (len(args)> len(pnames)) {
+            let msg = "`" + callee + "` expects at most " + to_string(len(pnames)) + " argument(s), found " + to_string(len(args));
+            c = ck_push_diag(c, diag_new("E0203", msg, span));
+            return NamedArgsRes {
+                ck: c, args: args, ok: false
+            };
+        }
+        var pos = len(args);
+        while (pos<len(pnames)) {
+            match (defaults[pos]) {
+                Option::Some(d) => {
+                    push(args, d);
+                }
+                Option::None => {
+                    let msg = "`" + callee + "` is missing required argument `" + pnames[pos] + "`";
+                    c = ck_push_diag(c, diag_new("E0203", msg, span));
+                    return NamedArgsRes {
+                        ck: c, args: args, ok: false
+                    };
+                }
+            }
+            pos = pos + 1;
+        }
+        return NamedArgsRes {
+            ck: c, args: args, ok: true
+        };
+    }
+    var positional = 0;
+    while (positional<len(names) && len(names[positional]) == 0) {
+        positional = positional + 1;
+    }
+    var out: Vec<Expr> = Vec::new();
+    var pos = 0;
+    var ai = 0;
+    while (ai<positional) {
+        push(out, args[ai]);
+        ai = ai + 1;
+        pos = pos + 1;
+    }
+    var ok = true;
+    while (ai<len(args)) {
+        let nm = names[ai];
+        if (len(nm) == 0) {
+            c = ck_push_diag(c, diag_new("E0203", "positional argument follows a named argument in `" + callee + "`", args[ai].span));
+            ok = false;
+            ai = ai + 1;
+        } else {
+            let pi = vec_param_index(pnames, nm);
+            if (pi<0) {
+                c = ck_push_diag(c, diag_new("E0203", "unknown named argument `" + nm + "` for `" + callee + "`", args[ai].span));
+                ok = false;
+                ai = ai + 1;
+            } else if (pi<pos) {
+                c = ck_push_diag(c, diag_new("E0203", "named argument `" + nm + "` is duplicate or out of parameter order for `" + callee + "`", args[ai].span));
+                ok = false;
+                ai = ai + 1;
+            } else {
+                while (pos<pi) {
+                    match (defaults[pos]) {
+                        Option::Some(d) => {
+                            push(out, d);
+                        }
+                        Option::None => {
+                            let m2 = "`" + callee + "` is missing required argument `" + pnames[pos] + "` before named argument `" + nm + "`";
+                            c = ck_push_diag(c, diag_new("E0203", m2, args[ai].span));
+                            ok = false;
+                        }
+                    }
+                    pos = pos + 1;
+                }
+                push(out, args[ai]);
+                pos = pi + 1;
+                ai = ai + 1;
+            }
+        }
+    }
+    while (pos<len(pnames)) {
+        match (defaults[pos]) {
+            Option::Some(d) => {
+                push(out, d);
+            }
+            Option::None => {
+                let msg = "`" + callee + "` is missing required argument `" + pnames[pos] + "`";
+                c = ck_push_diag(c, diag_new("E0203", msg, span));
+                ok = false;
+            }
+        }
+        pos = pos + 1;
+    }
+    return NamedArgsRes {
+        ck: c, args: out, ok: ok
+    };
+}
+fn builtin_param_names(name: String) -> Vec<String> {
+    var out: Vec<String> = Vec::new();
+    if (name == "print" || name == "eprint" || name == "len" || name == "is_empty" || name == "todo" || name == "to_i64" || name == "to_f64" || name == "to_string" || name == "file_exists" || name == "read_file" || name == "remove_file" || name == "get_env" || name == "sleep_ms" || name == "read_byte" || name == "net_tcp_accept" || name == "net_tcp_close" || name == "net_tcp_port" || name == "net_tcp_read" || name == "net_tcp_write" || name == "net_udp_recv" || name == "net_udp_peer" || name == "net_udp_peer_port" || name == "net_resolve" || name == "net_random_bytes" || name == "exit" || name == "exit_now" || name == "pop" || name == "clear") {
+        if (name == "print" || name == "eprint") {
+            push(out, "x");
+        } else if (name == "len" || name == "is_empty") {
+            push(out, "value");
+        } else if (name == "todo") {
+            push(out, "reason");
+        } else if (name == "to_i64" || name == "to_f64" || name == "to_string") {
+            push(out, "value");
+        } else if (name == "file_exists" || name == "read_file" || name == "remove_file") {
+            push(out, "path");
+        } else if (name == "get_env") {
+            push(out, "name");
+        } else if (name == "sleep_ms") {
+            push(out, "n");
+        } else if (name == "read_byte") {
+            push(out, "timeout_ms");
+        } else if (name == "net_tcp_accept" || name == "net_tcp_close" || name == "net_tcp_port") {
+            push(out, "stream");
+        } else if (name == "net_tcp_read" || name == "net_udp_recv" || name == "net_udp_recv_from") {
+            push(out, "stream");
+            push(out, "max_bytes");
+        } else if (name == "net_tcp_write") {
+            push(out, "stream");
+            push(out, "data");
+        } else if (name == "net_udp_peer" || name == "net_udp_peer_port") {
+            push(out, "stream");
+        } else if (name == "net_resolve") {
+            push(out, "host");
+        } else if (name == "net_random_bytes") {
+            push(out, "count");
+        } else if (name == "exit" || name == "exit_now") {
+            push(out, "code");
+        } else if (name == "pop" || name == "clear") {
+            push(out, "value");
+        }
+        return out;
+    }
+    if (name == "write_stdout" || name == "push") {
+        if (name == "write_stdout") {
+            push(out, "text");
+        } else {
+            push(out, "value");
+            push(out, "item");
+        }
+        return out;
+    }
+    if (name == "write_file") {
+        push(out, "path");
+        push(out, "contents");
+        return out;
+    }
+    if (name == "get" || name == "contains_key" || name == "insert" || name == "remove" || name == "set") {
+        if (name == "get") {
+            push(out, "value");
+            push(out, "key");
+        } else if (name == "contains_key" || name == "remove") {
+            push(out, "map");
+            push(out, "key");
+        } else if (name == "insert") {
+            push(out, "map");
+            push(out, "key");
+            push(out, "value");
+        } else {
+            push(out, "value");
+            push(out, "index");
+            push(out, "item");
+        }
+        return out;
+    }
+    if (name == "slice") {
+        push(out, "text");
+        push(out, "start");
+        push(out, "end");
+        return out;
+    }
+    if (name == "bytes_slice") {
+        push(out, "text");
+        push(out, "start");
+        push(out, "end");
+        return out;
+    }
+    if (name == "join") {
+        push(out, "parts");
+        push(out, "separator");
+        return out;
+    }
+    if (name == "byte_at" || name == "from_byte") {
+        push(out, "value");
+        if (name == "byte_at") {
+            push(out, "index");
+        }
+        return out;
+    }
+    if (name == "run_process") {
+        push(out, "program");
+        push(out, "arguments");
+        return out;
+    }
+    if (name == "net_tcp_listen" || name == "net_tcp_connect" || name == "net_udp_bind" || name == "net_udp_connect") {
+        push(out, "host");
+        push(out, "port");
+        return out;
+    }
+    if (name == "net_udp_send") {
+        push(out, "stream");
+        push(out, "data");
+        return out;
+    }
+    if (name == "net_udp_send_to") {
+        push(out, "stream");
+        push(out, "host");
+        push(out, "port");
+        push(out, "data");
+        return out;
+    }
+    if (name == "net_poll_readable") {
+        push(out, "stream");
+        push(out, "timeout_ms");
+        return out;
+    }
+    if (name == "assert") {
+        push(out, "condition");
+        push(out, "message");
+        return out;
+    }
+    if (name == "assert_eq") {
+        push(out, "a");
+        push(out, "b");
+        push(out, "message");
+        return out;
+    }
+    return out;
+}
 fn check_generic_call(ck_in: Checker, name: String, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
     var c = ck_in;
     var path = path_in;
@@ -2775,10 +3222,23 @@ fn check_generic_call(ck_in: Checker, name: String, path_in: Vec<String>, args_i
         ck: c, path: path, args: args, ty: __k20026_ty
     };
 }
-fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected: Option<Ty>, span: Span) -> CallRes {
+fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, arg_names_in: Vec<String>, expected: Option<Ty>, span: Span) -> CallRes {
     var c = ck_in;
     var path = path_in;
     var args = args_in;
+    var arg_names = arg_names_in;
+    if (len(path) == 2 && args_have_named(arg_names)) {
+        c = ck_push_diag(c, diag_new("E0203", "named arguments are not supported for `" + join(path, "::") + "`", span));
+        var ni = 0;
+        while (ni<len(args)) {
+            c = expr(c, args[ni], Option::None);
+            args[ni] = c.v_expr;
+            ni = ni + 1;
+        }
+        return CallRes {
+            ck: c, path: path, args: args, ty: Ty::Error
+        };
+    }
     if (len(path) == 2) {
         let first = path[0];
         let second = path[1];
@@ -2899,6 +3359,30 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
     }
     let name = path[0];
     if (is_builtin_fn(name)) {
+        if (args_have_named(arg_names)) {
+            let bp = builtin_param_names(name);
+            var defs: Vec<Option<Expr>> = Vec::new();
+            var di = 0;
+            while (di<len(bp)) {
+                push(defs, Option::None);
+                di = di + 1;
+            }
+            let nr = resolve_named_args(c, name, bp, defs, args, arg_names, span);
+            c = nr.ck;
+            args = nr.args;
+            if (!nr.ok) {
+                var ei = 0;
+                while (ei<len(args)) {
+                    c = expr(c, args[ei], Option::None);
+                    args[ei] = c.v_expr;
+                    ei = ei + 1;
+                }
+                return CallRes {
+                    ck: c, path: path, args: args, ty: Ty::Error
+                };
+            }
+            arg_names = Vec::new();
+        }
         if (is_mutating_builtin(name)) {
             var bi = 1;
             while (bi<len(args)) {
@@ -2918,6 +3402,18 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
     if (lk.found) {
         match (lk.v.ty) {
             Ty::Fn(params, ret) => {
+                if (args_have_named(arg_names)) {
+                    c = ck_push_diag(c, diag_new("E0203", "named arguments are not supported for closure `" + name + "`", span));
+                    var ni = 0;
+                    while (ni<len(args)) {
+                        c = expr(c, args[ni], Option::None);
+                        args[ni] = c.v_expr;
+                        ni = ni + 1;
+                    }
+                    return CallRes {
+                        ck: c, path: path, args: args, ty: Ty::Error
+                    };
+                }
                 if (len(params) != len(args)) {
                     let msg = "closure `" + name + "` expects " + to_string(len(params)) + " argument(s), found " + to_string(len(args));
                     c = ck_push_diag(c, diag_new("E0203", msg, span));
@@ -2976,14 +3472,15 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
         }
     }
     if (has_sig) {
-        if (len(sig.params) != len(args)) {
-            let msg = "function `" + name + "` expects " + to_string(len(sig.params)) + " argument(s), found " + to_string(len(args));
-            c = ck_push_diag(c, diag_new("E0203", msg, span));
-            var i = 0;
-            while (i<len(args)) {
-                c = expr(c, args[i], Option::None);
-                args[i] = c.v_expr;
-                i = i + 1;
+        let nr = resolve_named_args(c, name, sig.names, sig.defaults, args, arg_names, span);
+        c = nr.ck;
+        args = nr.args;
+        if (!nr.ok) {
+            var ei = 0;
+            while (ei<len(args)) {
+                c = expr(c, args[ei], Option::None);
+                args[ei] = c.v_expr;
+                ei = ei + 1;
             }
             return CallRes {
                 ck: c, path: path, args: args, ty: Ty::Error
@@ -3018,6 +3515,36 @@ fn check_call(ck_in: Checker, path_in: Vec<String>, args_in: Vec<Expr>, expected
         };
     }
     if (contains_key(c.generic_funcs, name)) {
+        var tmpl = dummy_func_tmpl();
+        match (get(c.generic_funcs, name)) {
+            Option::Some(t) => {
+                tmpl = t;
+            }
+            Option::None => {
+            }
+        }
+        var gpnames: Vec<String> = Vec::new();
+        var gdefaults: Vec<Option<Expr>> = Vec::new();
+        var gi = 0;
+        while (gi<len(tmpl.params)) {
+            push(gpnames, tmpl.params[gi].name);
+            push(gdefaults, tmpl.params[gi].default);
+            gi = gi + 1;
+        }
+        let nr = resolve_named_args(c, name, gpnames, gdefaults, args, arg_names, span);
+        c = nr.ck;
+        args = nr.args;
+        if (!nr.ok) {
+            var ei = 0;
+            while (ei<len(args)) {
+                c = expr(c, args[ei], Option::None);
+                args[ei] = c.v_expr;
+                ei = ei + 1;
+            }
+            return CallRes {
+                ck: c, path: path, args: args, ty: Ty::Error
+            };
+        }
         return check_generic_call(c, name, path, args, expected, span);
     }
     c = ck_push_diag(c, diag_new("E0202", "undefined function `" + name + "`", span));

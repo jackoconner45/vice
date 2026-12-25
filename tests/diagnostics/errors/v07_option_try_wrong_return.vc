@@ -1,0 +1,8 @@
+fn unwrap(value: Option<i64>) -> Result<i64, String> {
+    let n = value?;
+    return Result::Ok(n);
+}
+
+fn main() {
+    let ignored = unwrap(Option::Some(1));
+}

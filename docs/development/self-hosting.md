@@ -65,7 +65,9 @@ Language features supported only by the active compiler must not appear in
 `compiler/src/` until the maintainer approves a baseline update under
 [Changing the baseline](#changing-the-baseline). Test stage1-only language
 features with the active compiler in `tests/language/` or
-`tests/regression/`; do not add them to the stage0 differential suite.
+`tests/regression/`; name those fixtures with a `v07_` prefix so the
+stage0 differential suite skips them. Do not add them to the stage0
+differential suite.
 If a feature is needed in compiler source, either keep an equivalent
 frozen-stage0 subset or propose a baseline change with failing evidence
 and parity tests before using it.

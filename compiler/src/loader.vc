@@ -1,4 +1,4 @@
-use ast::{AssignStmt, Block, CallExpr, Capture, ClosureExpr, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UseDecl, VariantDef, WhileStmt, item_name};
+use ast::{AssignStmt, Block, CallExpr, Capture, ClosureExpr, DeferStmt, EnumDef, EnumPattern, Expr, ExprKind, Field, FieldExpr, FieldInit, ForStmt, Func, IfStmt, ImplDef, IndexExpr, Item, LetStmt, MatchArm, MatchStmt, Param, Pattern, Program, ReturnStmt, Stmt, StructDef, StructLit, TraitDef, TraitMethod, Ty, TypeParam, UseDecl, VariantDef, WhileStmt, item_name};
 use diag::{Diag, FixIt, Label, LineIndex, Span, diag_new, line_col, line_index_new, resolve_diag};
 use lexer::{lex};
 use parser::{parse};
@@ -573,7 +573,7 @@ fn rewrite_expr(e: Expr, bindings: BindTable, base: i64) -> Expr {
             }
             return Expr {
                 kind: ExprKind::Call(CallExpr {
-                    path: path, args: args
+                    path: path, args: args, arg_names: c.arg_names
                 }), span: sp, ty: ety,
             };
         }
@@ -647,7 +647,7 @@ fn rewrite_expr(e: Expr, bindings: BindTable, base: i64) -> Expr {
             while (i<len(cl.params)) {
                 let p = cl.params[i];
                 push(params, Param {
-                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode, default: p.default
                 });
                 i = i + 1;
             }
@@ -756,6 +756,21 @@ fn rewrite_stmt(s: Stmt, bindings: BindTable, base: i64) -> Stmt {
                 cond: cond, body: body, span: st.span
             });
         }
+        Stmt::For(st) => {
+            let iter_e = rewrite_expr(st.iter, bindings, base);
+            var range_e: Option<Expr> = Option::None;
+            match (st.range_end) {
+                Option::Some(re) => {
+                    range_e = Option::Some(rewrite_expr(re, bindings, base));
+                }
+                Option::None => {
+                }
+            }
+            let body = rewrite_block(st.body, bindings, base);
+            return Stmt::For(ForStmt {
+                binding: st.binding, binding2: st.binding2, iter: iter_e, range_end: range_e, body: body, span: st.span
+            });
+        }
         Stmt::Match(st) => {
             let scrutinee = rewrite_expr(st.scrutinee, bindings, base);
             var arms: Vec<MatchArm> = Vec::with_capacity(len(st.arms));
@@ -788,6 +803,11 @@ fn rewrite_stmt(s: Stmt, bindings: BindTable, base: i64) -> Stmt {
         }
         Stmt::Expr(e) => {
             return Stmt::Expr(rewrite_expr(e, bindings, base));
+        }
+        Stmt::Defer(st) => {
+            return Stmt::Defer(DeferStmt {
+                expr: rewrite_expr(st.expr, bindings, base), span: st.span
+            });
         }
     }
 }
@@ -830,7 +850,7 @@ fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Ite
             while (i<len(f.params)) {
                 let p = f.params[i];
                 push(params, Param {
-                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
+                    name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode, default: p.default
                 });
                 i = i + 1;
             }
@@ -886,7 +906,7 @@ fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Ite
                 while (pi<len(m.params)) {
                     let p = m.params[pi];
                     push(params, Param {
-                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode, default: p.default
                     });
                     pi = pi + 1;
                 }
@@ -912,7 +932,7 @@ fn rewrite_item(it: Item, bindings: BindTable, prefix: String, base: i64) -> Ite
                 while (pi<len(f.params)) {
                     let p = f.params[pi];
                     push(params, Param {
-                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode
+                        name: p.name, ty: rewrite_ty(p.ty, bindings), span: p.span, mode: p.mode, default: p.default
                     });
                     pi = pi + 1;
                 }

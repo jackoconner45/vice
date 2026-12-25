@@ -200,7 +200,7 @@ fn param_mode_code(mode: ParamMode) -> i64 {
     }
 }
 struct Param {
-    name: String, ty: Ty, span: Span, mode: ParamMode,
+    name: String, ty: Ty, span: Span, mode: ParamMode, default: Option<Expr>,
 }
 struct Field {
     name: String, ty: Ty, span: Span,
@@ -266,11 +266,17 @@ struct MatchStmt {
 struct ReturnStmt {
     value: Option<Expr>, span: Span,
 }
+struct DeferStmt {
+    expr: Expr, span: Span,
+}
+struct ForStmt {
+    binding: String, binding2: Option<String>, iter: Expr, range_end: Option<Expr>, body: Block, span: Span,
+}
 enum Stmt {
-    Let(LetStmt), Assign(AssignStmt), If(IfStmt), While(WhileStmt), Match(MatchStmt), Return(ReturnStmt), Expr(Expr),
+    Let(LetStmt), Assign(AssignStmt), If(IfStmt), While(WhileStmt), For(ForStmt), Match(MatchStmt), Return(ReturnStmt), Expr(Expr), Defer(DeferStmt),
 }
 struct CallExpr {
-    path: Vec<String>, args: Vec<Expr>,
+    path: Vec<String>, args: Vec<Expr>, arg_names: Vec<String>,
 }
 struct FieldExpr {
     base: Expr, field: String,

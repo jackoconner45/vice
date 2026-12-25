@@ -187,7 +187,7 @@ fn check_impls(c_in: Checker, impls: Vec<ImplDef>) -> Checker {
                                         let __k20170_ty = r.ty;
                                         c = r.ck;
                                         push(params, Param {
-                                            name: p.name, ty: __k20170_ty, span: p.span, mode: p.mode
+                                            name: p.name, ty: __k20170_ty, span: p.span, mode: p.mode, default: p.default
                                         });
                                         pi2 = pi2 + 1;
                                     }
