@@ -4274,6 +4274,39 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
                 let pk = pow2_log(d);
                 let mask = d - 1;
                 if (pk >= 0 && fits_i32(mask)) {
+                    let rid_d = slot_reg(e, dst);
+                    if (rid_d >= 0) {
+                        let dreg = phys_reg(rid_d);
+                        let rid_l = slot_reg(e, lhs);
+                        var pre = slot_load_reg(e, lhs, dreg);
+                        if (rid_l == rid_d) {
+                            pre = "";
+                        }
+                        if (op == BinOp::RemPos) {
+                            e = e_push_text(e, pre + "and    $" + dec_str(e, mask) + "," + dreg + "\n");
+                            return e;
+                        }
+                        let nr = e_next_label(e, "pw2neg");
+                        e = nr.e;
+                        let neglbl = nr.val;
+                        let dr = e_next_label(e, "pw2done");
+                        e = dr.e;
+                        let donelbl = dr.val;
+                        var hop = "and    $" + dec_str(e, mask) + "," + dreg + "\n";
+                        if (op == BinOp::Div) {
+                            hop = "sar    $" + dec_str(e, pk) + "," + dreg + "\n";
+                        }
+                        e = e_push_text(e, pre + "test   " + dreg + "," + dreg + "\njs " + neglbl + "\n" + hop + donelbl + ":\n");
+                        var cold = neglbl + ":;" + fgs[lhs * 8 + 0] + "mov    %rax,%r8\nsar    $63,%r8\nand    $" + dec_str(e, mask) + ",%r8\nadd    %r8,%rax\n";
+                        if (op == BinOp::Div) {
+                            cold = cold + "sar    $" + dec_str(e, pk) + ",%rax\n";
+                        } else {
+                            cold = cold + "and    $" + dec_str(e, mask) + ",%rax\nsub    %r8,%rax\n";
+                        }
+                        cold = cold + store_reg_slot(e, "%rax", dst) + "jmp " + donelbl + "\n";
+                        e = e_push_stub(e, cold);
+                        return e;
+                    }
                     e = e_push_text(e, fgs[lhs * 8 + 0]);
                     e = e_push_text(e, "mov    %rax,%r8\nsar    $63,%r8\nand    $" + dec_str(e, mask) + ",%r8\nadd    %r8,%rax\n");
                     if (op == BinOp::Div) {
@@ -5090,16 +5123,38 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             let dr = e_next_label(e, "idx_done");
             e = dr.e;
             let done = dr.val;
-            e = e_push_text(e, fgs[c.obj * 8 + 0] + fgs[c.index * 8 + 3] + ";test   %rcx,%rcx;js " + err + ";cmp    0x10(%rax),%rcx;jge " + err + "\n");
-            if (c.is_vec) {
-                e = e_push_text(e, "mov    0x20(%rax),%rdx\nmov    (%rdx,%rcx,8),%rcx\n");
+            let obj_rid = slot_reg(e, c.obj);
+            let idx_rid = slot_reg(e, c.index);
+            let dst_rid = slot_reg(e, c.dst);
+            let out_owned = e.cur_owned[c.dst] != 0 && c.dst != skip_dup;
+            if (obj_rid >= 0 && idx_rid >= 0 && !out_owned) {
+                let ob = phys_reg(obj_rid);
+                let ix = phys_reg(idx_rid);
+                var dt = "%rcx";
+                if (dst_rid >= 0) {
+                    dt = phys_reg(dst_rid);
+                }
+                e = e_push_text(e, "test   " + ix + "," + ix + ";js " + err + ";cmp    0x10(" + ob + ")," + ix + ";jge " + err + "\n");
+                if (c.is_vec) {
+                    e = e_push_text(e, "mov    0x20(" + ob + "),%rdx\nmov    (%rdx," + ix + ",8)," + dt + "\n");
+                } else {
+                    e = e_push_text(e, "mov    0x18(" + ob + "," + ix + ",8)," + dt + "\n");
+                }
+                if (dst_rid<0) {
+                    e = e_push_text(e, fgs[c.dst * 8 + 4]);
+                }
             } else {
-                e = e_push_text(e, "mov    0x18(%rax,%rcx,8),%rcx\n");
-            }
-            if (e.cur_owned[c.dst] != 0 && c.dst != skip_dup) {
-                e = e_push_text(e, "mov    %rcx,%rdi;addq   $0x1,(%rdi)\nmov    %rdi,%rax;" + fgs[c.dst * 8 + 1]);
-            } else {
-                e = e_push_text(e, fgs[c.dst * 8 + 4]);
+                e = e_push_text(e, fgs[c.obj * 8 + 0] + fgs[c.index * 8 + 3] + ";test   %rcx,%rcx;js " + err + ";cmp    0x10(%rax),%rcx;jge " + err + "\n");
+                if (c.is_vec) {
+                    e = e_push_text(e, "mov    0x20(%rax),%rdx\nmov    (%rdx,%rcx,8),%rcx\n");
+                } else {
+                    e = e_push_text(e, "mov    0x18(%rax,%rcx,8),%rcx\n");
+                }
+                if (out_owned) {
+                    e = e_push_text(e, "mov    %rcx,%rdi;addq   $0x1,(%rdi)\nmov    %rdi,%rax;" + fgs[c.dst * 8 + 1]);
+                } else {
+                    e = e_push_text(e, fgs[c.dst * 8 + 4]);
+                }
             }
             e = e_push_text(e, done + ":\n");
             e = e_push_stub(e, err + ":;call " + stub + "\njmp " + done + "\n");
@@ -5481,8 +5536,10 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                         fast_store = "mov    %rdi,%rax\n" + fgs[recv_out * 8 + 1];
                     }
                 }
-                var s = pre + "cmpq   $0x1,(" + base + ");jne " + slow + ";mov    0x10(" + base + "),%rcx;cmp    0x18(" + base + "),%rcx;jge " + slow + ";mov    0x20(" + base + "),%rdx;" + elem_store + "inc    %rcx;mov    %rcx,0x10(" + base + ")\n" + fast_store + "jmp " + done + "\n" + slow + ":;" + fgs[recv_in * 8 + 2] + ";" + fgs[args[0] * 8 + 5] + ";leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + fgs[recv_out * 8 + 1] + done + ":" + unit_tail;
+                let s = pre + "cmpq   $0x1,(" + base + ");jne " + slow + ";mov    0x10(" + base + "),%rcx;cmp    0x18(" + base + "),%rcx;jge " + slow + ";mov    0x20(" + base + "),%rdx;" + elem_store + "inc    %rcx;mov    %rcx,0x10(" + base + ")\n" + fast_store + done + ":" + unit_tail;
                 e = e_push_text(e, s);
+                let slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + ";" + fgs[args[0] * 8 + 5] + ";leaq " + eops + "(%rip), %rdx;call vice_vec_push\n" + fgs[recv_out * 8 + 1] + "jmp " + done + "\n";
+                e = e_push_stub(e, slow_s);
                 return e;
             }
             _ => {
@@ -5515,26 +5572,39 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 let doner = e_next_label(e, "vs_done");
                 e = doner.e;
                 let done = doner.val;
-                var fast = fgs[recv_in * 8 + 2] + ";cmpq   $1,(%rdi);jne " + slow + "\n" + fgs[args[0] * 8 + 3] + ";test   %rcx,%rcx;js " + slow + "\ncmp    0x10(%rdi),%rcx;jge " + slow + "\nmov    0x20(%rdi),%r8\n";
+                let ri_loc = slot_reg(e, recv_in);
+                let ro_loc = slot_reg(e, recv_out);
+                let idx_loc = slot_reg(e, args[0]);
+                var base = "%rdi";
+                var pre = fgs[recv_in * 8 + 2] + ";";
+                if (ri_loc >= 0) {
+                    base = phys_reg(ri_loc);
+                    pre = "";
+                }
+                var ix = "%rcx";
+                var pre_ix = fgs[args[0] * 8 + 3] + ";";
+                if (idx_loc >= 0) {
+                    ix = phys_reg(idx_loc);
+                    pre_ix = "";
+                }
+                var fast = pre + "cmpq   $1,(" + base + ");jne " + slow + "\n" + pre_ix + "test   " + ix + "," + ix + ";js " + slow + "\ncmp    0x10(" + base + ")," + ix + ";jge " + slow + "\nmov    0x20(" + base + "),%r8\n";
                 if (is_owned(elem)) {
-                    fast = fast + "mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je " + slow + "\nsubq   $1,(%rax)\n";
+                    fast = fast + "mov    (%r8," + ix + ",8),%rax\ncmpq   $1,(%rax);je " + slow + "\nsubq   $1,(%rax)\n";
                 }
                 let valrid = slot_reg(e, args[1]);
-                var val_store = fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8,%rcx,8)\n";
+                var val_store = fgs[args[1] * 8 + 6] + "mov    %rdx,(%r8," + ix + ",8)\n";
                 if (valrid >= 0) {
-                    val_store = "movq " + phys_reg(valrid) + ", (%r8,%rcx,8)\n";
+                    val_store = "movq " + phys_reg(valrid) + ", (%r8," + ix + ",8)\n";
                 }
                 var fast_out = "";
                 var same_loc = recv_in == recv_out;
-                let ri_loc = slot_reg(e, recv_in);
-                let ro_loc = slot_reg(e, recv_out);
                 if (ri_loc >= 0 && ri_loc == ro_loc) {
                     same_loc = true;
                 } else if (ri_loc<0 && ro_loc<0 && e.off_vals[recv_in] == e.off_vals[recv_out]) {
                     same_loc = true;
                 }
                 if (!same_loc) {
-                    fast_out = store_reg_slot(e, "%rdi", recv_out);
+                    fast_out = store_reg_slot(e, base, recv_out);
                 }
                 fast = fast + val_store + fast_out + unit_out + done + ":\n";
                 e = e_push_text(e, fast);

@@ -3360,6 +3360,43 @@ impl<'a> Emitter<'a> {
                     let pk = pow2_log(d);
                     let mask = d - 1;
                     if pk >= 0 && fits_i32(mask) {
+                        let rid_d = self.slot_reg(dst);
+                        if rid_d >= 0 {
+                            let dreg = Self::phys_reg(rid_d).to_string();
+                            let rid_l = self.slot_reg(lhs);
+                            let pre = if rid_l == rid_d {
+                                String::new()
+                            } else {
+                                self.slot_load_reg(lhs, &dreg)
+                            };
+                            if op == BinOp::RemPos {
+                                let out = format!("{pre}and    ${mask},{dreg}\n");
+                                self.text.push_str(&out);
+                                return;
+                            }
+                            let neg = self.next_label("pw2neg");
+                            let done = self.next_label("pw2done");
+                            let hop = if op == BinOp::Div {
+                                format!("sar    ${pk},{dreg}\n")
+                            } else {
+                                format!("and    ${mask},{dreg}\n")
+                            };
+                            let hot = format!("{pre}test   {dreg},{dreg}\njs {neg}\n{hop}{done}:\n");
+                            self.text.push_str(&hot);
+                            let mut cold = format!(
+                                "{neg}:;{}mov    %rax,%r8\nsar    $63,%r8\nand    ${mask},%r8\nadd    %r8,%rax\n",
+                                self.fg(lhs, 0)
+                            );
+                            if op == BinOp::Div {
+                                cold.push_str(&format!("sar    ${pk},%rax\n"));
+                            } else {
+                                cold.push_str(&format!("and    ${mask},%rax\nsub    %r8,%rax\n"));
+                            }
+                            cold.push_str(&store_reg_slot(self, "%rax", dst));
+                            cold.push_str(&format!("jmp {done}\n"));
+                            self.stubs.push_str(&cold);
+                            return;
+                        }
                         let mut out = self.fg(lhs, 0);
                         out.push_str(&format!("mov    %rax,%r8\nsar    $63,%r8\nand    ${mask},%r8\nadd    %r8,%rax\n"));
                         if op == BinOp::Div {
@@ -4227,23 +4264,52 @@ impl<'a> Emitter<'a> {
                 let stub = self.make_error_stub("E0701", "index out of bounds", "index out of bounds", *span);
                 let err = self.next_label("idx_err");
                 let done = self.next_label("idx_done");
-                let s = format!(
-                    "{}{};test   %rcx,%rcx;js {err};cmp    0x10(%rax),%rcx;jge {err}\n",
-                    self.fg(*obj, 0),
-                    self.fg(*index, 3)
-                );
-                self.text.push_str(&s);
-                if *is_vec {
-                    self.text.push_str("mov    0x20(%rax),%rdx\nmov    (%rdx,%rcx,8),%rcx\n");
-                } else {
-                    self.text.push_str("mov    0x18(%rax,%rcx,8),%rcx\n");
-                }
-                if self.cur_owned[dst.idx()] && skip_dup != Some(*dst) {
-                    let s = format!("mov    %rcx,%rdi;addq   $0x1,(%rdi)\nmov    %rdi,%rax;{}", self.fg(*dst, 1));
+                let obj_rid = self.slot_reg(*obj);
+                let idx_rid = self.slot_reg(*index);
+                let dst_rid = self.slot_reg(*dst);
+                let out_owned = self.cur_owned[dst.idx()] && skip_dup != Some(*dst);
+                if obj_rid >= 0 && idx_rid >= 0 && !out_owned {
+                    let ob = Self::phys_reg(obj_rid).to_string();
+                    let ix = Self::phys_reg(idx_rid).to_string();
+                    let dt = if dst_rid >= 0 {
+                        Self::phys_reg(dst_rid).to_string()
+                    } else {
+                        "%rcx".to_string()
+                    };
+                    let s = format!(
+                        "test   {ix},{ix};js {err};cmp    0x10({ob}),{ix};jge {err}\n"
+                    );
                     self.text.push_str(&s);
+                    if *is_vec {
+                        let s = format!("mov    0x20({ob}),%rdx\nmov    (%rdx,{ix},8),{dt}\n");
+                        self.text.push_str(&s);
+                    } else {
+                        let s = format!("mov    0x18({ob},{ix},8),{dt}\n");
+                        self.text.push_str(&s);
+                    }
+                    if dst_rid < 0 {
+                        let s = self.fg(*dst, 4);
+                        self.text.push_str(&s);
+                    }
                 } else {
-                    let s = self.fg(*dst, 4);
+                    let s = format!(
+                        "{}{};test   %rcx,%rcx;js {err};cmp    0x10(%rax),%rcx;jge {err}\n",
+                        self.fg(*obj, 0),
+                        self.fg(*index, 3)
+                    );
                     self.text.push_str(&s);
+                    if *is_vec {
+                        self.text.push_str("mov    0x20(%rax),%rdx\nmov    (%rdx,%rcx,8),%rcx\n");
+                    } else {
+                        self.text.push_str("mov    0x18(%rax,%rcx,8),%rcx\n");
+                    }
+                    if out_owned {
+                        let s = format!("mov    %rcx,%rdi;addq   $0x1,(%rdi)\nmov    %rdi,%rax;{}", self.fg(*dst, 1));
+                        self.text.push_str(&s);
+                    } else {
+                        let s = self.fg(*dst, 4);
+                        self.text.push_str(&s);
+                    }
                 }
                 self.text.push_str(&format!("{done}:\n"));
                 self.stubs.push_str(&format!("{err}:;call {stub}\njmp {done}\n"));
@@ -4572,14 +4638,17 @@ impl<'a> Emitter<'a> {
                     format!("mov    %rdi,%rax\n{}", self.fg(recv_out, 1))
                 };
                 let s = format!(
-                    "{pre}cmpq   $0x1,({base});jne {slow};mov    0x10({base}),%rcx;cmp    0x18({base}),%rcx;jge {slow};mov    0x20({base}),%rdx;{}inc    %rcx;mov    %rcx,0x10({base})\n{}jmp {done}\n{slow}:;{};{};leaq {eops}(%rip), %rdx;call vice_vec_push\n{}{done}:{unit_tail}",
-                    elem_store,
-                    fast_store,
+                    "{pre}cmpq   $0x1,({base});jne {slow};mov    0x10({base}),%rcx;cmp    0x18({base}),%rcx;jge {slow};mov    0x20({base}),%rdx;{}inc    %rcx;mov    %rcx,0x10({base})\n{}{done}:{unit_tail}",
+                    elem_store, fast_store
+                );
+                self.text.push_str(&s);
+                let slow_s = format!(
+                    "{slow}:;{};{};leaq {eops}(%rip), %rdx;call vice_vec_push\n{}jmp {done}\n",
                     self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(recv_out, 1)
                 );
-                self.text.push_str(&s);
+                self.stubs.push_str(&slow_s);
             }
             ("pop", Ty::Vec(_)) => {
                 let opt_ops = format!("vops_t{dst_tid}");
@@ -4599,27 +4668,46 @@ impl<'a> Emitter<'a> {
                 };
                 let slow = self.next_label("vs_slow");
                 let done = self.next_label("vs_done");
+                let ri_loc = self.slot_reg(recv_in);
+                let ro_loc = self.slot_reg(recv_out);
+                let idx_loc = self.slot_reg(args[0]);
+                let base = if ri_loc >= 0 {
+                    Self::phys_reg(ri_loc).to_string()
+                } else {
+                    "%rdi".to_string()
+                };
+                let pre = if ri_loc >= 0 {
+                    String::new()
+                } else {
+                    format!("{};", self.fg(recv_in, 2))
+                };
+                let ix = if idx_loc >= 0 {
+                    Self::phys_reg(idx_loc).to_string()
+                } else {
+                    "%rcx".to_string()
+                };
+                let pre_ix = if idx_loc >= 0 {
+                    String::new()
+                } else {
+                    format!("{};", self.fg(args[0], 3))
+                };
                 let mut fast = format!(
-                    "{};cmpq   $1,(%rdi);jne {slow}\n{};test   %rcx,%rcx;js {slow}\ncmp    0x10(%rdi),%rcx;jge {slow}\nmov    0x20(%rdi),%r8\n",
-                    self.fg(recv_in, 2),
-                    self.fg(args[0], 3)
+                    "{pre}cmpq   $1,({base});jne {slow}\n{pre_ix}test   {ix},{ix};js {slow}\ncmp    0x10({base}),{ix};jge {slow}\nmov    0x20({base}),%r8\n"
                 );
                 if is_owned(elem) {
-                    fast.push_str(&format!("mov    (%r8,%rcx,8),%rax\ncmpq   $1,(%rax);je {slow}\nsubq   $1,(%rax)\n"));
+                    fast.push_str(&format!("mov    (%r8,{ix},8),%rax\ncmpq   $1,(%rax);je {slow}\nsubq   $1,(%rax)\n"));
                 }
                 let valrid = self.slot_reg(args[1]);
                 let val_store = if valrid >= 0 {
-                    format!("movq {}, (%r8,%rcx,8)\n", Self::phys_reg(valrid))
+                    format!("movq {}, (%r8,{ix},8)\n", Self::phys_reg(valrid))
                 } else {
-                    format!("{}mov    %rdx,(%r8,%rcx,8)\n", self.fg(args[1], 6))
+                    format!("{}mov    %rdx,(%r8,{ix},8)\n", self.fg(args[1], 6))
                 };
-                let ri_loc = self.slot_reg(recv_in);
-                let ro_loc = self.slot_reg(recv_out);
                 let same_loc = recv_in == recv_out || (ri_loc >= 0 && ri_loc == ro_loc) || (ri_loc < 0 && ro_loc < 0 && self.off_vals[recv_in.idx()] == self.off_vals[recv_out.idx()]);
                 let fast_out = if same_loc {
                     String::new()
                 } else {
-                    store_reg_slot(self, "%rdi", recv_out)
+                    store_reg_slot(self, &base, recv_out)
                 };
                 fast.push_str(&format!("{val_store}{fast_out}{unit_out}{done}:\n"));
                 self.text.push_str(&fast);
