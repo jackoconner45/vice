@@ -4977,30 +4977,31 @@ mov    0x8(%r12),%rax
 cmp    $0x1,%rax
 jne .Ljoin_copy
 movzbl 0x10(%r12),%r12d
+mov    0x20(%rbx),%r8
+lea    0x10(%r15),%r9
 .Ljoin_s1_loop:;cmp    %r13,%rbp
 jge .Ljoin_finish
 test   %rbp,%rbp
 je .Ljoin_s1_elem
-mov    %r12b,0x10(%r15,%r14,1)
-inc    %r14
-.Ljoin_s1_elem:;mov    0x20(%rbx),%rax
-mov    (%rax,%rbp,8),%rax
+mov    %r12b,(%r9)
+inc    %r9
+.Ljoin_s1_elem:;mov    (%r8,%rbp,8),%rax
 mov    0x8(%rax),%rdx
-lea    0x10(%r15),%rdi
-add    %r14,%rdi
-lea    0x10(%rax),%rsi
 cmp    $0x8,%rdx
 ja .Ljoin_s1_multi
-mov    (%rsi),%rax
-mov    %rax,(%rdi)
-add    %rdx,%r14
+mov    0x10(%rax),%rax
+mov    %rax,(%r9)
+add    %rdx,%r9
 inc    %rbp
 jmp .Ljoin_s1_loop
-.Ljoin_s1_multi:;call memcpy@PLT
-mov    0x20(%rbx),%rax
-mov    (%rax,%rbp,8),%rax
+.Ljoin_s1_multi:;lea    0x10(%rax),%rsi
+mov    %r9,%rdi
+call memcpy@PLT
+mov    %rax,%r9
+mov    0x20(%rbx),%r8
+mov    (%r8,%rbp,8),%rax
 mov    0x8(%rax),%rdx
-add    %rdx,%r14
+add    %rdx,%r9
 inc    %rbp
 jmp .Ljoin_s1_loop
 .Ljoin_copy:;cmp    %r13,%rbp
@@ -5861,7 +5862,28 @@ jne .Lvmap_mg_slow
 leaq vice_hash_str(%rip), %rax
 cmpq %rax, 0x38(%rdi)
 jne .Lvmap_mg_slow
+mov %rsi,%rax
+shr $3,%rax
+and $0x1fff,%rax
+lea (%rax,%rax,2),%rax
+lea vice_mget_cache(%rip),%r8
+lea (%r8,%rax,8),%r8
+cmpq %rdi,(%r8)
+jne .Lvmap_mg_cmiss
+cmpq %rsi,8(%r8)
+jne .Lvmap_mg_cmiss
+mov 16(%r8),%r11
+cmpq 0x10(%rdi),%r11
+jge .Lvmap_mg_cmiss
+mov %r11,%r9
+shl $4,%r9
+add 0x20(%rdi),%r9
+cmpq %rsi,(%r9)
+jne .Lvmap_mg_cmiss
 mov %rdx, -0x8(%rsp)
+mov %rdi, -0x10(%rsp)
+jmp .Lvmap_mg_ffound
+.Lvmap_mg_cmiss:;mov %rdx, -0x8(%rsp)
 mov %rdi, -0x10(%rsp)
 mov 0x8(%rsi), %rdx
 lea 0x10(%rsi), %rdi
@@ -5986,7 +6008,16 @@ inc %r10
 and %rcx, %r10
 mov 0x40(%rdi), %r8
 jmp .Lvmap_mg_fprobe
-.Lvmap_mg_ffound:;mov -0x10(%rsp),%rcx;mov %rcx,vice_mlk_map(%rip);mov %r11,vice_mlk_idx(%rip);mov 0x8(%r9), %rsi
+.Lvmap_mg_ffound:;mov %rsi,%rax
+shr $3,%rax
+and $0x1fff,%rax
+lea (%rax,%rax,2),%rax
+lea vice_mget_cache(%rip),%r8
+lea (%r8,%rax,8),%r8
+mov %rdi,(%r8)
+mov %rsi,8(%r8)
+mov %r11,16(%r8)
+mov -0x10(%rsp),%rcx;mov %rcx,vice_mlk_map(%rip);mov %r11,vice_mlk_idx(%rip);mov 0x8(%r9), %rsi
 mov -0x8(%rsp), %rdx
 leaq vice_free_lists(%rip), %r8
 movq 24(%r8), %rax
@@ -6557,7 +6588,7 @@ vice_digits2:;.asciz "0001020304050607080910111213141516171819202122232425262728
                 qv
             ));
         }
-        small.push_str(".section .bss\n.align 8\nvice_mlk_map:;.zero 8\nvice_mlk_idx:;.zero 8\n.section .text\n");
+        small.push_str(".section .bss\n.align 8\nvice_mlk_map:;.zero 8\nvice_mlk_idx:;.zero 8\nvice_mget_cache:;.zero 196608\n.section .text\n");
         self.text.push_str(&small);
     }
 }
