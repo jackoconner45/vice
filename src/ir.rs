@@ -2123,7 +2123,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let mut chain_cv: Vec<i64> = Vec::new();
                 let mut prev_a = a_val;
                 let mut prev_c = c_val;
-                for kc in 2..=16 {
+                for kc in 2..=32 {
                     let sa = base + 2 * (kc - 2);
                     chain_a.push(sa);
                     chain_c.push(sa + 1);
@@ -2189,7 +2189,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         else_block: exitb,
                     }),
                 });
-                for (wi, &w) in [16i64, 8, 4, 2].iter().enumerate() {
+                for (wi, &w) in [32i64, 16, 8, 4, 2].iter().enumerate() {
                     let check_id = g1_id + 3 + wi * 2;
                     let b_id = check_id + 1;
                     let else_id = if w > 2 { check_id + 2 } else { body };
