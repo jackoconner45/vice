@@ -3207,7 +3207,187 @@ fn rewrite_unpacks(f: &mut IrFunc, live_out: &[HashSet<Slot>], layouts: &Layouts
     }
 }
 
+fn scalar_struct_fields(ty: &Ty, layouts: &Layouts) -> Option<Vec<Ty>> {
+    let Ty::Struct(name, _) = ty else {
+        return None;
+    };
+    let fields = layouts.struct_fields(name)?;
+    if fields.iter().all(|field| matches!(field, Ty::I64 | Ty::F64 | Ty::Bool)) {
+        Some(fields)
+    } else {
+        None
+    }
+}
+
+fn scalar_candidate_inst_ok(inst: &Inst, slot: Slot, cand: &[bool], slots: &[Ty]) -> bool {
+    match inst {
+        Inst::Mov { dst, src } => {
+            if *dst == slot {
+                return *src != slot && cand[src.idx()] && slots[src.idx()] == slots[slot.idx()];
+            }
+            if *src == slot {
+                return *dst != slot && cand[dst.idx()] && slots[dst.idx()] == slots[slot.idx()];
+            }
+            true
+        }
+        Inst::MakeStruct { dst, args, .. } => *dst == slot || !args.contains(&slot),
+        Inst::LoadField { dst, obj, .. } => {
+            if *obj == slot {
+                *dst != slot
+            } else {
+                *dst != slot && !inst_uses_slot(inst, slot)
+            }
+        }
+        Inst::StoreField { dst, obj, value, .. } => {
+            if *obj == slot {
+                *value != slot && cand[dst.idx()]
+            } else if *dst == slot {
+                *value != slot && cand[obj.idx()]
+            } else {
+                !inst_uses_slot(inst, slot) && !inst_writes_slot(inst, slot)
+            }
+        }
+        Inst::Drop { slot: dropped } => *dropped != slot,
+        _ => !inst_uses_slot(inst, slot) && !inst_writes_slot(inst, slot),
+    }
+}
+
+fn scalar_candidate_term_ok(term: &Option<Terminator>, slot: Slot) -> bool {
+    match term {
+        Some(Terminator::Ret { value: Some(value), .. }) => *value != slot,
+        _ => true,
+    }
+}
+
+fn scalar_replace_structs(f: &mut IrFunc, layouts: &Layouts) {
+    let nslots = f.slots.len();
+    let mut cand = vec![false; nslots];
+    for i in 0..nslots {
+        if !f.params.contains(&Slot(i as u32))
+            && scalar_struct_fields(&f.slots[i], layouts).is_some()
+        {
+            cand[i] = true;
+        }
+    }
+    loop {
+        let mut changed = false;
+        for i in 0..nslots {
+            if !cand[i] {
+                continue;
+            }
+            let slot = Slot(i as u32);
+            let mut ok = true;
+            for block in &f.blocks {
+                if block
+                    .instructions
+                    .iter()
+                    .any(|inst| !scalar_candidate_inst_ok(inst, slot, &cand, &f.slots))
+                    || !scalar_candidate_term_ok(&block.terminator, slot)
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            if !ok {
+                cand[i] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if !cand.iter().any(|candidate| *candidate) {
+        return;
+    }
+
+    let mut field_base = vec![None; nslots];
+    for i in 0..nslots {
+        if !cand[i] {
+            continue;
+        }
+        let fields = scalar_struct_fields(&f.slots[i], layouts).unwrap();
+        let base = f.slots.len();
+        f.slots.extend(fields);
+        field_base[i] = Some(base);
+    }
+
+    let old_blocks = f.blocks.clone();
+    let mut new_blocks = Vec::with_capacity(old_blocks.len());
+    for block in old_blocks {
+        let mut nins = Vec::new();
+        for inst in block.instructions {
+            let mut handled = false;
+            match &inst {
+                Inst::MakeStruct { dst, args, .. } if cand[dst.idx()] => {
+                    let base = field_base[dst.idx()].unwrap();
+                    for (i, arg) in args.iter().enumerate() {
+                        nins.push(Inst::Mov { dst: Slot((base + i) as u32), src: *arg });
+                    }
+                    handled = true;
+                }
+                Inst::Mov { dst, src } if cand[dst.idx()] && cand[src.idx()] => {
+                    let dbase = field_base[dst.idx()].unwrap();
+                    let sbase = field_base[src.idx()].unwrap();
+                    let fields = scalar_struct_fields(&f.slots[dst.idx()], layouts).unwrap();
+                    for i in 0..fields.len() {
+                        nins.push(Inst::Mov {
+                            dst: Slot((dbase + i) as u32),
+                            src: Slot((sbase + i) as u32),
+                        });
+                    }
+                    handled = true;
+                }
+                Inst::LoadField { dst, obj, offset, .. } if cand[obj.idx()] => {
+                    if *offset >= 16 {
+                        let idx = (*offset - 16) / 8;
+                        let fields = scalar_struct_fields(&f.slots[obj.idx()], layouts).unwrap();
+                        if idx < fields.len() {
+                            let base = field_base[obj.idx()].unwrap();
+                            nins.push(Inst::Mov { dst: *dst, src: Slot((base + idx) as u32) });
+                            handled = true;
+                        }
+                    }
+                }
+                Inst::StoreField { dst, obj, offset, value, .. }
+                    if cand[obj.idx()] && cand[dst.idx()] =>
+                {
+                    if *offset >= 16 {
+                        let idx = (*offset - 16) / 8;
+                        let fields = scalar_struct_fields(&f.slots[obj.idx()], layouts).unwrap();
+                        if idx < fields.len() {
+                            let dbase = field_base[dst.idx()].unwrap();
+                            let obase = field_base[obj.idx()].unwrap();
+                            for i in 0..fields.len() {
+                                nins.push(Inst::Mov {
+                                    dst: Slot((dbase + i) as u32),
+                                    src: Slot((obase + i) as u32),
+                                });
+                            }
+                            nins.push(Inst::Mov {
+                                dst: Slot((dbase + idx) as u32),
+                                src: *value,
+                            });
+                            handled = true;
+                        }
+                    }
+                }
+                Inst::Drop { slot } if cand[slot.idx()] => {
+                    handled = true;
+                }
+                _ => {}
+            }
+            if !handled {
+                nins.push(inst);
+            }
+        }
+        new_blocks.push(BasicBlock { instructions: nins, terminator: block.terminator });
+    }
+    f.blocks = new_blocks;
+}
+
 fn ownership_pass(f: &mut IrFunc, layouts: &Layouts) {
+    scalar_replace_structs(f, layouts);
     let (_, live_out0, _) = compute_liveness(f);
     rewrite_unpacks(f, &live_out0, layouts);
     let (live_in, live_out, after) = compute_liveness(f);

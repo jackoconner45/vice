@@ -15,6 +15,7 @@ implementation and the [roadmap](../../ROADMAP.md) for open work.
 | Stage0 baseline update for execution and memory optimizations | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-execution-and-memory-optimizations)) |
 | Stage0 baseline update for codegen and runtime cleanup | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-codegen-and-runtime-cleanup)) |
 | [Stage0 baseline update for execution and memory optimization pass](native.md#stage0-baseline-update-for-execution-and-memory-optimization-pass) | Accepted for v0.7 |
+| [Stage0 baseline update for scalar-struct escape analysis](native.md#stage0-baseline-update-for-scalar-struct-escape-analysis) | Accepted for v0.7 |
 | Stage0 baseline update for iterative destruction | Accepted for v0.7 ([native](native.md#stage0-baseline-update-for-iterative-destruction)) |
 | [Compile and runtime budgets](performance.md) | Accepted |
 | Tree interpreter and proposed C99 output | Superseded by [direct native output](native.md) |

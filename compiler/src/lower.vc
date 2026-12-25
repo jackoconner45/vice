@@ -1,6 +1,6 @@
 use ast::{BinOp, Block, CallExpr, Capture, DeferStmt, EnumPattern, Expr, ExprKind, Field, ForStmt, Func, IfStmt, Item, MatchArm, MatchStmt, Param, ParamMode, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam, UnOp, param_mode_code};
 use diag::{Span};
-use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrDup, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrUnpackStruct, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, layouts_tagless_info, owned_flags, is_owned};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrDup, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrUnpackStruct, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, LayoutsOpt, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, layouts_struct_fields, layouts_tagless_info, owned_flags, is_owned};
 use ownership::{ownership_pass};
 use tyutil::{is_mutating_builtin};
 use verify::{run_ir_verifier};
@@ -1876,6 +1876,266 @@ fn lower_call(l_in: Lowerer, path: Vec<String>, args: Vec<Expr>, ret_ty: Ty, spa
     }
     return l;
 }
+struct ScalarStructResult {
+    slots: Vec<Ty>, blocks: Vec<BasicBlock>,
+}
+fn scalar_struct_fields(ty: Ty, layouts: Layouts) -> LayoutsOpt {
+    match (ty) {
+        Ty::Struct(name, _) => {
+            let sf = layouts_struct_fields(layouts, name);
+            if (!sf.found) {
+                return sf;
+            }
+            var i = 0;
+            while (i<len(sf.fields)) {
+                let ft = sf.fields[i];
+                if (ft != Ty::I64 && ft != Ty::F64 && ft != Ty::Bool) {
+                    var empty: Vec<Ty> = Vec::new();
+                    return LayoutsOpt {
+                        found: false, fields: empty
+                    };
+                }
+                i = i + 1;
+            }
+            return sf;
+        }
+        _ => {
+            var empty: Vec<Ty> = Vec::new();
+            return LayoutsOpt {
+                found: false, fields: empty
+            };
+        }
+    }
+}
+fn scalar_candidate_inst_ok(inst: Inst, slot: i64, cand: Vec<i64>, slots: Vec<Ty>) -> bool {
+    match (inst) {
+        Inst::Mov(m) => {
+            if (m.dst == slot) {
+                return m.src != slot && m.src >= 0 && m.src<len(cand) && cand[m.src] == 1 && slots[m.src] == slots[slot];
+            }
+            if (m.src == slot) {
+                return m.dst != slot && m.dst >= 0 && m.dst<len(cand) && cand[m.dst] == 1 && slots[m.dst] == slots[slot];
+            }
+            return true;
+        }
+        Inst::MakeStruct(c) => {
+            if (c.dst == slot) {
+                return true;
+            }
+            return!vec_has_slot(c.args, slot);
+        }
+        Inst::LoadField(c) => {
+            if (c.obj == slot) {
+                return c.dst != slot;
+            }
+            return c.dst != slot && !inst_uses_slot(inst, slot);
+        }
+        Inst::StoreField(c) => {
+            if (c.obj == slot) {
+                return c.value != slot && scalar_candidate(cand, c.dst);
+            }
+            if (c.dst == slot) {
+                return c.value != slot && scalar_candidate(cand, c.obj);
+            }
+            return!inst_uses_slot(inst, slot) && !inst_writes_slot(inst, slot);
+        }
+        Inst::Drop(s) => {
+            return s != slot;
+        }
+        _ => {
+            return!inst_uses_slot(inst, slot) && !inst_writes_slot(inst, slot);
+        }
+    }
+}
+fn scalar_candidate_term_ok(term: Option<Terminator>, slot: i64) -> bool {
+    match (term) {
+        Option::Some(t) => {
+            match (t) {
+                Terminator::Ret(r) => {
+                    match (r.value) {
+                        Option::Some(v) => {
+                            return v != slot;
+                        }
+                        Option::None => {
+                            return true;
+                        }
+                    }
+                }
+                _ => {
+                    return true;
+                }
+            }
+        }
+        Option::None => {
+            return true;
+        }
+    }
+}
+fn scalar_candidate(cand: Vec<i64>, i: i64) -> bool {
+    return i >= 0 && i<len(cand) && cand[i] == 1;
+}
+fn scalar_replace_structs(slots_in: Vec<Ty>, blocks_in: Vec<BasicBlock>, params: Vec<i64>, layouts: Layouts) -> ScalarStructResult {
+    var slots = slots_in;
+    var blocks = blocks_in;
+    let nslots = len(slots);
+    var cand: Vec<i64> = Vec::new();
+    var i = 0;
+    while (i<nslots) {
+        var c = 0;
+        if (!vec_has_slot(params, i)) {
+            let sf = scalar_struct_fields(slots[i], layouts);
+            if (sf.found) {
+                c = 1;
+            }
+        }
+        push(cand, c);
+        i = i + 1;
+    }
+    var changed = true;
+    while (changed) {
+        changed = false;
+        i = 0;
+        while (i<nslots) {
+            if (cand[i] == 1) {
+                var ok = true;
+                var bi = 0;
+                while (bi<len(blocks) && ok) {
+                    let ins = blocks[bi].instructions;
+                    var ii = 0;
+                    while (ii<len(ins) && ok) {
+                        if (!scalar_candidate_inst_ok(ins[ii], i, cand, slots)) {
+                            ok = false;
+                        }
+                        ii = ii + 1;
+                    }
+                    if (!scalar_candidate_term_ok(blocks[bi].terminator, i)) {
+                        ok = false;
+                    }
+                    bi = bi + 1;
+                }
+                if (!ok) {
+                    cand[i] = 0;
+                    changed = true;
+                }
+            }
+            i = i + 1;
+        }
+    }
+    var field_base: Vec<i64> = Vec::new();
+    var any = false;
+    i = 0;
+    while (i<nslots) {
+        var base =- 1;
+        if (cand[i] == 1) {
+            let sf = scalar_struct_fields(slots[i], layouts);
+            base = len(slots);
+            var fi = 0;
+            while (fi<len(sf.fields)) {
+                push(slots, sf.fields[fi]);
+                fi = fi + 1;
+            }
+            any = true;
+        }
+        push(field_base, base);
+        i = i + 1;
+    }
+    if (!any) {
+        return ScalarStructResult {
+            slots: slots, blocks: blocks
+        };
+    }
+    var out_blocks: Vec<BasicBlock> = Vec::new();
+    var bi = 0;
+    while (bi<len(blocks)) {
+        var nins: Vec<Inst> = Vec::new();
+        let ins = blocks[bi].instructions;
+        var ii = 0;
+        while (ii<len(ins)) {
+            let inst = ins[ii];
+            var handled = false;
+            match (inst) {
+                Inst::MakeStruct(c) => {
+                    if (scalar_candidate(cand, c.dst)) {
+                        let base = field_base[c.dst];
+                        var ai = 0;
+                        while (ai<len(c.args)) {
+                            push(nins, Inst::Mov(IrMov {
+                                dst: base + ai, src: c.args[ai]
+                            }));
+                            ai = ai + 1;
+                        }
+                        handled = true;
+                    }
+                }
+                Inst::Mov(m) => {
+                    if (scalar_candidate(cand, m.dst) && scalar_candidate(cand, m.src)) {
+                        let dbase = field_base[m.dst];
+                        let sbase = field_base[m.src];
+                        let sf = scalar_struct_fields(slots[m.dst], layouts);
+                        var fi = 0;
+                        while (fi<len(sf.fields)) {
+                            push(nins, Inst::Mov(IrMov {
+                                dst: dbase + fi, src: sbase + fi
+                            }));
+                            fi = fi + 1;
+                        }
+                        handled = true;
+                    }
+                }
+                Inst::LoadField(c) => {
+                    if (scalar_candidate(cand, c.obj)) {
+                        let idx =(c.offset - 16) / 8;
+                        if (c.offset >= 16 && idx >= 0) {
+                            push(nins, Inst::Mov(IrMov {
+                                dst: c.dst, src: field_base[c.obj] + idx
+                            }));
+                            handled = true;
+                        }
+                    }
+                }
+                Inst::StoreField(c) => {
+                    if (scalar_candidate(cand, c.obj) && scalar_candidate(cand, c.dst)) {
+                        let dbase = field_base[c.dst];
+                        let obase = field_base[c.obj];
+                        let sf = scalar_struct_fields(slots[c.obj], layouts);
+                        var fi = 0;
+                        while (fi<len(sf.fields)) {
+                            push(nins, Inst::Mov(IrMov {
+                                dst: dbase + fi, src: obase + fi
+                            }));
+                            fi = fi + 1;
+                        }
+                        let idx =(c.offset - 16) / 8;
+                        if (c.offset >= 16 && idx >= 0) {
+                            push(nins, Inst::Mov(IrMov {
+                                dst: dbase + idx, src: c.value
+                            }));
+                            handled = true;
+                        }
+                    }
+                }
+                Inst::Drop(s) => {
+                    if (scalar_candidate(cand, s)) {
+                        handled = true;
+                    }
+                }
+                _ => {
+                }
+            }
+            if (!handled) {
+                push(nins, inst);
+            }
+            ii = ii + 1;
+        }
+        push(out_blocks, BasicBlock {
+            instructions: nins, terminator: blocks[bi].terminator
+        });
+        bi = bi + 1;
+    }
+    return ScalarStructResult {
+        slots: slots, blocks: out_blocks
+    };
+}
 fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) -> LFuncAll {
     var ret_ty = f.ret;
     var has_inout = false;
@@ -1985,6 +2245,9 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
             bi = bi + 1;
         }
     }
+    let sr = scalar_replace_structs(slots, blocks, l.params, l.ctx.layouts);
+    slots = sr.slots;
+    blocks = sr.blocks;
     var owned = owned_flags(slots);
     var borrowed = zero_flags(len(slots));
     var bsi = 0;
