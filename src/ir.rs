@@ -1109,6 +1109,7 @@ fn si_inline_with(target: &IrFunc, tmpl: &IrFunc) -> IrFunc {
                                 }
                                 Some(Terminator::Jmp(cont_id))
                             }
+                            Some(Terminator::Unreachable) => Some(Terminator::Unreachable),
                             _ => None,
                         };
                         let clone_id = block_map[oj];

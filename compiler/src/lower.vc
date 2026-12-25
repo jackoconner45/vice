@@ -2281,7 +2281,8 @@ fn si_inline_with(target: IrFunc, tmpl: IrFunc) -> IrFunc {
                                         }
                                         nterm = Option::Some(Terminator::Jmp(cont_id));
                                     }
-                                    _ => {
+                                    Terminator::Unreachable => {
+                                        nterm = Option::Some(Terminator::Unreachable);
                                     }
                                 }
                             }
