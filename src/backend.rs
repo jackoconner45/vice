@@ -3015,23 +3015,21 @@ impl<'a> Emitter<'a> {
                 }
             }
             Terminator::Br { cond, then_block, else_block } => {
+                let cr = self.slot_reg(*cond);
+                let ctest = if cr >= 0 {
+                    let r = Self::phys_reg(cr);
+                    format!("testq {r},{r}\n")
+                } else {
+                    format!("cmpq $0, {}(%rsp)\n", self.off(*cond))
+                };
                 if *then_block as i64 == next_block {
-                    let s = format!(
-                        "{};test   %rax,%rax;je .L{lab}_b{else_block}\n",
-                        self.fg(*cond, 0)
-                    );
+                    let s = format!("{ctest}je .L{lab}_b{else_block}\n");
                     self.text.push_str(&s);
                 } else if *else_block as i64 == next_block {
-                    let s = format!(
-                        "{};test   %rax,%rax;jne .L{lab}_b{then_block}\n",
-                        self.fg(*cond, 0)
-                    );
+                    let s = format!("{ctest}jne .L{lab}_b{then_block}\n");
                     self.text.push_str(&s);
                 } else {
-                    let s = format!(
-                        "{};test   %rax,%rax;jne .L{lab}_b{then_block};jmp .L{lab}_b{else_block}\n",
-                        self.fg(*cond, 0)
-                    );
+                    let s = format!("{ctest}jne .L{lab}_b{then_block};jmp .L{lab}_b{else_block}\n");
                     self.text.push_str(&s);
                 }
             }
@@ -4719,7 +4717,12 @@ movq %rcx, {}(%rax)
                 let t = slot_ty(0);
                 match t {
                     Ty::I64 => {
-                        let s = format!("{};call vice_i64_to_string\n{}", self.fg(args[0], 2), self.fg(dst, 1));
+                        let slow = self.next_label("tslow");
+                        let done = self.next_label("tdone");
+                        let s = format!(
+                            "{};cmpq $255,%rdi\nja {slow}\nleaq vice_small_str_table(%rip),%rax\nmovq (%rax,%rdi,8),%rax\n{}jmp {done}\n{slow}:;call vice_i64_to_string\n{}{done}:\n",
+                            self.fg(args[0], 2), self.fg(dst, 1), self.fg(dst, 1)
+                        );
                         self.text.push_str(&s);
                     }
                     Ty::F64 => {

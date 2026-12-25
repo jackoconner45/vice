@@ -3691,12 +3691,20 @@ fn emit_term(e_in: Emitter, label: String, term: Terminator, next_block: i64) ->
             }
         }
         Terminator::Br(br) => {
-            if (br.then_block == next_block) {
-                e = e_push_text(e, fgs[br.cond * 8 + 0] + ";test   %rax,%rax;je .L" + lab + "_b" + dec_str(e, br.else_block) + "\n");
-            } else if (br.else_block == next_block) {
-                e = e_push_text(e, fgs[br.cond * 8 + 0] + ";test   %rax,%rax;jne .L" + lab + "_b" + dec_str(e, br.then_block) + "\n");
+            var ctest = "";
+            let crid = slot_reg(e, br.cond);
+            if (crid >= 0) {
+                let cr = phys_reg(crid);
+                ctest = "testq " + cr + "," + cr + "\n";
             } else {
-                e = e_push_text(e, fgs[br.cond * 8 + 0] + ";test   %rax,%rax;jne .L" + lab + "_b" + dec_str(e, br.then_block) + ";jmp .L" + lab + "_b" + dec_str(e, br.else_block) + "\n");
+                ctest = "cmpq $0, " + e.off_strs[br.cond] + "(%rsp)\n";
+            }
+            if (br.then_block == next_block) {
+                e = e_push_text(e, ctest + "je .L" + lab + "_b" + dec_str(e, br.else_block) + "\n");
+            } else if (br.else_block == next_block) {
+                e = e_push_text(e, ctest + "jne .L" + lab + "_b" + dec_str(e, br.then_block) + "\n");
+            } else {
+                e = e_push_text(e, ctest + "jne .L" + lab + "_b" + dec_str(e, br.then_block) + ";jmp .L" + lab + "_b" + dec_str(e, br.else_block) + "\n");
             }
         }
         Terminator::Ret(rt) => {
@@ -5500,7 +5508,13 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
         let t = slots[args[0]];
         match (t) {
             Ty::I64 => {
-                e = e_push_text(e, fgs[args[0] * 8 + 2] + ";call vice_i64_to_string\n" + fgs[dst * 8 + 1]);
+                let tsr = e_next_label(e, "tslow");
+                e = tsr.e;
+                let slow = tsr.val;
+                let tdr = e_next_label(e, "tdone");
+                e = tdr.e;
+                let done = tdr.val;
+                e = e_push_text(e, fgs[args[0] * 8 + 2] + ";cmpq $255,%rdi\nja " + slow + "\nleaq vice_small_str_table(%rip),%rax\nmovq (%rax,%rdi,8),%rax\n" + fgs[dst * 8 + 1] + "jmp " + done + "\n" + slow + ":;call vice_i64_to_string\n" + fgs[dst * 8 + 1] + done + ":\n");
             }
             Ty::F64 => {
                 let offs = e.off_strs;
