@@ -2173,10 +2173,17 @@ impl<'a> Emitter<'a> {
                 bja_prev_const = matches!(bja_ins, Inst::ConstInt { .. });
             }
             if bja_ok && bja_count >= 4 && bja_total <= 0x100000 {
+                let bja_fl = self.next_label("bjaf");
+                let bja_dl = self.next_label("bjad");
                 let bja_imm = self.imm_frag(bja_total, 1);
-                self.text.push_str(&format!("{bja_imm}call vice_pool_alloc_batch
-movq %rax, %r11
-"));
+                self.text.push_str(&format!(
+                    "movq vice_pool_cur(%rip), %r11\nlea {}(%r11), %rdx\ncmpq vice_pool_end(%rip), %rdx\nja {bja_fl}\nmovq %rdx, vice_pool_cur(%rip)\n{bja_dl}:\n",
+                    bja_total
+                ));
+                let bja_slow = format!(
+                    "{bja_fl}:;{bja_imm}call vice_pool_alloc_batch\nmovq %rax, %r11\njmp {bja_dl}\n"
+                );
+                self.stubs.push_str(&bja_slow);
                 bja_active = true;
             }
             let mut ii2 = 0usize;
@@ -4719,7 +4726,7 @@ movq %rcx, {}(%rax)
                             let slow = self.next_label("mgss_slow");
                             let done = self.next_label("mgss_done");
                             let fast = format!(
-                                "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nlea vice_free_lists(%rip),%r10\nmov 0x18(%r10),%rax\ntest %rax,%rax;je {slow}\nmov (%rax),%rcx\nmov %rcx,0x18(%r10)\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%r11\nmovq $1,(%rax)\nlea {opt_ops}(%rip),%rdx\nmov %rdx,0x8(%rax)\nmov %r11,0x10(%rax)\n{}{done}:\n",
+                                "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmovq vice_free_lists+0x18(%rip),%rax\ntest %rax,%rax;je {slow}\nmov (%rax),%rcx\nmovq %rcx,vice_free_lists+0x18(%rip)\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%r11\nmovq $1,(%rax)\nlea {opt_ops}(%rip),%rdx\nmov %rdx,0x8(%rax)\nmov %r11,0x10(%rax)\n{}{done}:\n",
                                 self.slot_load_reg(args[0], "%rdi"),
                                 self.slot_load_reg(args[1], "%rsi"),
                                 self.fg(dst, 1)
@@ -6974,12 +6981,11 @@ mov 16(%r8),%r9
 mov %rdi,vice_mlk_map(%rip)
 mov %r9,vice_mlk_idx(%rip)
 mov 0x8(%r9),%rsi
-leaq vice_free_lists(%rip),%r8
-movq 24(%r8),%rax
+movq vice_free_lists+0x18(%rip),%rax
 test %rax,%rax
 je .Lvmap_mg_hbump
 mov (%rax),%rcx
-mov %rcx,24(%r8)
+movq %rcx,vice_free_lists+0x18(%rip)
 movq $0x1,(%rax)
 mov %rdx,0x8(%rax)
 mov %rsi,0x10(%rax)
@@ -7147,12 +7153,11 @@ mov %rcx,vice_mlk_map(%rip)
 mov %r9,vice_mlk_idx(%rip)
 mov 0x8(%r9), %rsi
 mov -0x8(%rsp), %rdx
-leaq vice_free_lists(%rip), %r8
-movq 24(%r8), %rax
+movq vice_free_lists+0x18(%rip), %rax
 test %rax, %rax
 je .Lvmap_mg_fbump
 mov (%rax), %rcx
-mov %rcx, 24(%r8)
+movq %rcx, vice_free_lists+0x18(%rip)
 movq $0x1, (%rax)
 mov %rdx, 0x8(%rax)
 mov %rsi, 0x10(%rax)
@@ -8532,7 +8537,7 @@ impl<'a> Emitter<'a> {
             let is_string = matches!(elem, Ty::String);
             let call_seq = if dc.typed && is_string {
                 format!(
-                    "subq   $0x1,(%rdi)\njne .Ltdrop_{id}_skip\nmov    0x8(%rdi),%rsi\ncmp    $7,%rsi\nja .Ltdrop_{id}_flong\nmov    vice_free_lists+0x18(%rip),%rdx\nmov    %rdx,(%rdi)\nmov    %rdi,vice_free_lists+0x18(%rip)\n.Ltdrop_{id}_skip:"
+                    "subq   $0x1,(%rdi)\njne .Ltdrop_{id}_skip\nmov    0x8(%rdi),%rsi\ncmp    $7,%rsi\nja .Ltdrop_{id}_flong\nmov    %rbp,(%rdi)\nmov    %rdi,%rbp\n.Ltdrop_{id}_skip:"
                 )
             } else if dc.typed {
                 format!(
@@ -8544,11 +8549,11 @@ impl<'a> Emitter<'a> {
             };
             let cold = if dc.typed && is_string {
                 format!(
-                    ".Ltdrop_{id}_flong:;add    $0x18,%rsi\nand    $-8,%rsi\ncmp    $0x100,%rsi\njbe .Ltdrop_{id}_fsmall\ncall vice_obj_free\njmp .Ltdrop_{id}_skip\n.Ltdrop_{id}_fsmall:;mov    %rsi,%rcx\nshr    $0x3,%rcx\nlea    vice_free_lists(%rip),%r8\nmov    (%r8,%rcx,8),%rdx\nmov    %rdx,(%rdi)\nmov    %rdi,(%r8,%rcx,8)\njmp .Ltdrop_{id}_skip\n"
+                    ".Ltdrop_{id}_flong:;mov    %rbp,vice_free_lists+0x18(%rip)\nadd    $0x18,%rsi\nand    $-8,%rsi\ncmp    $0x100,%rsi\njbe .Ltdrop_{id}_fsmall\ncall vice_obj_free\njmp .Ltdrop_{id}_fresume\n.Ltdrop_{id}_fsmall:;mov    %rsi,%rcx\nshr    $0x3,%rcx\nlea    vice_free_lists(%rip),%r8\nmov    (%r8,%rcx,8),%rdx\nmov    %rdx,(%rdi)\nmov    %rdi,(%r8,%rcx,8)\n.Ltdrop_{id}_fresume:;mov    vice_free_lists+0x18(%rip),%rbp\njmp .Ltdrop_{id}_skip\n"
                 )
             } else { String::new() };
             let s = format!(
-                "vtype_t{id}_drop:;push   %rbx\npush   %r12\npush   %r13\npush   %r14\nsub    $0x8,%rsp\nmov    %rdi,%rbx\nmov    0x20(%rdi),%r12\nmov    0x10(%rdi),%r13\nxor    %r14d,%r14d\n.Ltdrop_{id}_loop:;cmp    %r13,%r14\njge .Ltdrop_{id}_free_data\nmov    (%r12,%r14,8),%rdi\n{}\ninc    %r14\njmp .Ltdrop_{id}_loop\n.Ltdrop_{id}_free_data:;mov    %r12,%rdi\nmov    0x18(%rbx),%rsi\nshl    $3,%rsi\ncall vice_vec_release_data\n{}add    $0x8,%rsp\npop    %r14\npop    %r13\npop    %r12\npop    %rbx\nret\n{}\n",
+                "vtype_t{id}_drop:;push   %rbx\npush   %r12\npush   %r13\npush   %r14\npush   %rbp\nmov    %rdi,%rbx\nmov    0x20(%rdi),%r12\nmov    0x10(%rdi),%r13\nxor    %r14d,%r14d\nmov    vice_free_lists+0x18(%rip),%rbp\n.Ltdrop_{id}_loop:;cmp    %r13,%r14\njge .Ltdrop_{id}_free_data\nmov    (%r12,%r14,8),%rdi\n{}\ninc    %r14\njmp .Ltdrop_{id}_loop\n.Ltdrop_{id}_free_data:;mov    %rbp,vice_free_lists+0x18(%rip)\nmov    %r12,%rdi\nmov    0x18(%rbx),%rsi\nshl    $3,%rsi\ncall vice_vec_release_data\n{}pop    %rbp\npop    %r14\npop    %r13\npop    %r12\npop    %rbx\nret\n{}\n",
                 call_seq,
                 arena_free_code(48, "%rbx"),
                 cold
