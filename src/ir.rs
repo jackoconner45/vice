@@ -296,7 +296,7 @@ impl IrProgram {
                             let expected = match op {
                                 BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
                                 | BinOp::And | BinOp::Or => Ty::Bool,
-                                BinOp::Rem | BinOp::RemPos => Ty::I64,
+                                BinOp::Rem | BinOp::RemPos | BinOp::RemPosFold | BinOp::AddNonWrap => Ty::I64,
                                 BinOp::Add if *operand_ty == Ty::String => Ty::String,
                                 _ => operand_ty.clone(),
                             };
@@ -1848,10 +1848,13 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let ns_d = ns_zero + 1;
                 let ns_limit = ns_zero + 2;
                 let ns_cond = ns_zero + 3;
+                let ns_cnt = ns_zero + 4;
+                let use_cnt = d_val == 2147483647i64;
                 slots.push(Ty::I64);
                 slots.push(Ty::I64);
                 slots.push(Ty::I64);
                 slots.push(Ty::Bool);
+                slots.push(Ty::I64);
                 let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
                     Inst::Binary { dst, op, lhs, rhs, operand_ty: Ty::I64, span: sp }
                 };
@@ -1916,6 +1919,9 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         }),
                     });
                     let mut bw = Vec::new();
+                    if use_cnt {
+                        bw.push(cint(s(ns_cnt), 0));
+                    }
                     for k in 1..=w {
                         let (asl, csl, avv, cvv) = if k == 1 {
                             (a_slot, c_slot, a_val, c_val)
@@ -1931,15 +1937,31 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         bw.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
                         bw.push(cint(csl, cvv));
                         bw.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
-                        bw.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
+                        if use_cnt {
+                            bw.push(bin(t1_slot, BinOp::RemPosFold, t1_slot, s(ns_d)));
+                        } else {
+                            bw.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
+                        }
                         if k == 1 {
                             bw.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
                         } else {
                             bw.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
                         }
+                        if use_cnt {
+                            bw.push(bin(s(ns_cnt), BinOp::AddNonWrap, s(ns_cnt), t1_slot));
+                        }
+                    }
+                    if use_cnt {
+                        bw.push(bin(x_slot, BinOp::RemPos, t1_slot, s(ns_d)));
+                        bw.push(cint(t1_slot, d_val * w));
+                        bw.push(bin(t3_slot, BinOp::Sub, t3_slot, t1_slot));
+                        bw.push(cint(s(ns_limit), d_val));
+                        bw.push(bin(t1_slot, BinOp::Mul, s(ns_cnt), s(ns_limit)));
+                        bw.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
+                    } else {
+                        bw.push(mv(x_slot, t1_slot));
                     }
                     bw.push(mv(acc_in, t3_slot));
-                    bw.push(mv(x_slot, t1_slot));
                     bw.push(cint(one_slot, w));
                     bw.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
                     bw.push(mv(i_slot, itmp_slot));

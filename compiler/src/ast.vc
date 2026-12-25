@@ -104,7 +104,7 @@ enum UnOp {
     Neg, Not,
 }
 enum BinOp {
-    Add, Sub, Mul, Div, Rem, RemPos, Eq, Ne, Lt, Le, Gt, Ge, And, Or,
+    Add, Sub, Mul, Div, Rem, RemPos, RemPosFold, AddNonWrap, Eq, Ne, Lt, Le, Gt, Ge, And, Or,
 }
 fn binop_sym(op: BinOp) -> String {
     match (op) {
@@ -125,6 +125,12 @@ fn binop_sym(op: BinOp) -> String {
         }
         BinOp::RemPos => {
             return "%";
+        }
+        BinOp::RemPosFold => {
+            return "%";
+        }
+        BinOp::AddNonWrap => {
+            return "+";
         }
         BinOp::Eq => {
             return "==";

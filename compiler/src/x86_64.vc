@@ -4196,6 +4196,31 @@ fn emit_rax_binary(e_in: Emitter, dst: i64, op: BinOp, rhs_slot: i64) -> Emitter
 fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_ty: Ty, span: Span, lhs_tid: i64) -> Emitter {
     var e = e_in;
     let fgs = e.off_frags;
+    if (operand_ty == Ty::I64 && op == BinOp::RemPosFold) {
+        let rid_d = slot_reg(e, dst);
+        let rid_l = slot_reg(e, lhs);
+        let inplace = rid_d >= 0 && rid_d == rid_l;
+        var reg = "%rax";
+        var pre = fgs[lhs * 8 + 0];
+        if (inplace) {
+            reg = phys_reg(rid_d);
+            pre = "";
+        }
+        let s = pre + "mov    " + reg + ",%r8\nshr    $31,%r8\nand    $0x7fffffff," + reg + "\nadd    %r8," + reg + "\n";
+        if (inplace) {
+            return e_push_text(e, s);
+        }
+        return e_push_text(e, s + fgs[dst * 8 + 1]);
+    }
+    if (operand_ty == Ty::I64 && op == BinOp::AddNonWrap) {
+        let rid_d = slot_reg(e, dst);
+        let rid_l = slot_reg(e, lhs);
+        let rid_r = slot_reg(e, rhs);
+        if (rid_d >= 0 && rid_d == rid_l && rid_r >= 0) {
+            return e_push_text(e, "cmp    $0x7fffffff," + phys_reg(rid_r) + "\nadc    $0," + phys_reg(rid_d) + "\n");
+        }
+        return e_push_text(e, fgs[lhs * 8 + 0] + fgs[rhs * 8 + 6] + "cmp    $0x7fffffff,%rdx\nadc    $0,%rax\n" + fgs[dst * 8 + 1]);
+    }
     if (operand_ty == Ty::F64) {
         let offs = e.off_strs;
         let lo = offs[lhs];
@@ -4620,6 +4645,10 @@ fn emit_binary(e_in: Emitter, dst: i64, op: BinOp, lhs: i64, rhs: i64, operand_t
             e = e_push_text(e, "mov    %rdx,%rax\n");
             e = e_push_text(e, "jmp " + done_lbl + "\n" + err_lbl + ":;call " + stub + "\n" + done_lbl + ":\n");
         }
+        BinOp::RemPosFold => {
+        }
+        BinOp::AddNonWrap => {
+        }
         _ => {
         }
     }
@@ -4854,8 +4883,32 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                         let el = e_ops_label(e, elem);
                         e = el.e;
                         let eops = el.val;
-                        let s = slot_load_reg(e, c.args[0], "%rdi") + slot_load_reg(e, c.args[1], "%rsi") + slot_load_reg(e, c.args[2], "%rdx") + slot_load_reg(e, c.args[3], "%rcx") + slot_load_reg(e, c.args[4], "%r8") + "leaq " + eops + "(%rip), %r9\ncall vice_vec_push4\n" + fgs[c.dst * 8 + 1];
-                        e = e_push_text(e, s);
+                        let sr = e_next_label(e, "vp4_slow");
+                        e = sr.e;
+                        let slow = sr.val;
+                        let dr2 = e_next_label(e, "vp4_done");
+                        e = dr2.e;
+                        let done = dr2.val;
+                        var fast = slot_load_reg(e, c.args[0], "%rdi") + "cmpq   $0x1,(%rdi);jne " + slow + "\nmov    0x10(%rdi),%rcx;lea    4(%rcx),%r9;cmp    0x18(%rdi),%r9;jg " + slow + "\nmov    0x20(%rdi),%r10\n";
+                        var ak = 0;
+                        while (ak<4) {
+                            let asl = c.args[1 + ak];
+                            let ard = slot_reg(e, asl);
+                            var off = "";
+                            if (ak> 0) {
+                                off = dec_str(e, ak * 8);
+                            }
+                            if (ard >= 0) {
+                                fast = fast + "mov    " + phys_reg(ard) + "," + off + "(%r10,%rcx,8)\n";
+                            } else {
+                                fast = fast + slot_load_reg(e, asl, "%rax") + "mov    %rax," + off + "(%r10,%rcx,8)\n";
+                            }
+                            ak = ak + 1;
+                        }
+                        fast = fast + "mov    %r9,0x10(%rdi);mov    %rdi,%rax\n" + fgs[c.dst * 8 + 1] + done + ":\n";
+                        var slow_s = slow + ":;" + slot_load_reg(e, c.args[0], "%rdi") + slot_load_reg(e, c.args[1], "%rsi") + slot_load_reg(e, c.args[2], "%rdx") + slot_load_reg(e, c.args[3], "%rcx") + slot_load_reg(e, c.args[4], "%r8") + "leaq " + eops + "(%rip), %r9\ncall vice_vec_push4\n" + fgs[c.dst * 8 + 1] + "jmp " + done + "\n";
+                        e = e_push_text(e, fast);
+                        e = e_push_stub(e, slow_s);
                     }
                     _ => {
                     }
@@ -5290,11 +5343,15 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
                 e = e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + opt_ops + "(%rip), %rdx;call vice_vec_get\n");
             }
             Ty::Map(kty, vty) => {
-                var flagop = "xor    %ecx,%ecx;";
-                if (!is_owned(vty)) {
-                    flagop = "mov    $0x1,%ecx;";
+                if (kty == Ty::String && !is_owned(vty)) {
+                    e = e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + opt_ops + "(%rip), %rdx;call vice_map_get_ss\n");
+                } else {
+                    var flagop = "xor    %ecx,%ecx;";
+                    if (!is_owned(vty)) {
+                        flagop = "mov    $0x1,%ecx;";
+                    }
+                    e = e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + opt_ops + "(%rip), %rdx;" + flagop + "call vice_map_get\n");
                 }
-                e = e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + opt_ops + "(%rip), %rdx;" + flagop + "call vice_map_get\n");
             }
             _ => {
             }

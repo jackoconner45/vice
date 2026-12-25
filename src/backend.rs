@@ -3282,6 +3282,43 @@ impl<'a> Emitter<'a> {
         span: crate::Span,
     ) {
         use BinOp::*;
+        if *operand_ty == Ty::I64 && op == RemPosFold {
+            let rd = self.slot_reg(dst);
+            let rl = self.slot_reg(lhs);
+            if rd >= 0 && rd == rl {
+                let reg = Self::phys_reg(rd);
+                let s = format!("mov    {reg},%r8\nshr    $31,%r8\nand    $0x7fffffff,{reg}\nadd    %r8,{reg}\n");
+                self.text.push_str(&s);
+            } else {
+                let s = format!(
+                    "{}mov    %rax,%r8\nshr    $31,%r8\nand    $0x7fffffff,%rax\nadd    %r8,%rax\n{}",
+                    self.fg(lhs, 0),
+                    self.fg(dst, 1)
+                );
+                self.text.push_str(&s);
+            }
+            return;
+        }
+        if *operand_ty == Ty::I64 && op == AddNonWrap {
+            let rd = self.slot_reg(dst);
+            let rl = self.slot_reg(lhs);
+            let rr = self.slot_reg(rhs);
+            if rd >= 0 && rd == rl && rr >= 0 {
+                let dr = Self::phys_reg(rd);
+                let rrreg = Self::phys_reg(rr);
+                let s = format!("cmp    $0x7fffffff,{rrreg}\nadc    $0,{dr}\n");
+                self.text.push_str(&s);
+            } else {
+                let s = format!(
+                    "{}{}cmp    $0x7fffffff,%rdx\nadc    $0,%rax\n{}",
+                    self.fg(lhs, 0),
+                    self.fg(rhs, 6),
+                    self.fg(dst, 1)
+                );
+                self.text.push_str(&s);
+            }
+            return;
+        }
         if *operand_ty == Ty::F64 {
             let lo = self.off(lhs);
             let ro = self.off(rhs);
@@ -3298,7 +3335,7 @@ impl<'a> Emitter<'a> {
                 Ge => self.text.push_str("ucomisd %xmm1,%xmm0\nsetae  %al\nmovzbl %al,%eax\n"),
                 Eq => self.text.push_str("ucomisd %xmm1,%xmm0\nsete   %al\nsetnp  %dl\nand    %dl,%al\nmovzbl %al,%eax\n"),
                 Ne => self.text.push_str("ucomisd %xmm1,%xmm0\nsetne  %al\nsetp   %dl\nor     %dl,%al\nmovzbl %al,%eax\n"),
-                Rem | RemPos | And | Or => {}
+                Rem | RemPos | RemPosFold | AddNonWrap | And | Or => {}
             }
             if matches!(op, Add | Sub | Mul | Div) {
                 let s = format!("movsd %xmm0, {}(%rsp)\n", self.off(dst));
@@ -3932,17 +3969,45 @@ impl<'a> Emitter<'a> {
                         _ => Ty::I64,
                     };
                     let elem_id = self.tid(&elem);
-                    let s = format!(
-                        "{}{}{}{}{}leaq vops_t{}(%rip), %r9\ncall vice_vec_push4\n{}",
+                    let slow = self.next_label("vp4_slow");
+                    let done = self.next_label("vp4_done");
+                    let mut fast = format!(
+                        "{}cmpq   $0x1,(%rdi);jne {slow}\nmov    0x10(%rdi),%rcx;lea    4(%rcx),%r9;cmp    0x18(%rdi),%r9;jg {slow}\nmov    0x20(%rdi),%r10\n",
+                        self.slot_load_reg(c.args[0], "%rdi")
+                    );
+                    for ak in 0..4usize {
+                        let asl = c.args[1 + ak];
+                        let ard = self.slot_reg(asl);
+                        let off = if ak == 0 { String::new() } else { format!("{}", ak * 8) };
+                        if ard >= 0 {
+                            fast.push_str(&format!(
+                                "mov    {},{} (%r10,%rcx,8)\n",
+                                Self::phys_reg(ard),
+                                off
+                            ).replace(" ,", ","));
+                        } else {
+                            fast.push_str(&format!(
+                                "{}mov    %rax,{}(%r10,%rcx,8)\n",
+                                self.slot_load_reg(asl, "%rax"),
+                                off
+                            ));
+                        }
+                    }
+                    fast.push_str(&format!(
+                        "mov    %r9,0x10(%rdi);mov    %rdi,%rax\n{}{done}:\n",
+                        self.fg(c.dst, 1)
+                    ));
+                    let slow_s = format!(
+                        "{slow}:;{}{}{}{}{}leaq vops_t{elem_id}(%rip), %r9\ncall vice_vec_push4\n{}jmp {done}\n",
                         self.slot_load_reg(c.args[0], "%rdi"),
                         self.slot_load_reg(c.args[1], "%rsi"),
                         self.slot_load_reg(c.args[2], "%rdx"),
                         self.slot_load_reg(c.args[3], "%rcx"),
                         self.slot_load_reg(c.args[4], "%r8"),
-                        elem_id,
                         self.fg(c.dst, 1)
                     );
-                    self.text.push_str(&s);
+                    self.text.push_str(&fast);
+                    self.stubs.push_str(&slow_s);
                 } else if is_builtin_fn(&c.callee) {
                     let dst_tid = self.cur_tids[c.dst.idx()];
                     self.emit_builtin_call(c.dst, &c.callee, &c.args, &c.ret_ty, c.span, dst_tid);
@@ -4505,14 +4570,23 @@ impl<'a> Emitter<'a> {
                         );
                         self.text.push_str(&s);
                     }
-                    Ty::Map(_, vty) => {
-                        let flagop = if is_owned(&vty) { "xor    %ecx,%ecx;" } else { "mov    $0x1,%ecx;" };
-                        let s = format!(
-                            "{};{};leaq {opt_ops}(%rip), %rdx;{flagop}call vice_map_get\n",
-                            self.fg(args[0], 2),
-                            self.fg(args[1], 5)
-                        );
-                        self.text.push_str(&s);
+                    Ty::Map(kty, vty) => {
+                        if *kty == Ty::String && !is_owned(&vty) {
+                            let s = format!(
+                                "{};{};leaq {opt_ops}(%rip), %rdx;call vice_map_get_ss\n",
+                                self.fg(args[0], 2),
+                                self.fg(args[1], 5)
+                            );
+                            self.text.push_str(&s);
+                        } else {
+                            let flagop = if is_owned(&vty) { "xor    %ecx,%ecx;" } else { "mov    $0x1,%ecx;" };
+                            let s = format!(
+                                "{};{};leaq {opt_ops}(%rip), %rdx;{flagop}call vice_map_get\n",
+                                self.fg(args[0], 2),
+                                self.fg(args[1], 5)
+                            );
+                            self.text.push_str(&s);
+                        }
                     }
                     _ => {}
                 }
@@ -5638,7 +5712,7 @@ movzwl (%r8,%rax,2),%esi
 shl $32,%rsi
 or %rsi,%r11
 mov $6,%r10d
-jmp .Li64tf_alloc
+jmp .Li64tf_alloc_fixed
 .Li64tf_five:;add $0x30,%r9d
 mov %r9d,%r11d
 movzwl (%r8,%rdx,2),%esi
@@ -5648,13 +5722,13 @@ movzwl (%r8,%rax,2),%esi
 shl $24,%rsi
 or %rsi,%r11
 mov $5,%r10d
-jmp .Li64tf_alloc
+jmp .Li64tf_alloc_fixed
 .Li64tf_four:;movzwl (%r8,%rdx,2),%r11d
 movzwl (%r8,%rax,2),%esi
 shl $16,%rsi
 or %rsi,%r11
 mov $4,%r10d
-jmp .Li64tf_alloc
+jmp .Li64tf_alloc_fixed
 .Li64tf_generic:;mov %rdi,%rax
 xor %r10d,%r10d
 xor %r11d,%r11d
@@ -5700,6 +5774,22 @@ cmp vice_pool_end(%rip),%r9
 ja .Li64ts_slow
 mov %r9,vice_pool_cur(%rip)
 .Li64tf_hdr:;movq $1,(%rax)
+mov %r10,0x8(%rax)
+mov %r11,0x10(%rax)
+movb $0,0x10(%rax,%r10,1)
+ret
+.Li64tf_alloc_fixed:;mov vice_free_lists+0x18(%rip),%rax
+test %rax,%rax
+je .Li64tf_ffbump
+mov (%rax),%r9
+mov %r9,vice_free_lists+0x18(%rip)
+jmp .Li64tf_fhdr
+.Li64tf_ffbump:;mov vice_pool_cur(%rip),%rax
+lea 24(%rax),%r9
+cmp vice_pool_end(%rip),%r9
+ja .Li64ts_slow
+mov %r9,vice_pool_cur(%rip)
+.Li64tf_fhdr:;movq $1,(%rax)
 mov %r10,0x8(%rax)
 mov %r11,0x10(%rax)
 movb $0,0x10(%rax,%r10,1)
@@ -6455,6 +6545,7 @@ mov    %rdi,-0x8(%rbp)
 mov    %rsi,-0x10(%rbp)
 mov    %rdx,-0x18(%rbp)
 mov    %rcx,-0x20(%rbp)
+incq   vice_mget_epoch(%rip)
 mov    $0x50,%edi
 mov    -0x18(%rbp),%rsi
 call   vice_obj_new
@@ -6479,8 +6570,6 @@ mov vice_mlk_map(%rip),%rax
 cmp %rax,%rdi
 jne .Lvmap_mi_slow
 mov vice_mlk_idx(%rip),%rcx
-shl $4,%rcx
-add 0x20(%rdi),%rcx
 cmp (%rcx),%rsi
 jne .Lvmap_mi_slow
 btq $62,(%rsi)
@@ -6497,8 +6586,6 @@ mov vice_mlk_map(%rip),%rax
 cmp %rax,%rdi
 jne .Lvmap_mi_slow
 mov vice_mlk_idx(%rip),%rcx
-shl $4,%rcx
-add 0x20(%rdi),%rcx
 cmp (%rcx),%rsi
 jne .Lvmap_mi_slow
 mov 0x30(%rdi),%rax
@@ -6548,7 +6635,7 @@ je     .Lvmap_mi_cow_ok
 mov    %rbx,%rdi
 call   vice_cow
 mov    %rax,%rbx
-.Lvmap_mi_cow_ok:;mov vice_mlk_map(%rip),%rax;cmp %rax,%rbx;jne .Lvmap_mi_do_lookup;mov vice_mlk_idx(%rip),%rcx;shl $0x4,%rcx;add 0x20(%rbx),%rcx;cmp (%rcx),%r12;jne .Lvmap_mi_do_lookup;mov %rcx,%r14;jmp .Lvmap_mi_got_entry;.Lvmap_mi_do_lookup:;mov %rbx,%rdi;mov %r12,%rsi;lea -0x48(%rbp),%rdx;call vice_map_lookup;cmp $-1,%rax;je .Lvmap_mi_new;mov %rax,%rcx;shl $0x4,%rcx;add 0x20(%rbx),%rcx;mov %rcx,%r14;.Lvmap_mi_got_entry:;mov 0x30(%rbx),%rax
+.Lvmap_mi_cow_ok:;mov vice_mlk_map(%rip),%rax;cmp %rax,%rbx;jne .Lvmap_mi_do_lookup;mov vice_mlk_idx(%rip),%r14;cmp (%r14),%r12;jne .Lvmap_mi_do_lookup;jmp .Lvmap_mi_got_entry;.Lvmap_mi_do_lookup:;mov %rbx,%rdi;mov %r12,%rsi;lea -0x48(%rbp),%rdx;call vice_map_lookup;cmp $-1,%rax;je .Lvmap_mi_new;mov %rax,%rcx;shl $0x4,%rcx;add 0x20(%rbx),%rcx;mov %rcx,%r14;.Lvmap_mi_got_entry:;mov 0x30(%rbx),%rax
 mov    0x8(%rax),%rax
 test   %rax,%rax
 je     .Lvmap_mi_drop_newkey
@@ -6572,6 +6659,7 @@ mov    $0x4,%rcx
 jmp    .Lvmap_mi_cap_have
 .Lvmap_mi_cap_double:;shl    $1,%rcx
 .Lvmap_mi_cap_have:;mov    %rcx,-0x68(%rbp)
+incq   vice_mget_epoch(%rip)
 mov    0x20(%rbx),%rdi
 mov    %rcx,%rsi
 shl    $0x4,%rsi
@@ -6671,26 +6759,22 @@ jne .Lvmap_mg_slow
 leaq vice_hash_str(%rip), %rax
 cmpq %rax, 0x38(%rdi)
 jne .Lvmap_mg_slow
-mov %rsi,%rax
+vice_map_get_ss:;mov %rsi,%rax
 shr $3,%rax
 and $0x1fff,%rax
-lea (%rax,%rax,2),%rax
+shl $5,%rax
 lea vice_mget_cache(%rip),%r8
-lea (%r8,%rax,8),%r8
+add %rax,%r8
 cmpq %rdi,(%r8)
 jne .Lvmap_mg_cmiss
 cmpq %rsi,8(%r8)
 jne .Lvmap_mg_cmiss
-mov 16(%r8),%r11
-cmpq 0x10(%rdi),%r11
-jge .Lvmap_mg_cmiss
-mov %r11,%r9
-shl $4,%r9
-add 0x20(%rdi),%r9
-cmpq %rsi,(%r9)
+mov vice_mget_epoch(%rip),%rax
+cmpq %rax,24(%r8)
 jne .Lvmap_mg_cmiss
+mov 16(%r8),%r9
 mov %rdi,vice_mlk_map(%rip)
-mov %r11,vice_mlk_idx(%rip)
+mov %r9,vice_mlk_idx(%rip)
 mov 0x8(%r9),%rsi
 leaq vice_free_lists(%rip),%r8
 movq 24(%r8),%rax
@@ -6846,16 +6930,24 @@ inc %r10
 and %rcx, %r10
 mov 0x40(%rdi), %r8
 jmp .Lvmap_mg_fprobe
-.Lvmap_mg_ffound:;mov %rsi,%rax
+.Lvmap_mg_ffound:;cmp %rsi,(%r9)
+jne .Lvmap_mg_fmlk
+mov %rsi,%rax
 shr $3,%rax
 and $0x1fff,%rax
-lea (%rax,%rax,2),%rax
+shl $5,%rax
 lea vice_mget_cache(%rip),%r8
-lea (%r8,%rax,8),%r8
-mov %rdi,(%r8)
+add %rax,%r8
+mov -0x10(%rsp),%rcx
+mov %rcx,(%r8)
 mov %rsi,8(%r8)
-mov %r11,16(%r8)
-mov -0x10(%rsp),%rcx;mov %rcx,vice_mlk_map(%rip);mov %r11,vice_mlk_idx(%rip);mov 0x8(%r9), %rsi
+mov %r9,16(%r8)
+mov vice_mget_epoch(%rip),%rax
+mov %rax,24(%r8)
+.Lvmap_mg_fmlk:;mov -0x10(%rsp),%rcx
+mov %rcx,vice_mlk_map(%rip)
+mov %r9,vice_mlk_idx(%rip)
+mov 0x8(%r9), %rsi
 mov -0x8(%rsp), %rdx
 leaq vice_free_lists(%rip), %r8
 movq 24(%r8), %rax
@@ -6955,7 +7047,7 @@ movzbl %al,%eax
 add    $0x8,%rsp
 ret
 
-vice_map_clear:;movq $0,vice_mlk_map(%rip);push   %rbp
+vice_map_clear:;movq $0,vice_mlk_map(%rip);incq vice_mget_epoch(%rip);push   %rbp
 mov    %rsp,%rbp
 push   %rbx
 push   %r12
@@ -7005,7 +7097,7 @@ pop    %rbx
 leave
 ret
 
-vice_map_remove:;movq $0,vice_mlk_map(%rip);push   %rbp
+vice_map_remove:;movq $0,vice_mlk_map(%rip);incq vice_mget_epoch(%rip);push   %rbp
 mov    %rsp,%rbp
 push   %rbx
 push   %r12
@@ -7426,7 +7518,7 @@ vice_digits2:;.asciz "0001020304050607080910111213141516171819202122232425262728
                 qv
             ));
         }
-        small.push_str(".section .bss\n.align 8\nvice_mlk_map:;.zero 8\nvice_mlk_idx:;.zero 8\nvice_mget_cache:;.zero 196608\n.section .text\n");
+        small.push_str(".section .bss\n.align 8\nvice_mlk_map:;.zero 8\nvice_mlk_idx:;.zero 8\nvice_mget_epoch:;.zero 8\nvice_mget_cache:;.zero 262144\n.section .text\n");
         self.text.push_str(&small);
     }
 }
@@ -8350,7 +8442,7 @@ impl<'a> Emitter<'a> {
 
     fn emit_map_clone(&mut self, id: usize, k: &Ty, v: &Ty) {
         let mut s = format!(
-            "vtype_t{id}_clone:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x50, %rsp\n    mov %rdi, -8(%rbp)\n    mov $0x50, %rdi\n    leaq vops_t{id}(%rip), %rsi\n    call vice_obj_new\n    mov %rax, -16(%rbp)\n    mov -8(%rbp), %rcx\n    mov 0x10(%rcx), %rdx\n    mov %rdx, -24(%rbp)\n    mov %rdx, 16(%rax)\n    mov %rdx, 24(%rax)\n    mov 0x28(%rcx), %rdx\n    mov %rdx, 0x28(%rax)\n    mov 0x30(%rcx), %rdx\n    mov %rdx, 0x30(%rax)\n    mov 0x38(%rcx), %rdx\n    mov %rdx, 0x38(%rax)\n    movq $0x0, 0x20(%rax)\n    movq $0x0, 0x40(%rax)\n    movq $0x0, 0x48(%rax)\n    cmpq $0x0, -24(%rbp)\n    jle .Ltclone_{id}_done\n    mov -24(%rbp), %rdi\n    shl $4, %rdi\n    call malloc@PLT\n    mov %rax, -48(%rbp)\n    mov -16(%rbp), %rcx\n    mov %rax, 0x20(%rcx)\n    mov -8(%rbp), %rcx\n    mov 0x48(%rcx), %rdx\n    test %rdx, %rdx\n    je .Ltclone_{id}_no_buckets\n    mov %rdx, -72(%rbp)\n    mov %rdx, %rdi\n    shl $2, %rdi\n    call malloc@PLT\n    mov -16(%rbp), %rcx\n    mov %rax, 0x40(%rcx)\n    mov -72(%rbp), %rdx\n    mov %rdx, 0x48(%rcx)\n    mov %rax, %rdi\n    mov -8(%rbp), %rcx\n    mov 0x40(%rcx), %rsi\n    mov -72(%rbp), %rdx\n    shl $2, %rdx\n    call memcpy@PLT\n.Ltclone_{id}_no_buckets:\n    movq $0x0, -32(%rbp)\n.Ltclone_{id}_loop:\n    mov -32(%rbp), %rax\n    cmp -24(%rbp), %rax\n    jge .Ltclone_{id}_done\n    mov -8(%rbp), %rcx\n    mov 0x20(%rcx), %rdx\n    mov -32(%rbp), %rax\n    shl $4, %rax\n    add %rax, %rdx\n    mov %rdx, -56(%rbp)\n    mov -48(%rbp), %rdx\n    mov -32(%rbp), %rax\n    shl $4, %rax\n    add %rax, %rdx\n    mov %rdx, -64(%rbp)\n"
+            "vtype_t{id}_clone:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x50, %rsp\n    mov %rdi, -8(%rbp)\n    incq vice_mget_epoch(%rip)\n    mov $0x50, %rdi\n    leaq vops_t{id}(%rip), %rsi\n    call vice_obj_new\n    mov %rax, -16(%rbp)\n    mov -8(%rbp), %rcx\n    mov 0x10(%rcx), %rdx\n    mov %rdx, -24(%rbp)\n    mov %rdx, 16(%rax)\n    mov %rdx, 24(%rax)\n    mov 0x28(%rcx), %rdx\n    mov %rdx, 0x28(%rax)\n    mov 0x30(%rcx), %rdx\n    mov %rdx, 0x30(%rax)\n    mov 0x38(%rcx), %rdx\n    mov %rdx, 0x38(%rax)\n    movq $0x0, 0x20(%rax)\n    movq $0x0, 0x40(%rax)\n    movq $0x0, 0x48(%rax)\n    cmpq $0x0, -24(%rbp)\n    jle .Ltclone_{id}_done\n    mov -24(%rbp), %rdi\n    shl $4, %rdi\n    call malloc@PLT\n    mov %rax, -48(%rbp)\n    mov -16(%rbp), %rcx\n    mov %rax, 0x20(%rcx)\n    mov -8(%rbp), %rcx\n    mov 0x48(%rcx), %rdx\n    test %rdx, %rdx\n    je .Ltclone_{id}_no_buckets\n    mov %rdx, -72(%rbp)\n    mov %rdx, %rdi\n    shl $2, %rdi\n    call malloc@PLT\n    mov -16(%rbp), %rcx\n    mov %rax, 0x40(%rcx)\n    mov -72(%rbp), %rdx\n    mov %rdx, 0x48(%rcx)\n    mov %rax, %rdi\n    mov -8(%rbp), %rcx\n    mov 0x40(%rcx), %rsi\n    mov -72(%rbp), %rdx\n    shl $2, %rdx\n    call memcpy@PLT\n.Ltclone_{id}_no_buckets:\n    movq $0x0, -32(%rbp)\n.Ltclone_{id}_loop:\n    mov -32(%rbp), %rax\n    cmp -24(%rbp), %rax\n    jge .Ltclone_{id}_done\n    mov -8(%rbp), %rcx\n    mov 0x20(%rcx), %rdx\n    mov -32(%rbp), %rax\n    shl $4, %rax\n    add %rax, %rdx\n    mov %rdx, -56(%rbp)\n    mov -48(%rbp), %rdx\n    mov -32(%rbp), %rax\n    shl $4, %rax\n    add %rax, %rdx\n    mov %rdx, -64(%rbp)\n"
         );
         let _ = writeln!(s, "    mov -56(%rbp), %rax\n    mov (%rax), %rcx");
         if is_owned(k) {
