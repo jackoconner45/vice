@@ -1072,6 +1072,102 @@ fn early_return_asm(e_in: &Emitter, f: &IrFunc, blocks: &[BasicBlock], slab: &st
     format!("{cmp_asm}{j} .L{slab}_pro\n{ret_asm}.L{slab}_pro:\n")
 }
 
+fn sd_singleton_drops(f: &IrFunc, layouts: &Layouts) -> Vec<i64> {
+    let nb = f.blocks.len();
+    let mut marks = vec![-1i64; nb];
+    let mut preds = vec![0i64; nb];
+    for bi in 0..nb {
+        match &f.blocks[bi].terminator {
+            Some(Terminator::Jmp(tgt)) => {
+                if *tgt < nb { preds[*tgt] += 1; }
+            }
+            Some(Terminator::Br { then_block, else_block, .. }) => {
+                if *then_block < nb { preds[*then_block] += 1; }
+                if *else_block < nb { preds[*else_block] += 1; }
+            }
+            _ => {}
+        }
+    }
+    for b2 in 0..nb {
+        if let Some(Terminator::Br { cond, then_block, else_block }) = &f.blocks[b2].terminator {
+            let cond = *cond;
+            let then_block = *then_block;
+            let else_block = *else_block;
+            let mut is_eq = false;
+            let mut is_ne = false;
+            let mut lhs = Slot(0);
+            let mut rhs = Slot(0);
+            for inst in &f.blocks[b2].instructions {
+                if let Inst::Binary { dst, op, lhs: l, rhs: r, .. } = inst {
+                    if *dst == cond {
+                        match op {
+                            BinOp::Eq => { is_eq = true; lhs = *l; rhs = *r; }
+                            BinOp::Ne => { is_ne = true; lhs = *l; rhs = *r; }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            if is_eq || is_ne {
+                let mut l_tag = false;
+                let mut r_tag = false;
+                let mut l_const = false;
+                let mut r_const = false;
+                let mut l_val = 0i64;
+                let mut r_val = 0i64;
+                let mut tag_obj: Option<Slot> = None;
+                for inst in &f.blocks[b2].instructions {
+                    match inst {
+                        Inst::LoadTag { dst, obj } => {
+                            if *dst == lhs { l_tag = true; tag_obj = Some(*obj); }
+                            if *dst == rhs { r_tag = true; tag_obj = Some(*obj); }
+                        }
+                        Inst::ConstInt { dst, val } => {
+                            if *dst == lhs { l_const = true; l_val = *val; }
+                            if *dst == rhs { r_const = true; r_val = *val; }
+                        }
+                        _ => {}
+                    }
+                }
+                let mut unit = -1i64;
+                let mut have = false;
+                if l_tag && r_const { unit = r_val; have = true; }
+                if r_tag && l_const { unit = l_val; have = true; }
+                if have && r_tag != l_tag {
+                    if let Some(obj) = tag_obj {
+                        let mut unit_ok = false;
+                        if let Ty::Enum(nm, ta) = &f.slots[obj.idx()] {
+                            if let Some((unit_idx, _, _)) = layouts.enum_tagless_info(nm, ta) {
+                                if unit_idx as i64 == unit { unit_ok = true; }
+                            }
+                        }
+                        if unit_ok {
+                            let target = if is_eq { then_block } else { else_block };
+                            if target != b2 && target < nb && preds[target] == 1 {
+                                let mut ti = 0usize;
+                                let mut scanning = true;
+                                while ti < f.blocks[target].instructions.len() && scanning {
+                                    match &f.blocks[target].instructions[ti] {
+                                        Inst::Drop { slot } => {
+                                            if *slot == obj {
+                                                marks[target] = ti as i64;
+                                                scanning = false;
+                                            }
+                                        }
+                                        _ => { scanning = false; }
+                                    }
+                                    ti += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    marks
+}
+
 struct Emitter<'a> {
     prog: &'a IrProgram,
     src: &'a str,
@@ -1597,6 +1693,7 @@ impl<'a> Emitter<'a> {
             }
         }
         let memo_ok = memo_eligible(f);
+        let drop_marks = sd_singleton_drops(f, &self.prog.layouts);
         let slot_regs = assign_slot_regs(f, &slots, &weights);
         let mut reg_count = 0i64;
         for rr in &slot_regs {
@@ -2386,6 +2483,12 @@ impl<'a> Emitter<'a> {
                             }
                             ii2 += 1;
                             handled = true;
+                        }
+                    }
+                    Inst::Drop { slot: _ } => {
+                        if ii2 as i64 == drop_marks[bi2] {
+                            handled = true;
+                            ii2 += 1;
                         }
                     }
                     _ => {}

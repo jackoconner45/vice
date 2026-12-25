@@ -1580,6 +1580,178 @@ fn memo_eligible(f: IrFunc) -> i64 {
     }
     return 1;
 }
+fn sd_singleton_drops(f: IrFunc, layouts: Layouts) -> Vec<i64> {
+    let nb = len(f.blocks);
+    var marks: Vec<i64> = Vec::new();
+    var mi = 0;
+    while (mi<nb) {
+        push(marks, - 1);
+        mi = mi + 1;
+    }
+    var preds: Vec<i64> = Vec::new();
+    var pi = 0;
+    while (pi<nb) {
+        push(preds, 0);
+        pi = pi + 1;
+    }
+    var bi = 0;
+    while (bi<nb) {
+        let term = f.blocks[bi].terminator;
+        match (term) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(tgt) => {
+                        preds[tgt] = preds[tgt] + 1;
+                    }
+                    Terminator::Br(br) => {
+                        preds[br.then_block] = preds[br.then_block] + 1;
+                        preds[br.else_block] = preds[br.else_block] + 1;
+                    }
+                    _ => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+        bi = bi + 1;
+    }
+    var b2 = 0;
+    while (b2<nb) {
+        let term2 = f.blocks[b2].terminator;
+        match (term2) {
+            Option::Some(t2) => {
+                match (t2) {
+                    Terminator::Br(br2) => {
+                        let cond = br2.cond;
+                        var is_eq = false;
+                        var is_ne = false;
+                        var lhs =- 1;
+                        var rhs =- 1;
+                        let ins = f.blocks[b2].instructions;
+                        var ii = 0;
+                        while (ii<len(ins)) {
+                            match (ins[ii]) {
+                                Inst::Binary(b) => {
+                                    if (b.dst == cond) {
+                                        match (b.op) {
+                                            BinOp::Eq => {
+                                                is_eq = true;
+                                                lhs = b.lhs;
+                                                rhs = b.rhs;
+                                            }
+                                            BinOp::Ne => {
+                                                is_ne = true;
+                                                lhs = b.lhs;
+                                                rhs = b.rhs;
+                                            }
+                                            _ => {
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => {
+                                }
+                            }
+                            ii = ii + 1;
+                        }
+                        if (is_eq || is_ne) {
+                            var l_tag = false;
+                            var r_tag = false;
+                            var l_const = false;
+                            var r_const = false;
+                            var l_val = 0;
+                            var r_val = 0;
+                            var tag_obj =- 1;
+                            ii = 0;
+                            while (ii<len(ins)) {
+                                match (ins[ii]) {
+                                    Inst::LoadTag(lt) => {
+                                        if (lt.dst == lhs) {
+                                            l_tag = true;
+                                            tag_obj = lt.obj;
+                                        }
+                                        if (lt.dst == rhs) {
+                                            r_tag = true;
+                                            tag_obj = lt.obj;
+                                        }
+                                    }
+                                    Inst::ConstInt(ci) => {
+                                        if (ci.dst == lhs) {
+                                            l_const = true;
+                                            l_val = ci.val;
+                                        }
+                                        if (ci.dst == rhs) {
+                                            r_const = true;
+                                            r_val = ci.val;
+                                        }
+                                    }
+                                    _ => {
+                                    }
+                                }
+                                ii = ii + 1;
+                            }
+                            var unit =- 1;
+                            var have = false;
+                            if (l_tag && r_const) {
+                                unit = r_val;
+                                have = true;
+                            }
+                            if (r_tag && l_const) {
+                                unit = l_val;
+                                have = true;
+                            }
+                            if (have && tag_obj >= 0 && r_tag != l_tag) {
+                                var unit_ok = false;
+                                match (f.slots[tag_obj]) {
+                                    Ty::Enum(nm, ta) => {
+                                        let tl = layouts_tagless_info(layouts, nm, ta);
+                                        if (tl.has && tl.unit_idx == unit) {
+                                            unit_ok = true;
+                                        }
+                                    }
+                                    _ => {
+                                    }
+                                }
+                                if (unit_ok) {
+                                    var target = br2.else_block;
+                                    if (is_eq) {
+                                        target = br2.then_block;
+                                    }
+                                    if (target != b2 && target >= 0 && target<nb && preds[target] == 1) {
+                                        let tins = f.blocks[target].instructions;
+                                        var ti = 0;
+                                        var scanning = true;
+                                        while (ti<len(tins) && scanning) {
+                                            match (tins[ti]) {
+                                                Inst::Drop(s) => {
+                                                    if (s == tag_obj) {
+                                                        marks[target] = ti;
+                                                        scanning = false;
+                                                    }
+                                                }
+                                                _ => {
+                                                    scanning = false;
+                                                }
+                                            }
+                                            ti = ti + 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+        b2 = b2 + 1;
+    }
+    return marks;
+}
 fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     var e = e_in;
     let slots = f.slots;
@@ -1800,6 +1972,7 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         ti0 = ti0 + 1;
     }
     let memo_ok = memo_eligible(f);
+    let drop_marks = sd_singleton_drops(f, e.prog.layouts);
     let slot_regs = assign_slot_regs(f, slots, weights);
     var reg_count = 0;
     var rci = 0;
@@ -2810,6 +2983,12 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                             ii2 = ii2 + 1;
                             handled = true;
                         }
+                    }
+                }
+                Inst::Drop(s) => {
+                    if (ii2 == drop_marks[bi2]) {
+                        ii2 = ii2 + 1;
+                        handled = true;
                     }
                 }
                 _ => {
