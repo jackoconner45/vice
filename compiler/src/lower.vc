@@ -3374,7 +3374,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     }
                 }
             }
-            let u = 4;
+            var u = 4;
             var argexpr =- 1;
             var recv_in =- 1;
             var recv_out =- 1;
@@ -3511,6 +3511,11 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     }
                 }
                 if (ok) {
+                    if (!is_owned(elem_ty) && limit_val >= 8 && limit_val <= 9223372036854775807 - 7) {
+                        u = 8;
+                    }
+                }
+                if (ok) {
                     let base_arg = len(slots);
                     var elem_owned = 0;
                     if (is_owned(elem_ty)) {
@@ -3606,8 +3611,12 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         kk = kk + 1;
                     }
                     var empty_borrow: Vec<i64> = Vec::new();
+                    var pcallee = "__vec_push4";
+                    if (u == 8) {
+                        pcallee = "__vec_push8";
+                    }
                     push(uins, Inst::Call(IrCall {
-                        dst: vec_out, callee: "__vec_push4", args: cargs, borrow_args: empty_borrow, ret_ty: Ty::Vec(elem_ty), span: sp
+                        dst: vec_out, callee: pcallee, args: cargs, borrow_args: empty_borrow, ret_ty: Ty::Vec(elem_ty), span: sp
                     }));
                     push(uins, Inst::Mov(IrMov {
                         dst: recv_in, src: vec_out

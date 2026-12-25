@@ -3977,35 +3977,38 @@ impl<'a> Emitter<'a> {
         } else {
             24
         };
-        let mut s = format!("movq %r11,%rax
-addq ${},%r11
-movq $1,(%rax)
-", size,);
+        let mut s = "movq $1,(%r11)\n".to_string();
         if has_ops {
             s.push_str(&format!("leaq {ops}(%rip),%rsi
-mov %rsi,8(%rax)
+mov %rsi,8(%r11)
 "));
         }
         if tl.is_none() {
-            s.push_str(&format!("movq ${variant_idx},{tagoff}(%rax)
+            s.push_str(&format!("movq ${variant_idx},{tagoff}(%r11)
 "));
         }
         for (i, a) in args.iter().enumerate() {
             let off = base + 8 * i as i64;
             let arid = self.slot_reg(*a);
             if arid >= 0 {
-                s.push_str(&format!("movq {}, {}(%rax)
+                s.push_str(&format!("movq {}, {}(%r11)
 ", Self::phys_reg(arid), off));
             } else {
                 s.push_str(&format!(
                     "movq {}(%rsp), %rcx
-movq %rcx, {}(%rax)
+movq %rcx, {}(%r11)
 ",
                     self.off_strs[a.idx()], off
                 ));
             }
         }
-        s.push_str(&self.fg(dst, 1));
+        let arid = self.slot_reg(dst);
+        if arid >= 0 {
+            s.push_str(&format!("movq %r11, {}\n", Self::phys_reg(arid)));
+        } else {
+            s.push_str(&format!("movq %r11, {}(%rsp)\n", self.off_strs[dst.idx()]));
+        }
+        s.push_str(&format!("addq ${size},%r11\n"));
         s
     }
 
@@ -4211,7 +4214,10 @@ movq %rcx, {}(%rax)
                         let s = format!("movq vice_mgv_{suffix}(%rip), %rax\n{}", self.fg(c.dst, 1));
                         self.text.push_str(&s);
                     }
-                } else if c.callee == "__vec_push4" && c.args.len() == 5 {
+                } else if (c.callee == "__vec_push4" && c.args.len() == 5)
+                    || (c.callee == "__vec_push8" && c.args.len() == 9)
+                {
+                    let argc = c.args.len() - 1;
                     let elem = match self.cur_slots[c.args[0].idx()].clone() {
                         Ty::Vec(e) => (*e).clone(),
                         _ => Ty::I64,
@@ -4220,10 +4226,10 @@ movq %rcx, {}(%rax)
                     let slow = self.next_label("vp4_slow");
                     let done = self.next_label("vp4_done");
                     let mut fast = format!(
-                        "{}cmpq   $0x1,(%rdi);jne {slow}\nmov    0x10(%rdi),%rcx;lea    4(%rcx),%r9;cmp    0x18(%rdi),%r9;jg {slow}\nmov    0x20(%rdi),%r10\n",
+                        "{}cmpq   $0x1,(%rdi);jne {slow}\nmov    0x10(%rdi),%rcx;lea    {argc}(%rcx),%r9;cmp    0x18(%rdi),%r9;jg {slow}\nmov    0x20(%rdi),%r10\n",
                         self.slot_load_reg(c.args[0], "%rdi")
                     );
-                    for ak in 0..4usize {
+                    for ak in 0..argc {
                         let asl = c.args[1 + ak];
                         let ard = self.slot_reg(asl);
                         let off = if ak == 0 { String::new() } else { format!("{}", ak * 8) };
@@ -4245,15 +4251,31 @@ movq %rcx, {}(%rax)
                         "mov    %r9,0x10(%rdi);mov    %rdi,%rax\n{}{done}:\n",
                         self.fg(c.dst, 1)
                     ));
-                    let slow_s = format!(
-                        "{slow}:;{}{}{}{}{}leaq vops_t{elem_id}(%rip), %r9\ncall vice_vec_push4\n{}jmp {done}\n",
-                        self.slot_load_reg(c.args[0], "%rdi"),
-                        self.slot_load_reg(c.args[1], "%rsi"),
-                        self.slot_load_reg(c.args[2], "%rdx"),
-                        self.slot_load_reg(c.args[3], "%rcx"),
-                        self.slot_load_reg(c.args[4], "%r8"),
-                        self.fg(c.dst, 1)
-                    );
+                    let slow_s = if argc == 4 {
+                        format!(
+                            "{slow}:;{}{}{}{}{}leaq vops_t{elem_id}(%rip), %r9\ncall vice_vec_push4\n{}jmp {done}\n",
+                            self.slot_load_reg(c.args[0], "%rdi"),
+                            self.slot_load_reg(c.args[1], "%rsi"),
+                            self.slot_load_reg(c.args[2], "%rdx"),
+                            self.slot_load_reg(c.args[3], "%rcx"),
+                            self.slot_load_reg(c.args[4], "%r8"),
+                            self.fg(c.dst, 1)
+                        )
+                    } else {
+                        format!(
+                            "{slow}:;{}{}{}{}{}leaq vops_t{elem_id}(%rip), %r9\n{}{}{}{}call vice_vec_push8\nadd $32,%rsp\n{}jmp {done}\n",
+                            self.slot_load_reg(c.args[0], "%rdi"),
+                            self.slot_load_reg(c.args[1], "%rsi"),
+                            self.slot_load_reg(c.args[2], "%rdx"),
+                            self.slot_load_reg(c.args[3], "%rcx"),
+                            self.slot_load_reg(c.args[4], "%r8"),
+                            self.slot_push_at(c.args[8], 0),
+                            self.slot_push_at(c.args[7], 8),
+                            self.slot_push_at(c.args[6], 16),
+                            self.slot_push_at(c.args[5], 24),
+                            self.fg(c.dst, 1)
+                        )
+                    };
                     self.text.push_str(&fast);
                     self.stubs.push_str(&slow_s);
                 } else if is_builtin_fn(&c.callee) {
@@ -6457,6 +6479,7 @@ ret
 
 vice_vec_push4:;cmpq $1,(%rdi);jne .vpush4_slow;mov 0x10(%rdi),%rax;lea 4(%rax),%r10;cmp 0x18(%rdi),%r10;jg .vpush4_slow;mov 0x20(%rdi),%r11;mov %rsi,(%r11,%rax,8);mov %rdx,8(%r11,%rax,8);mov %rcx,16(%r11,%rax,8);mov %r8,24(%r11,%rax,8);mov %r10,0x10(%rdi);mov %rdi,%rax;ret
 .vpush4_slow:;push %rbp;mov %rsp,%rbp;push %rbx;push %r12;push %r13;push %r14;push %r15;push %r9;mov %rdi,%rbx;mov %rsi,%r12;mov %rdx,%r13;mov %rcx,%r14;mov %r8,%r15;mov %rbx,%rdi;mov %r12,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;mov %rbx,%rdi;mov %r13,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;mov %rbx,%rdi;mov %r14,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;mov %rbx,%rdi;mov %r15,%rsi;mov -0x30(%rbp),%rdx;call vice_vec_push;mov %rax,%rbx;pop %r9;pop %r15;pop %r14;pop %r13;pop %r12;pop %rbx;pop %rbp;ret
+vice_vec_push8:;push %rbx;mov %r9,%rbx;call vice_vec_push4;mov %rax,%rdi;mov 16(%rsp),%rsi;mov 24(%rsp),%rdx;mov 32(%rsp),%rcx;mov 40(%rsp),%r8;mov %rbx,%r9;call vice_vec_push4;pop %rbx;ret
 vice_vec_push:;cmpq   $0x1,(%rdi);jne .Lvp_slow;mov    0x10(%rdi),%rcx;cmp    0x18(%rdi),%rcx;jge .Lvp_slow;mov    0x20(%rdi),%rdx;mov    %rsi,(%rdx,%rcx,8);inc    %rcx;mov    %rcx,0x10(%rdi);mov    %rdi,%rax;ret
 .Lvp_slow:;push   %rbp
 mov    %rsp,%rbp
@@ -7137,11 +7160,9 @@ mov %rdx,vice_mlk_idx(%rip)
 cmp %r13,(%rdx)
 jne .Lmgr_done
 mov %r13,%rcx
-shr $3,%rcx
-and $0x1fff,%rcx
-shl $5,%rcx
+and $0xfff8,%rcx
 lea vice_mget_cache(%rip),%r8
-add %rcx,%r8
+lea (%r8,%rcx,4),%r8
 mov %rbx,(%r8)
 mov %r13,8(%r8)
 mov %rdx,16(%r8)
@@ -7169,11 +7190,9 @@ leaq vice_hash_str(%rip), %rax
 cmpq %rax, 0x38(%rdi)
 jne .Lvmap_mg_slow
 vice_map_get_ss:;mov %rsi,%rax
-shr $3,%rax
-and $0x1fff,%rax
-shl $5,%rax
+and $0xfff8,%rax
 lea vice_mget_cache(%rip),%r8
-add %rax,%r8
+lea (%r8,%rax,4),%r8
 cmpq %rdi,(%r8)
 jne .Lvmap_mg_cmiss
 cmpq %rsi,8(%r8)
@@ -7341,11 +7360,9 @@ jmp .Lvmap_mg_fprobe
 .Lvmap_mg_ffound:;cmp %rsi,(%r9)
 jne .Lvmap_mg_fmlk
 mov %rsi,%rax
-shr $3,%rax
-and $0x1fff,%rax
-shl $5,%rax
+and $0xfff8,%rax
 lea vice_mget_cache(%rip),%r8
-add %rax,%r8
+lea (%r8,%rax,4),%r8
 mov -0x10(%rsp),%rcx
 mov %rcx,(%r8)
 mov %rsi,8(%r8)
