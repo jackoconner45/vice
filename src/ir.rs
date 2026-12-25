@@ -2128,6 +2128,13 @@ fn pure_scalar_inst(slots: &[Ty], inst: &Inst) -> bool {
                 && scalar_nonf64_slot(slots, *dst)
                 && scalar_nonf64_slot(slots, *src)
         }
+        Inst::Call { dst, callee, args, ret_ty, .. } => {
+            callee == "to_string"
+                && args.len() == 1
+                && slots[args[0].idx()] == Ty::I64
+                && *ret_ty == Ty::String
+                && slots[dst.idx()] == Ty::String
+        }
         _ => false,
     }
 }
@@ -2187,6 +2194,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             let mut argexpr = sentinel;
             let mut recv_in = sentinel;
             let mut recv_out = sentinel;
+            let mut elem_ty = Ty::Unit;
             if ok {
                 let bi = blocks[body].instructions.clone();
                 let nb = bi.len();
@@ -2247,7 +2255,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         ) = (&bi[pi], &bi[pi + 1])
                         {
                             if op == "push"
-                                && *recv_ty == Ty::Vec(Box::new(Ty::I64))
+                                && matches!(recv_ty, Ty::Vec(e) if **e != Ty::Unit)
                                 && *ret_ty == Ty::Unit
                                 && args.len() == 1
                                 && *mdst == *rin
@@ -2258,6 +2266,9 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                                 recv_in = *rin;
                                 recv_out = *rout;
                                 argexpr = args[0];
+                                if let Ty::Vec(e) = recv_ty {
+                                    elem_ty = (**e).clone();
+                                }
                             }
                         }
                         pi += 1;
@@ -2270,6 +2281,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     if recv_in == sentinel || recv_out == sentinel || argexpr == sentinel {
                         ok = false;
                     }
+                    let mut call_count = 0usize;
                     for (j, inst) in bi.iter().enumerate() {
                         if j == pidx || j == pidx + 1 {
                             continue;
@@ -2277,6 +2289,15 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         if !pure_scalar_inst(&slots, inst) {
                             ok = false;
                         }
+                        if let Inst::Call { dst, .. } = inst {
+                            call_count += 1;
+                            if *dst != argexpr {
+                                ok = false;
+                            }
+                        }
+                    }
+                    if call_count > 1 {
+                        ok = false;
                     }
                 }
                 if ok {
@@ -2289,9 +2310,9 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     if ci >= slots.len() || slots[ci] != Ty::I64
                         || li >= slots.len() || slots[li] != Ty::I64
                         || qi >= slots.len() || slots[qi] != Ty::Bool
-                        || ai >= slots.len() || slots[ai] != Ty::I64
-                        || ri >= slots.len() || slots[ri] != Ty::Vec(Box::new(Ty::I64))
-                        || ro >= slots.len() || slots[ro] != Ty::Vec(Box::new(Ty::I64))
+                        || ai >= slots.len() || slots[ai] != elem_ty
+                        || ri >= slots.len() || slots[ri] != Ty::Vec(Box::new(elem_ty.clone()))
+                        || ro >= slots.len() || slots[ro] != Ty::Vec(Box::new(elem_ty.clone()))
                     {
                         ok = false;
                     }
@@ -2299,10 +2320,10 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 if ok {
                     let base_arg = slots.len() as i64;
                     for _ in 0..u {
-                        slots.push(Ty::I64);
+                        slots.push(elem_ty.clone());
                     }
                     let vec_out = (base_arg + u) as u32;
-                    slots.push(Ty::Vec(Box::new(Ty::I64)));
+                    slots.push(Ty::Vec(Box::new(elem_ty.clone())));
                     let base_arg_slots: Vec<Slot> = (0..u).map(|k| Slot((base_arg + k) as u32)).collect();
                     let bi_slots = bi.clone();
                     let check_id = blocks.len();
@@ -2359,9 +2380,9 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     }
                     uins.push(Inst::Call {
                         dst: Slot(vec_out),
-                        callee: "__vec_push4_i64".to_string(),
+                        callee: "__vec_push4".to_string(),
                         args: cargs,
-                        ret_ty: Ty::Vec(Box::new(Ty::I64)),
+                        ret_ty: Ty::Vec(Box::new(elem_ty.clone())),
                         span: sp,
                     });
                     uins.push(Inst::Mov { dst: recv_in, src: Slot(vec_out) });

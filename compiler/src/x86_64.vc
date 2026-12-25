@@ -4847,12 +4847,19 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             e = emit_binary(e, b.dst, b.op, b.lhs, b.rhs, b.operand_ty, b.span, e.cur_tids[b.lhs]);
         }
         Inst::Call(c) => {
-            if (c.callee == "__vec_push4_i64" && len(c.args) == 5) {
-                let el = e_ops_label(e, Ty::I64);
-                e = el.e;
-                let eops = el.val;
-                let s = slot_load_reg(e, c.args[0], "%rdi") + slot_load_reg(e, c.args[1], "%rsi") + slot_load_reg(e, c.args[2], "%rdx") + slot_load_reg(e, c.args[3], "%rcx") + slot_load_reg(e, c.args[4], "%r8") + "leaq " + eops + "(%rip), %r9\ncall vice_vec_push4_i64\n" + fgs[c.dst * 8 + 1];
-                e = e_push_text(e, s);
+            if (c.callee == "__vec_push4" && len(c.args) == 5) {
+                let vty = e.cur_slots[c.args[0]];
+                match (vty) {
+                    Ty::Vec(elem) => {
+                        let el = e_ops_label(e, elem);
+                        e = el.e;
+                        let eops = el.val;
+                        let s = slot_load_reg(e, c.args[0], "%rdi") + slot_load_reg(e, c.args[1], "%rsi") + slot_load_reg(e, c.args[2], "%rdx") + slot_load_reg(e, c.args[3], "%rcx") + slot_load_reg(e, c.args[4], "%r8") + "leaq " + eops + "(%rip), %r9\ncall vice_vec_push4\n" + fgs[c.dst * 8 + 1];
+                        e = e_push_text(e, s);
+                    }
+                    _ => {
+                    }
+                }
             } else if (is_builtin_fn(c.callee)) {
                 e = emit_builtin_call(e, c.dst, c.callee, c.args, c.ret_ty, c.span, e.cur_tids[c.dst]);
             } else {

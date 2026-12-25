@@ -1,6 +1,6 @@
 use ast::{BinOp, Block, CallExpr, Capture, EnumPattern, Expr, ExprKind, Field, Func, IfStmt, Item, MatchArm, MatchStmt, Param, ParamMode, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam, UnOp, param_mode_code};
 use diag::{Span};
-use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrDup, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrUnpackStruct, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, layouts_tagless_info, owned_flags};
+use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrDup, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrUnpackStruct, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, layouts_tagless_info, owned_flags, is_owned};
 use ownership::{ownership_pass};
 use tyutil::{is_mutating_builtin};
 use verify::{run_ir_verifier};
@@ -3231,6 +3231,15 @@ fn pure_scalar_inst(slots: Vec<Ty>, inst: Inst) -> bool {
             }
             return false;
         }
+        Inst::Call(cc) => {
+            if (cc.callee == "to_string" && len(cc.args) == 1 && cc.ret_ty == Ty::String) {
+                let a0 = cc.args[0];
+                if (a0 >= 0 && a0<len(slots) && slots[a0] == Ty::I64 && slots[cc.dst] == Ty::String) {
+                    return true;
+                }
+            }
+            return false;
+        }
         _ => {
             return false;
         }
@@ -3325,6 +3334,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             var recv_in =- 1;
             var recv_out =- 1;
             var pidx =- 1;
+            var elem_ty = Ty::Unit;
             if (ok) {
                 let bi = blocks[body].instructions;
                 let nb = len(bi);
@@ -3391,12 +3401,21 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                             Inst::MutCall(mc) => {
                                 match (b) {
                                     Inst::Mov(mv) => {
-                                        if (mc.op == "push" && is_vec_i64_ty(mc.recv_ty) && mc.ret_ty == Ty::Unit && len(mc.args) == 1 && mv.dst == mc.recv_in && mv.src == mc.recv_out) {
-                                            found = found + 1;
-                                            pidx = pi;
-                                            recv_in = mc.recv_in;
-                                            recv_out = mc.recv_out;
-                                            argexpr = mc.args[0];
+                                        if (mc.op == "push" && mc.ret_ty == Ty::Unit && len(mc.args) == 1 && mv.dst == mc.recv_in && mv.src == mc.recv_out) {
+                                            match (mc.recv_ty) {
+                                                Ty::Vec(velem) => {
+                                                    if (velem != Ty::Unit) {
+                                                        found = found + 1;
+                                                        pidx = pi;
+                                                        recv_in = mc.recv_in;
+                                                        recv_out = mc.recv_out;
+                                                        argexpr = mc.args[0];
+                                                        elem_ty = velem;
+                                                    }
+                                                }
+                                                _ => {
+                                                }
+                                            }
                                         }
                                     }
                                     _ => {
@@ -3417,31 +3436,50 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         ok = false;
                     }
                     var j = 0;
+                    var call_count = 0;
                     while (j<nb && ok) {
                         if (j != pidx && j != pidx + 1) {
                             if (!pure_scalar_inst(slots, bi[j])) {
                                 ok = false;
+                            } else {
+                                match (bi[j]) {
+                                    Inst::Call(cc2) => {
+                                        call_count = call_count + 1;
+                                        if (cc2.dst != argexpr) {
+                                            ok = false;
+                                        }
+                                    }
+                                    _ => {
+                                    }
+                                }
                             }
                         }
                         j = j + 1;
                     }
+                    if (call_count> 1) {
+                        ok = false;
+                    }
                 }
                 if (ok) {
-                    if (counter<0 || counter >= len(slots) || slots[counter] != Ty::I64 || limit_slot<0 || limit_slot >= len(slots) || slots[limit_slot] != Ty::I64 || cond_slot<0 || cond_slot >= len(slots) || slots[cond_slot] != Ty::Bool || argexpr<0 || argexpr >= len(slots) || slots[argexpr] != Ty::I64 || recv_in<0 || recv_in >= len(slots) || !is_vec_i64_ty(slots[recv_in]) || recv_out<0 || recv_out >= len(slots) || !is_vec_i64_ty(slots[recv_out])) {
+                    if (counter<0 || counter >= len(slots) || slots[counter] != Ty::I64 || limit_slot<0 || limit_slot >= len(slots) || slots[limit_slot] != Ty::I64 || cond_slot<0 || cond_slot >= len(slots) || slots[cond_slot] != Ty::Bool || argexpr<0 || argexpr >= len(slots) || slots[argexpr] != elem_ty || recv_in<0 || recv_in >= len(slots) || slots[recv_in] != Ty::Vec(elem_ty) || recv_out<0 || recv_out >= len(slots) || slots[recv_out] != Ty::Vec(elem_ty)) {
                         ok = false;
                     }
                 }
                 if (ok) {
                     let base_arg = len(slots);
+                    var elem_owned = 0;
+                    if (is_owned(elem_ty)) {
+                        elem_owned = 1;
+                    }
                     var q = 0;
                     while (q<u) {
-                        push(slots, Ty::I64);
-                        push(owned, 0);
+                        push(slots, elem_ty);
+                        push(owned, elem_owned);
                         push(borrowed, 0);
                         q = q + 1;
                     }
                     let vec_out = base_arg + u;
-                    push(slots, Ty::Vec(Ty::I64));
+                    push(slots, Ty::Vec(elem_ty));
                     push(owned, 1);
                     push(borrowed, 0);
                     let check_id = len(blocks);
@@ -3524,7 +3562,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     }
                     var empty_borrow: Vec<i64> = Vec::new();
                     push(uins, Inst::Call(IrCall {
-                        dst: vec_out, callee: "__vec_push4_i64", args: cargs, borrow_args: empty_borrow, ret_ty: Ty::Vec(Ty::I64), span: sp
+                        dst: vec_out, callee: "__vec_push4", args: cargs, borrow_args: empty_borrow, ret_ty: Ty::Vec(elem_ty), span: sp
                     }));
                     push(uins, Inst::Mov(IrMov {
                         dst: recv_in, src: vec_out
