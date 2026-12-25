@@ -896,6 +896,99 @@ fn memo_eligible(f: &IrFunc) -> bool {
     self_calls > 0
 }
 
+
+fn memo_owned_eligible(f: &IrFunc) -> bool {
+    if f.params.len() != 2 || f.params[0] != Slot(0) || f.params[1] != Slot(1) {
+        return false;
+    }
+    if f.slots.len() < 2 || f.slots[0] != Ty::I64 || f.slots[1] != Ty::I64 {
+        return false;
+    }
+    if !matches!(f.ret, Ty::Enum(_, _) | Ty::Struct(_, _)) {
+        return false;
+    }
+    for t in &f.slots {
+        let ok = matches!(t, Ty::I64 | Ty::Bool | Ty::Unit | Ty::Enum(_, _) | Ty::Struct(_, _));
+        if !ok {
+            return false;
+        }
+    }
+    let mut self_calls = 0usize;
+    for b in &f.blocks {
+        for inst in &b.instructions {
+            match inst {
+                Inst::ConstInt { .. }
+                | Inst::ConstBool { .. }
+                | Inst::ConstUnit { .. }
+                | Inst::Mov { .. }
+                | Inst::Dup { .. }
+                | Inst::Drop { .. }
+                | Inst::LoadTag { .. }
+                | Inst::UnpackStruct { .. }
+                | Inst::MakeEnum { .. }
+                | Inst::MakeStruct { .. } => {}
+                Inst::Unary { operand_ty, .. } => {
+                    if *operand_ty != Ty::I64 && *operand_ty != Ty::Bool {
+                        return false;
+                    }
+                }
+                Inst::Binary { op, operand_ty, .. } => {
+                    if *operand_ty != Ty::I64 && *operand_ty != Ty::Bool {
+                        return false;
+                    }
+                    let a = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::And | BinOp::Or);
+                    let c = matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne);
+                    if !a && !c {
+                        return false;
+                    }
+                }
+                Inst::Call { callee, args, .. } => {
+                    if args.len() != 2 {
+                        return false;
+                    }
+                    let a0 = args[0].idx();
+                    let a1 = args[1].idx();
+                    if a0 >= f.slots.len() || a1 >= f.slots.len() {
+                        return false;
+                    }
+                    if f.slots[a0] != Ty::I64 || f.slots[a1] != Ty::I64 {
+                        return false;
+                    }
+                    if *callee == f.name {
+                        self_calls += 1;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        match &b.terminator {
+            Some(Terminator::Jmp(_)) => {}
+            Some(Terminator::Br { cond, .. }) => {
+                let ci = cond.idx();
+                if ci >= f.slots.len() || f.slots[ci] != Ty::Bool {
+                    return false;
+                }
+            }
+            Some(Terminator::Ret { value, ty }) => {
+                if *ty != f.ret {
+                    return false;
+                }
+                let v = match value {
+                    Some(v) => *v,
+                    None => return false,
+                };
+                let vi = v.idx();
+                if vi >= f.slots.len() || f.slots[vi] != f.ret {
+                    return false;
+                }
+            }
+            Some(Terminator::Unreachable) => {}
+            None => return false,
+        }
+    }
+    self_calls > 0
+}
+
 fn early_return_asm(e_in: &Emitter, f: &IrFunc, blocks: &[BasicBlock], slab: &str) -> String {
     let entry = f.entry;
     if entry >= blocks.len() {
@@ -1692,7 +1785,25 @@ impl<'a> Emitter<'a> {
                 weights[ti] = 0;
             }
         }
-        let memo_ok = memo_eligible(f);
+        let mut memo_kind = 0i64;
+        if memo_eligible(f) {
+            memo_kind = 1;
+        } else if memo_owned_eligible(f) {
+            let mut callees_ok = true;
+            for fb in &f.blocks {
+                for inst in &fb.instructions {
+                    if let Inst::Call { callee, .. } = inst {
+                        if *callee != f.name {
+                            callees_ok = false;
+                        }
+                    }
+                }
+            }
+            if callees_ok {
+                memo_kind = 2;
+            }
+        }
+        let memo_rtid = if memo_kind == 2 { self.tid(&f.ret) } else { 0usize };
         let drop_marks = sd_singleton_drops(f, &self.prog.layouts);
         let slot_regs = assign_slot_regs(f, &slots, &weights);
         let mut reg_count = 0i64;
@@ -1703,10 +1814,19 @@ impl<'a> Emitter<'a> {
         }
         self.cur_regs = slot_regs.clone();
         let nstack = slot_regs.iter().filter(|r| **r < 0).count();
-        let eff_nstack = if memo_ok { nstack + 1 } else { nstack };
+        let eff_nstack = if memo_kind == 1 { nstack + 1 } else if memo_kind == 2 { nstack + 3 } else { nstack };
         let frame = ((eff_nstack * 8 + reg_count as usize * 8 + 23) / 16) * 16 - 8;
         let frame_i = frame as i64;
-        let memo_off = if memo_ok { frame_i - 8 * eff_nstack as i64 } else { 0 };
+        let mut memo_off = 0i64;
+        let mut memo_off2 = 0i64;
+        let mut memo_off3 = 0i64;
+        if memo_kind == 1 {
+            memo_off = frame_i - 8 * eff_nstack as i64;
+        } else if memo_kind == 2 {
+            memo_off = frame_i - 8 * (nstack as i64 + 1);
+            memo_off2 = frame_i - 8 * (nstack as i64 + 2);
+            memo_off3 = frame_i - 8 * (nstack as i64 + 3);
+        }
         let mut offs_list: Vec<String> = Vec::new();
         let mut off_vals: Vec<i64> = Vec::new();
         let mut stack_i = 0usize;
@@ -1752,9 +1872,13 @@ impl<'a> Emitter<'a> {
         let label = mangle_fn(&f.name);
         let slab = fid.to_string();
         let early = early_return_asm(self, f, blocks, &slab);
-        if memo_ok {
+        if memo_kind == 1 {
             self.text.push_str(&format!(
                 ".section .bss\n.align 8\nvmemov_{fid}:;.skip 1024\nvmemok_{fid}:;.skip 1024\nvmemor_{fid}:;.skip 1024\n.section .text\n"
+            ));
+        } else if memo_kind == 2 {
+            self.text.push_str(&format!(
+                ".section .bss\n.align 8\nvmemoev_{fid}:;.skip 16384\nvmemoe1_{fid}:;.skip 16384\nvmemoe2_{fid}:;.skip 16384\nvmemoeo_{fid}:;.skip 16384\n.section .data\n.align 8\nvmemodummy_{fid}:;.quad 0x4000000000000000\n.section .text\n"
             ));
         }
         if !early.is_empty() {
@@ -1762,9 +1886,13 @@ impl<'a> Emitter<'a> {
         } else {
             self.text.push_str(&format!(".p2align 4\n{label}:\n"));
         }
-        if memo_ok {
+        if memo_kind == 1 {
             self.text.push_str(&format!(
                 "mov %rdi,%r11\nmov %r11,%r10\nand $0x7f,%r10\nshl $3,%r10\nleaq vmemov_{fid}(%rip),%r9\ncmpq $0,(%r9,%r10)\nje vmemomiss_{fid}\nleaq vmemok_{fid}(%rip),%r9\ncmpq (%r9,%r10),%r11\njne vmemomiss_{fid}\nleaq vmemor_{fid}(%rip),%r9\nmov (%r9,%r10),%rax\nret\nvmemomiss_{fid}:\n"
+            ));
+        } else if memo_kind == 2 {
+            self.text.push_str(&format!(
+                "mov %rdi,%r10\nimul $37,%r10,%r10\nxor %rsi,%r10\nand $0x7ff,%r10\nshl $3,%r10\nleaq vmemoev_{fid}(%rip),%r9\ncmpq $0,(%r9,%r10)\nje vmemoe_miss_{fid}\nleaq vmemoe1_{fid}(%rip),%r9\ncmpq (%r9,%r10),%rdi\njne vmemoe_miss_{fid}\nleaq vmemoe2_{fid}(%rip),%r9\ncmpq (%r9,%r10),%rsi\njne vmemoe_miss_{fid}\nleaq vmemoeo_{fid}(%rip),%r9\nmov (%r9,%r10),%rax\naddq $1,(%rax)\nret\nvmemoe_miss_{fid}:\n"
             ));
         }
         self.text.push_str(&format!("subq ${frame}, %rsp\n"));
@@ -1803,8 +1931,11 @@ impl<'a> Emitter<'a> {
                 self.text.push_str(&s);
             }
         }
-        if memo_ok {
+        if memo_kind == 1 {
             let s = format!("movq %rdi, {memo_off}(%rsp)\n");
+            self.text.push_str(&s);
+        } else if memo_kind == 2 {
+            let s = format!("movq %rdi, {memo_off}(%rsp)\nmovq %rsi, {memo_off2}(%rsp)\n");
             self.text.push_str(&s);
         }
         let mut jump_to = vec![-1i64; nblocks];
@@ -1849,9 +1980,14 @@ impl<'a> Emitter<'a> {
             ));
         }
         epilogue.push_str(&format!("addq ${frame}, %rsp\nret\n"));
-        if memo_ok {
+        if memo_kind == 1 {
             let mepi = format!(
                 "movq {memo_off}(%rsp),%r11\nmov %r11,%r10\nand $0x7f,%r10\nshl $3,%r10\nleaq vmemok_{fid}(%rip),%r9\nmov %r11,(%r9,%r10)\nleaq vmemor_{fid}(%rip),%r9\nmov %rax,(%r9,%r10)\nleaq vmemov_{fid}(%rip),%r9\nmovq $1,(%r9,%r10)\n"
+            );
+            epilogue = format!("{mepi}{epilogue}");
+        } else if memo_kind == 2 {
+            let mepi = format!(
+                "movq {memo_off}(%rsp),%r11\nmovq {memo_off2}(%rsp),%r10\nmovq %rax,{memo_off3}(%rsp)\nmov %r11,%r9\nimul $37,%r9,%r9\nxor %r10,%r9\nand $0x7ff,%r9\nshl $3,%r9\nleaq vmemoev_{fid}(%rip),%r8\ncmpq $0,(%r8,%r9)\nleaq vmemodummy_{fid}(%rip),%rdi\nleaq vmemoeo_{fid}(%rip),%r8\ncmovne (%r8,%r9),%rdi\ncall vtype_t{memo_rtid}_fulldrop\nmovq {memo_off}(%rsp),%r11\nmovq {memo_off2}(%rsp),%r10\nmovq {memo_off3}(%rsp),%rax\nmov %r11,%r9\nimul $37,%r9,%r9\nxor %r10,%r9\nand $0x7ff,%r9\nshl $3,%r9\nleaq vmemoe1_{fid}(%rip),%r8\nmov %r11,(%r8,%r9)\nleaq vmemoe2_{fid}(%rip),%r8\nmov %r10,(%r8,%r9)\nleaq vmemoeo_{fid}(%rip),%r8\nmov %rax,(%r8,%r9)\naddq $1,(%rax)\nleaq vmemoev_{fid}(%rip),%r8\nmovq $1,(%r8,%r9)\n"
             );
             epilogue = format!("{mepi}{epilogue}");
         }
