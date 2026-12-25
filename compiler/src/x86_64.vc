@@ -2122,6 +2122,43 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         }
         ji = ji + 1;
     }
+    var loop_headers: Vec<i64> = Vec::new();
+    var lhi = 0;
+    while (lhi<nblocks) {
+        push(loop_headers, 0);
+        lhi = lhi + 1;
+    }
+    lhi = 0;
+    while (lhi<nblocks) {
+        let lb = blocks[lhi];
+        match (lb.terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(target) => {
+                        let rt = resolve_jmp(target, jump_to);
+                        if (rt >= 0 && rt <= lhi && rt<nblocks) {
+                            loop_headers[rt] = 1;
+                        }
+                    }
+                    Terminator::Br(br) => {
+                        let t1 = resolve_jmp(br.then_block, jump_to);
+                        let t2 = resolve_jmp(br.else_block, jump_to);
+                        if (t1 >= 0 && t1 <= lhi && t1<nblocks) {
+                            loop_headers[t1] = 1;
+                        }
+                        if (t2 >= 0 && t2 <= lhi && t2<nblocks) {
+                            loop_headers[t2] = 1;
+                        }
+                    }
+                    _ => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+        lhi = lhi + 1;
+    }
     let order = trace_block_order(blocks, f.entry, jump_to);
     var epilogue = "";
     var eri = 0;
@@ -2144,7 +2181,11 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         if (ord_i + 1<len(order)) {
             nextb = order[ord_i + 1];
         }
-        e = e_push_text(e, ".L" + slab + "_b" + dec_str(e, bi2) + ":\n");
+        var bprefix = "";
+        if (bi2 != f.entry && loop_headers[bi2] != 0 && ord_i> 0) {
+            bprefix = ".p2align 4\n";
+        }
+        e = e_push_text(e, bprefix + ".L" + slab + "_b" + dec_str(e, bi2) + ":\n");
         let insts2 = b2.instructions;
         let nins2 = len(insts2);
         var ii2 = 0;
@@ -4680,7 +4721,8 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
             } else {
                 e = e_push_text(e, fgs[c.dst * 8 + 4]);
             }
-            e = e_push_text(e, "jmp " + done + "\n" + err + ":;call " + stub + "\n" + done + ":\n");
+            e = e_push_text(e, done + ":\n");
+            e = e_push_stub(e, err + ":;call " + stub + "\njmp " + done + "\n");
         }
         Inst::StoreIndex(c) => {
             let eops = "vops_t" + dec_str(e, e.cur_tids[c.value]);
@@ -5114,9 +5156,10 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                 if (!same_loc) {
                     fast_out = store_reg_slot(e, "%rdi", recv_out);
                 }
-                fast = fast + val_store + fast_out + unit_out + "jmp    " + done + "\n";
-                var slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + unit_out + done + ":\n";
-                e = e_push_text(e, fast + slow_s);
+                fast = fast + val_store + fast_out + unit_out + done + ":\n";
+                e = e_push_text(e, fast);
+                var slow_s = slow + ":;" + fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";leaq " + eops + "(%rip), %rcx;leaq " + stub + "(%rip), %r8;call vice_vec_set\n" + fgs[recv_out * 8 + 1] + unit_out + "jmp " + done + "\n";
+                e = e_push_stub(e, slow_s);
                 return e;
             }
             _ => {

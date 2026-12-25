@@ -1815,6 +1815,30 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
+        let mut loop_headers = vec![false; nblocks];
+        for (lhi, lb) in blocks.iter().enumerate() {
+            if let Some(t) = &lb.terminator {
+                match t {
+                    Terminator::Jmp(target) => {
+                        let rt = resolve_jmp(*target as i64, &jump_to);
+                        if rt >= 0 && rt <= lhi as i64 && rt < nblocks as i64 {
+                            loop_headers[rt as usize] = true;
+                        }
+                    }
+                    Terminator::Br { then_block, else_block, .. } => {
+                        let t1 = resolve_jmp(*then_block as i64, &jump_to);
+                        let t2 = resolve_jmp(*else_block as i64, &jump_to);
+                        if t1 >= 0 && t1 <= lhi as i64 && t1 < nblocks as i64 {
+                            loop_headers[t1 as usize] = true;
+                        }
+                        if t2 >= 0 && t2 <= lhi as i64 && t2 < nblocks as i64 {
+                            loop_headers[t2 as usize] = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         let order = trace_block_order(blocks, f.entry, &jump_to);
         let mut epilogue = String::new();
         for eri in 0..reg_count {
@@ -1835,6 +1859,9 @@ impl<'a> Emitter<'a> {
             let bi2 = *bindex;
             let b2 = &blocks[bi2];
             let nextb: i64 = if oi + 1 < order.len() { order[oi + 1] as i64 } else { -1 };
+            if bi2 != f.entry && loop_headers[bi2] && oi > 0 {
+                self.text.push_str(".p2align 4\n");
+            }
             self.text.push_str(&format!(".L{slab}_b{bi2}:\n"));
             let insts2 = &b2.instructions;
             let nins2 = insts2.len();
@@ -3968,8 +3995,8 @@ impl<'a> Emitter<'a> {
                     let s = self.fg(*dst, 4);
                     self.text.push_str(&s);
                 }
-                let s2 = format!("jmp {done}\n{err}:;call {stub}\n{done}:\n");
-                self.text.push_str(&s2);
+                self.text.push_str(&format!("{done}:\n"));
+                self.stubs.push_str(&format!("{err}:;call {stub}\njmp {done}\n"));
                 let _ = elem_ty;
             }
             Inst::StoreIndex { dst, obj, index, elem_ty, is_vec, value, span } => {
@@ -4344,16 +4371,16 @@ impl<'a> Emitter<'a> {
                 } else {
                     store_reg_slot(self, "%rdi", recv_out)
                 };
-                fast.push_str(&format!("{val_store}{fast_out}{unit_out}jmp    {done}\n"));
+                fast.push_str(&format!("{val_store}{fast_out}{unit_out}{done}:\n"));
+                self.text.push_str(&fast);
                 let slow_s = format!(
-                    "{slow}:;{}{};{};leaq {eops}(%rip), %rcx;leaq {stub}(%rip), %r8;call vice_vec_set\n{}{unit_out}{done}:\n",
+                    "{slow}:;{}{};{};leaq {eops}(%rip), %rcx;leaq {stub}(%rip), %r8;call vice_vec_set\n{}{unit_out}jmp {done}\n",
                     self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(args[1], 6),
                     self.fg(recv_out, 1)
                 );
-                self.text.push_str(&fast);
-                self.text.push_str(&slow_s);
+                self.stubs.push_str(&slow_s);
             }
             ("clear", Ty::Vec(elem)) => {
                 let eops = {
@@ -5860,9 +5887,7 @@ test   %rcx,%rcx
 jne    .Lvmap_mi_cap_double
 mov    $0x4,%rcx
 jmp    .Lvmap_mi_cap_have
-.Lvmap_mi_cap_double:;lea    0x1(%rcx),%rdx
-shr    $1,%rdx
-add    %rdx,%rcx
+.Lvmap_mi_cap_double:;shl    $1,%rcx
 .Lvmap_mi_cap_have:;mov    %rcx,-0x68(%rbp)
 mov    0x20(%rbx),%rdi
 mov    %rcx,%rsi
