@@ -6358,7 +6358,46 @@ movq   $0x0,0x48(%rax)
 leave
 ret
 
-vice_map_insert:;push   %rbp
+vice_map_insert:
+cmpq $1,(%rdi)
+jne .Lvmap_mi_slow
+mov vice_mlk_map(%rip),%rax
+cmp %rax,%rdi
+jne .Lvmap_mi_slow
+mov vice_mlk_idx(%rip),%rcx
+shl $4,%rcx
+add 0x20(%rdi),%rcx
+cmp (%rcx),%rsi
+jne .Lvmap_mi_slow
+mov 0x30(%rdi),%rax
+mov 0x8(%rax),%rax
+test %rax,%rax
+jne .Lvmap_mi_slow
+mov 0x28(%rdi),%rax
+mov 0x8(%rax),%rax
+test %rax,%rax
+jne .Lvmap_mi_fast_drop
+mov %rdx,0x8(%rcx)
+movq $0,vice_mlk_map(%rip)
+mov %rdi,%rax
+ret
+.Lvmap_mi_fast_drop:
+push %rbx
+push %r12
+push %r13
+mov %rdi,%rbx
+mov %rdx,%r12
+mov %rcx,%r13
+mov %rsi,%rdi
+call *%rax
+mov %r12,0x8(%r13)
+movq $0,vice_mlk_map(%rip)
+mov %rbx,%rax
+pop %r13
+pop %r12
+pop %rbx
+ret
+.Lvmap_mi_slow:;push %rbp
 mov    %rsp,%rbp
 push   %rbx
 push   %r12
