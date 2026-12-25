@@ -1453,6 +1453,133 @@ fn early_return_asm(e_in: Emitter, f: IrFunc, blocks: Vec<BasicBlock>, slab: Str
     }
     return cmp_asm + j + " .L" + slab + "_pro\n" + ret_asm + ".L" + slab + "_pro:\n";
 }
+fn memo_eligible(f: IrFunc) -> i64 {
+    let params = f.params;
+    if (len(params) != 1 || params[0] != 0) {
+        return 0;
+    }
+    let slots = f.slots;
+    if (len(slots)<1 || slots[0] != Ty::I64 || f.ret != Ty::I64) {
+        return 0;
+    }
+    var si = 0;
+    while (si<len(slots)) {
+        match (slots[si]) {
+            Ty::I64 => {
+            }
+            Ty::Bool => {
+            }
+            Ty::Unit => {
+            }
+            _ => {
+                return 0;
+            }
+        }
+        si = si + 1;
+    }
+    let blocks = f.blocks;
+    var self_calls = 0;
+    var bi = 0;
+    while (bi<len(blocks)) {
+        let ins = blocks[bi].instructions;
+        var ii = 0;
+        while (ii<len(ins)) {
+            match (ins[ii]) {
+                Inst::ConstInt(c) => {
+                    if (c.dst == 0) {
+                        return 0;
+                    }
+                }
+                Inst::ConstBool(c) => {
+                    if (c.dst == 0) {
+                        return 0;
+                    }
+                }
+                Inst::ConstUnit(d) => {
+                    if (d == 0) {
+                        return 0;
+                    }
+                }
+                Inst::Mov(m) => {
+                    if (m.dst == 0) {
+                        return 0;
+                    }
+                }
+                Inst::Unary(u) => {
+                    if (u.dst == 0 ||(u.operand_ty != Ty::I64 && u.operand_ty != Ty::Bool)) {
+                        return 0;
+                    }
+                }
+                Inst::Binary(b) => {
+                    if (b.dst == 0 ||(b.operand_ty != Ty::I64 && b.operand_ty != Ty::Bool)) {
+                        return 0;
+                    }
+                    var ok = false;
+                    if (b.op == BinOp::Add || b.op == BinOp::Sub || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or) {
+                        ok = true;
+                    } else if (is_cmp_binop(b.op)) {
+                        ok = true;
+                    }
+                    if (!ok) {
+                        return 0;
+                    }
+                }
+                Inst::Call(c) => {
+                    if (c.callee != f.name || c.ret_ty != Ty::I64 || len(c.args) != 1 || c.dst == 0) {
+                        return 0;
+                    }
+                    let aa = c.args[0];
+                    if (aa<0 || aa >= len(slots) || slots[aa] != Ty::I64) {
+                        return 0;
+                    }
+                    self_calls = self_calls + 1;
+                }
+                _ => {
+                    return 0;
+                }
+            }
+            ii = ii + 1;
+        }
+        match (blocks[bi].terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(_) => {
+                    }
+                    Terminator::Br(br) => {
+                        if (br.cond<0 || br.cond >= len(slots) || slots[br.cond] != Ty::Bool) {
+                            return 0;
+                        }
+                    }
+                    Terminator::Ret(rt) => {
+                        if (rt.ty != Ty::I64) {
+                            return 0;
+                        }
+                        match (rt.value) {
+                            Option::Some(v) => {
+                                if (v<0 || v >= len(slots) || slots[v] != Ty::I64) {
+                                    return 0;
+                                }
+                            }
+                            Option::None => {
+                                return 0;
+                            }
+                        }
+                    }
+                    Terminator::Unreachable => {
+                    }
+                }
+            }
+            Option::None => {
+                return 0;
+            }
+        }
+        bi = bi + 1;
+    }
+    if (self_calls == 0) {
+        return 0;
+    }
+    return 1;
+}
 fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     var e = e_in;
     let slots = f.slots;
@@ -1672,6 +1799,7 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         }
         ti0 = ti0 + 1;
     }
+    let memo_ok = memo_eligible(f);
     let slot_regs = assign_slot_regs(f, slots, weights);
     var reg_count = 0;
     var rci = 0;
@@ -1691,7 +1819,15 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         }
         sci = sci + 1;
     }
-    let frame =((nstack * 8 + reg_count * 8 + 23) / 16) * 16 - 8;
+    var eff_nstack = nstack;
+    if (memo_ok != 0) {
+        eff_nstack = nstack + 1;
+    }
+    let frame =((eff_nstack * 8 + reg_count * 8 + 23) / 16) * 16 - 8;
+    var memo_off = 0;
+    if (memo_ok != 0) {
+        memo_off = frame - 8 * eff_nstack;
+    }
     var offs_list: Vec<String> = Vec::new();
     var off_vals: Vec<i64> = Vec::new();
     var stack_i = 0;
@@ -1744,10 +1880,19 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     e = mlr.e;
     let slab = dec_str(e, fid);
     let early = early_return_asm(e, f, blocks, slab);
+    if (memo_ok != 0) {
+        let mfid = dec_str(e, fid);
+        e = e_push_text(e, ".section .bss\n.align 8\nvmemov_" + mfid + ":;.skip 1024\nvmemok_" + mfid + ":;.skip 1024\nvmemor_" + mfid + ":;.skip 1024\n.section .text\n");
+    }
     if (len(early)> 0) {
         e = e_push_text(e, ".p2align 4\n" + label + ":\n" + early);
     } else {
         e = e_push_text(e, ".p2align 4\n" + label + ":\n");
+    }
+    if (memo_ok != 0) {
+        let mfid2 = dec_str(e, fid);
+        let mchk = "mov %rdi,%r11\nmov %r11,%r10\nand $0x7f,%r10\nshl $3,%r10\nleaq vmemov_" + mfid2 + "(%rip),%r9\ncmpq $0,(%r9,%r10)\nje vmemomiss_" + mfid2 + "\nleaq vmemok_" + mfid2 + "(%rip),%r9\ncmpq (%r9,%r10),%r11\njne vmemomiss_" + mfid2 + "\nleaq vmemor_" + mfid2 + "(%rip),%r9\nmov (%r9,%r10),%rax\nret\nvmemomiss_" + mfid2 + ":\n";
+        e = e_push_text(e, mchk);
     }
     e = e_push_text(e, "subq $" + dec_str(e, frame) + ", %rsp\n");
     var ri = 0;
@@ -1774,6 +1919,9 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
             e = e_push_text(e, "movq " + dec_str(e, src_off) + "(%rsp), %rax;" + fg[slot * 8 + 1]);
         }
         i = i + 1;
+    }
+    if (memo_ok != 0) {
+        e = e_push_text(e, "movq %rdi, " + dec_str(e, memo_off) + "(%rsp)\n");
     }
     var jump_to: Vec<i64> = Vec::new();
     var ji = 0;
@@ -1810,6 +1958,11 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         eri = eri + 1;
     }
     epilogue = epilogue + "addq $" + dec_str(e, frame) + ", %rsp\nret\n";
+    if (memo_ok != 0) {
+        let mfid3 = dec_str(e, fid);
+        let mepi = "movq " + dec_str(e, memo_off) + "(%rsp),%r11\nmov %r11,%r10\nand $0x7f,%r10\nshl $3,%r10\nleaq vmemok_" + mfid3 + "(%rip),%r9\nmov %r11,(%r9,%r10)\nleaq vmemor_" + mfid3 + "(%rip),%r9\nmov %rax,(%r9,%r10)\nleaq vmemov_" + mfid3 + "(%rip),%r9\nmovq $1,(%r9,%r10)\n";
+        epilogue = mepi + epilogue;
+    }
     var ord_i = 0;
     while (ord_i<len(order)) {
         let bi2 = order[ord_i];

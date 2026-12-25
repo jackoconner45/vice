@@ -814,6 +814,88 @@ fn early_ret_asm(
     String::new()
 }
 
+
+fn memo_eligible(f: &IrFunc) -> bool {
+    if f.params.len() != 1 || f.params[0] != Slot(0) {
+        return false;
+    }
+    if f.slots.len() < 1 || f.slots[0] != Ty::I64 || f.ret != Ty::I64 {
+        return false;
+    }
+    for t in &f.slots {
+        match t {
+            Ty::I64 | Ty::Bool | Ty::Unit => {}
+            _ => return false,
+        }
+    }
+    let mut self_calls = 0usize;
+    for b in &f.blocks {
+        for inst in &b.instructions {
+            match inst {
+                Inst::ConstInt { dst, .. }
+                | Inst::ConstBool { dst, .. }
+                | Inst::ConstUnit { dst, .. }
+                | Inst::Mov { dst, .. } => {
+                    if dst.idx() == 0 {
+                        return false;
+                    }
+                }
+                Inst::Unary { dst, operand_ty, .. } => {
+                    if dst.idx() == 0 || (*operand_ty != Ty::I64 && *operand_ty != Ty::Bool) {
+                        return false;
+                    }
+                }
+                Inst::Binary { dst, op, operand_ty, .. } => {
+                    if dst.idx() == 0 || (*operand_ty != Ty::I64 && *operand_ty != Ty::Bool) {
+                        return false;
+                    }
+                    let ok = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::And | BinOp::Or)
+                        || is_cmp_binop(*op);
+                    if !ok {
+                        return false;
+                    }
+                }
+                Inst::Call { dst, callee, args, ret_ty, .. } => {
+                    if *callee != f.name || *ret_ty != Ty::I64 || args.len() != 1 || dst.idx() == 0 {
+                        return false;
+                    }
+                    let aa = args[0].idx();
+                    if aa >= f.slots.len() || f.slots[aa] != Ty::I64 {
+                        return false;
+                    }
+                    self_calls += 1;
+                }
+                _ => return false,
+            }
+        }
+        match &b.terminator {
+            Some(Terminator::Jmp(_)) => {}
+            Some(Terminator::Br { cond, .. }) => {
+                let ci = cond.idx();
+                if ci >= f.slots.len() || f.slots[ci] != Ty::Bool {
+                    return false;
+                }
+            }
+            Some(Terminator::Ret { value, ty }) => {
+                if *ty != Ty::I64 {
+                    return false;
+                }
+                let v = match value {
+                    Some(v) => *v,
+                    None => return false,
+                };
+                let vi = v.idx();
+                if vi >= f.slots.len() || f.slots[vi] != Ty::I64 {
+                    return false;
+                }
+            }
+            Some(Terminator::Unreachable) => {}
+            None => return false,
+        }
+    }
+    self_calls > 0
+}
+
 fn early_return_asm(e_in: &Emitter, f: &IrFunc, blocks: &[BasicBlock], slab: &str) -> String {
     let entry = f.entry;
     if entry >= blocks.len() {
@@ -1514,6 +1596,7 @@ impl<'a> Emitter<'a> {
                 weights[ti] = 0;
             }
         }
+        let memo_ok = memo_eligible(f);
         let slot_regs = assign_slot_regs(f, &slots, &weights);
         let mut reg_count = 0i64;
         for rr in &slot_regs {
@@ -1523,8 +1606,10 @@ impl<'a> Emitter<'a> {
         }
         self.cur_regs = slot_regs.clone();
         let nstack = slot_regs.iter().filter(|r| **r < 0).count();
-        let frame = ((nstack * 8 + reg_count as usize * 8 + 23) / 16) * 16 - 8;
+        let eff_nstack = if memo_ok { nstack + 1 } else { nstack };
+        let frame = ((eff_nstack * 8 + reg_count as usize * 8 + 23) / 16) * 16 - 8;
         let frame_i = frame as i64;
+        let memo_off = if memo_ok { frame_i - 8 * eff_nstack as i64 } else { 0 };
         let mut offs_list: Vec<String> = Vec::new();
         let mut off_vals: Vec<i64> = Vec::new();
         let mut stack_i = 0usize;
@@ -1570,10 +1655,20 @@ impl<'a> Emitter<'a> {
         let label = mangle_fn(&f.name);
         let slab = fid.to_string();
         let early = early_return_asm(self, f, blocks, &slab);
+        if memo_ok {
+            self.text.push_str(&format!(
+                ".section .bss\n.align 8\nvmemov_{fid}:;.skip 1024\nvmemok_{fid}:;.skip 1024\nvmemor_{fid}:;.skip 1024\n.section .text\n"
+            ));
+        }
         if !early.is_empty() {
             self.text.push_str(&format!(".p2align 4\n{label}:\n{early}"));
         } else {
             self.text.push_str(&format!(".p2align 4\n{label}:\n"));
+        }
+        if memo_ok {
+            self.text.push_str(&format!(
+                "mov %rdi,%r11\nmov %r11,%r10\nand $0x7f,%r10\nshl $3,%r10\nleaq vmemov_{fid}(%rip),%r9\ncmpq $0,(%r9,%r10)\nje vmemomiss_{fid}\nleaq vmemok_{fid}(%rip),%r9\ncmpq (%r9,%r10),%r11\njne vmemomiss_{fid}\nleaq vmemor_{fid}(%rip),%r9\nmov (%r9,%r10),%rax\nret\nvmemomiss_{fid}:\n"
+            ));
         }
         self.text.push_str(&format!("subq ${frame}, %rsp\n"));
         for ri in 0..reg_count {
@@ -1611,6 +1706,10 @@ impl<'a> Emitter<'a> {
                 self.text.push_str(&s);
             }
         }
+        if memo_ok {
+            let s = format!("movq %rdi, {memo_off}(%rsp)\n");
+            self.text.push_str(&s);
+        }
         let mut jump_to = vec![-1i64; nblocks];
         for (ji, jb) in blocks.iter().enumerate() {
             if jb.instructions.is_empty() {
@@ -1629,6 +1728,12 @@ impl<'a> Emitter<'a> {
             ));
         }
         epilogue.push_str(&format!("addq ${frame}, %rsp\nret\n"));
+        if memo_ok {
+            let mepi = format!(
+                "movq {memo_off}(%rsp),%r11\nmov %r11,%r10\nand $0x7f,%r10\nshl $3,%r10\nleaq vmemok_{fid}(%rip),%r9\nmov %r11,(%r9,%r10)\nleaq vmemor_{fid}(%rip),%r9\nmov %rax,(%r9,%r10)\nleaq vmemov_{fid}(%rip),%r9\nmovq $1,(%r9,%r10)\n"
+            );
+            epilogue = format!("{mepi}{epilogue}");
+        }
         for (oi, bindex) in order.iter().enumerate() {
             let bi2 = *bindex;
             let b2 = &blocks[bi2];
