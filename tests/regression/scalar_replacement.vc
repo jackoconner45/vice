@@ -1,0 +1,58 @@
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+struct Mixed {
+    count: i64,
+    flag: bool,
+}
+
+struct Named {
+    name: String,
+    count: i64,
+}
+
+fn sum(p: Pair) -> i64 {
+    return p.a + p.b;
+}
+
+fn make_pair() -> Pair {
+    return Pair {
+        a: 3, b: 4
+    };
+}
+
+fn main() {
+    var p = Pair {
+        a: 1, b: 2
+    };
+    var q = p;
+    q.a = 9;
+    assert_eq(p.a, 1, "scalar replacement preserves copies");
+    assert_eq(q.a, 9, "scalar replacement field assignment");
+    assert_eq(sum(p), 3, "summary call consumes copied fields");
+
+    var total = 0;
+    for i in 0..100 {
+        var local = Pair {
+            a: i, b: 2
+        };
+        total = total + local.a + local.b;
+    }
+    assert_eq(total, 5150, "loop-local scalar replacement");
+
+    let escaped = make_pair();
+    assert_eq(sum(escaped), 7, "returned struct remains a value");
+
+    var mixed = Mixed {
+        count: 4, flag: true
+    };
+    assert(mixed.flag, "mixed scalar replacement flag");
+
+    let named = Named {
+        name: "kept", count: 2
+    };
+    print(named.name);
+    print(total);
+}
