@@ -4753,9 +4753,14 @@ impl<'a> Emitter<'a> {
                 );
                 self.text.push_str(&s);
             }
-            ("insert", Ty::Map(_, _)) => {
+            ("insert", Ty::Map(key_ty, val_ty)) => {
+                let insfn = if !is_owned(val_ty) && **key_ty == Ty::String {
+                    "vice_map_insert_ss"
+                } else {
+                    "vice_map_insert"
+                };
                 let s = format!(
-                    "{};{};{};call vice_map_insert\n{}{unit_out}",
+                    "{};{};{};call {insfn}\n{}{unit_out}",
                     self.fg(recv_in, 2),
                     self.fg(args[0], 5),
                     self.fg(args[1], 6),
@@ -6403,6 +6408,24 @@ movq   $0x0,0x48(%rax)
 leave
 ret
 
+vice_map_insert_ss:
+cmpq $1,(%rdi)
+jne .Lvmap_mi_slow
+mov vice_mlk_map(%rip),%rax
+cmp %rax,%rdi
+jne .Lvmap_mi_slow
+mov vice_mlk_idx(%rip),%rcx
+shl $4,%rcx
+add 0x20(%rdi),%rcx
+cmp (%rcx),%rsi
+jne .Lvmap_mi_slow
+btq $62,(%rsi)
+jc .Lvmap_mi_fast_nodrop
+mov 0x28(%rdi),%rax
+mov 0x8(%rax),%rax
+test %rax,%rax
+je .Lvmap_mi_fast_nodrop
+jmp .Lvmap_mi_fast_drop
 vice_map_insert:
 cmpq $1,(%rdi)
 jne .Lvmap_mi_slow

@@ -5650,8 +5650,12 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
     }
     if (op == "insert") {
         match (recv_ty) {
-            Ty::Map(_, _) => {
-                e = e_push_text(e, fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";call vice_map_insert\n" + fgs[recv_out * 8 + 1] + unit_out);
+            Ty::Map(key_ty, val_ty) => {
+                var insfn = "vice_map_insert";
+                if (!is_owned(val_ty) && key_ty == Ty::String) {
+                    insfn = "vice_map_insert_ss";
+                }
+                e = e_push_text(e, fgs[recv_in * 8 + 2] + fgs[args[0] * 8 + 5] + ";" + fgs[args[1] * 8 + 6] + ";call " + insfn + "\n" + fgs[recv_out * 8 + 1] + unit_out);
                 return e;
             }
             _ => {
