@@ -2939,7 +2939,7 @@ impl<'a> Emitter<'a> {
         let slow = self.next_label("mgraw_slow");
         let done = self.next_label("mgraw_done");
         let fast = format!(
-            "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_{suffix}(%rip)\nmov $1,%eax\n{}{done}:\n",
+            "{}{}mov %rsi,%rax\nand $0xfff8,%rax\nlea vice_mget_cache(%rip),%r8\nlea (%r8,%rax,4),%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_{suffix}(%rip)\nmov $1,%eax\n{}{done}:\n",
             self.slot_load_reg(map_s, "%rdi"),
             self.slot_load_reg(key_s, "%rsi"),
             self.fg(dst, 1)
@@ -2966,7 +2966,7 @@ impl<'a> Emitter<'a> {
             String::new()
         };
         let fast = format!(
-            "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_{suffix}(%rip)\n{fast_tail}",
+            "{}{}mov %rsi,%rax\nand $0xfff8,%rax\nlea vice_mget_cache(%rip),%r8\nlea (%r8,%rax,4),%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_{suffix}(%rip)\n{fast_tail}",
             self.slot_load_reg(map_s, "%rdi"),
             self.slot_load_reg(key_s, "%rsi")
         );
@@ -4850,7 +4850,7 @@ movq %rcx, {}(%r11)
                             let slow = self.next_label("mgss_slow");
                             let done = self.next_label("mgss_done");
                             let fast = format!(
-                                "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmovq vice_free_lists+0x18(%rip),%rax\ntest %rax,%rax;je {slow}\nmov (%rax),%rcx\nmovq %rcx,vice_free_lists+0x18(%rip)\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%r11\nmovq $1,(%rax)\nlea {opt_ops}(%rip),%rdx\nmov %rdx,0x8(%rax)\nmov %r11,0x10(%rax)\n{}{done}:\n",
+                                "{}{}mov %rsi,%rax\nand $0xfff8,%rax\nlea vice_mget_cache(%rip),%r8\nlea (%r8,%rax,4),%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmovq vice_free_lists+0x18(%rip),%rax\ntest %rax,%rax;je {slow}\nmov (%rax),%rcx\nmovq %rcx,vice_free_lists+0x18(%rip)\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%r11\nmovq $1,(%rax)\nlea {opt_ops}(%rip),%rdx\nmov %rdx,0x8(%rax)\nmov %r11,0x10(%rax)\n{}{done}:\n",
                                 self.slot_load_reg(args[0], "%rdi"),
                                 self.slot_load_reg(args[1], "%rsi"),
                                 self.fg(dst, 1)

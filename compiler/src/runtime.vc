@@ -131,8 +131,8 @@ fn emit_runtime(e_in: Emitter) -> Emitter {
         ss = ss + 1;
     }
     push(small_parts, ".section .bss\n.align 8\nvice_mlk_map:;.zero 8\nvice_mlk_idx:;.zero 8\nvice_mget_epoch:;.zero 8\nvice_mget_cache:;.zero 262144\n.section .text\n");
-    rt = rt + join(small_parts, "");
     rt = rt + "\n.section .rodata\n.align 2\nvice_digits2:;.asciz \"00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899\"\n.section .text\n";
+    rt = rt + join(small_parts, "");
     e = e_push_text(e, rt);
     return e;
 }

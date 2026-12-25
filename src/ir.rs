@@ -2216,7 +2216,7 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     ok = false;
                 }
             }
-            let u = 4i64;
+            let mut u = 4i64;
             let mut argexpr = sentinel;
             let mut recv_in = sentinel;
             let mut recv_out = sentinel;
@@ -2343,6 +2343,9 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                         ok = false;
                     }
                 }
+                if ok && !is_owned(&elem_ty) && limit_val >= 8 && limit_val <= i64::MAX - 7 {
+                    u = 8;
+                }
                 if ok {
                     let base_arg = slots.len() as i64;
                     for _ in 0..u {
@@ -2404,9 +2407,10 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     for k in 0..u as usize {
                         cargs.push(base_arg_slots[k]);
                     }
+                    let pcallee = if u == 8 { "__vec_push8" } else { "__vec_push4" };
                     uins.push(Inst::Call {
                         dst: Slot(vec_out),
-                        callee: "__vec_push4".to_string(),
+                        callee: pcallee.to_string(),
                         args: cargs,
                         ret_ty: Ty::Vec(Box::new(elem_ty.clone())),
                         span: sp,
