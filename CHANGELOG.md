@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Further execution and memory optimizations: constant-bound, affine, modular and push-fill loops unroll with cloned per-iteration slots and batched vector pushes; enum construction batches bump allocation; signed division/remainder strength reduction covers Mersenne divisors; a sixth callee-saved register, direct boolean branches, set-to-load forwarding and consuming-destructure fast paths shorten code; vector growth uses aligned hugepage buffers and specialized drops; string map lookup/insert and raw get-match fusion share an epoch-validated entry cache; integer formatting, small-string interning and string join use fixed-digit and unrolled fast paths. The frozen stage0 baseline was refreshed to match ([native decision](docs/decisions/native.md#stage0-baseline-update-for-execution-and-memory-optimization-pass)).
+
 - Recorded optimizer experiment outcomes for agent-ergonomics §4.2: loop-invariant
   hoisting, canonical-loop bounds-check elimination, and general small-function
   inlining/`#[inline]` were measured as regressions and removed; scalar

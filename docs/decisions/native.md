@@ -115,6 +115,31 @@ behavior, the `stage0-freeze` tag moved to the refresh commit and the pin in
 verification pass. Future baseline changes still require the
 [approval process](../development/self-hosting.md#changing-the-baseline).
 
+## Stage0 baseline update for execution and memory optimization pass
+
+**Accepted for v0.7.** The optimization pass changed emitted instructions,
+runtime helpers and ownership fast paths: constant-bound simple loops,
+affine recurrences, guarded modular/Mersenne loops and push-fill loops are
+unrolled with cloned per-iteration slots and batched inline vector pushes
+(`push4` for owned elements, `push8` for scalars); straight-line enum
+construction batches bump allocation through the pool cursor; signed
+constant division and remainder use strength reduction and Mersenne folding;
+a sixth callee-saved register, direct boolean/compare branches, set-to-load
+forwarding and consuming-destructure fast paths shorten hot code; large
+vectors use aligned hugepage-backed buffers with tuned growth thresholds,
+specialized fast drops and cached free heads; string-key map lookup, insert
+and raw get-match fusion use an epoch-validated entry-pointer cache; and
+string formatting/join paths use fixed-digit conversion, interned small
+string tables and unrolled short-part copies. Because these change emitted
+instructions and generated runtime helpers for the compiler source, frozen
+stage0 was refreshed in the same approved update. `src/backend.rs` and
+`src/ir.rs` implement the same codegen, lowering and runtime behavior; the
+`stage0-freeze` tag moved to the refresh commit and the pin in
+`scripts/fetch_stage0.sh` was updated. The full bootstrap fixpoint
+(`stage1 == stage2 == stage3`), conformance, differential parity and full
+verification pass. Future baseline changes still require the
+[approval process](../development/self-hosting.md#changing-the-baseline).
+
 ## Self-hosting
 
 **Accepted in v0.5.** Keep Rust stage0 frozen for offline bootstrap and
