@@ -4284,7 +4284,7 @@ impl<'a> Emitter<'a> {
                         "%rcx".to_string()
                     };
                     let s = format!(
-                        "test   {ix},{ix};js {err};cmp    0x10({ob}),{ix};jge {err}\n"
+                        "cmp    0x10({ob}),{ix};jae {err}\n"
                     );
                     self.text.push_str(&s);
                     if *is_vec {
@@ -4300,7 +4300,7 @@ impl<'a> Emitter<'a> {
                     }
                 } else {
                     let s = format!(
-                        "{}{};test   %rcx,%rcx;js {err};cmp    0x10(%rax),%rcx;jge {err}\n",
+                        "{}{};cmp    0x10(%rax),%rcx;jae {err}\n",
                         self.fg(*obj, 0),
                         self.fg(*index, 3)
                     );
@@ -4705,7 +4705,7 @@ impl<'a> Emitter<'a> {
                     format!("{};", self.fg(args[0], 3))
                 };
                 let mut fast = format!(
-                    "{pre}cmpq   $1,({base});jne {slow}\n{pre_ix}test   {ix},{ix};js {slow}\ncmp    0x10({base}),{ix};jge {slow}\nmov    0x20({base}),%r8\n"
+                    "{pre}cmpq   $1,({base});jne {slow}\n{pre_ix}cmp    0x10({base}),{ix};jae {slow}\nmov    0x20({base}),%r8\n"
                 );
                 if is_owned(elem) {
                     fast.push_str(&format!("mov    (%r8,{ix},8),%rax\ncmpq   $1,(%rax);je {slow}\nsubq   $1,(%rax)\n"));
@@ -5317,8 +5317,8 @@ sub    $0x20,%rsp
 mov    %rdi,-0x8(%rbp)
 mov    %rsi,-0x10(%rbp)
 mov    %rdx,-0x18(%rbp)
-test   %rsi,%rsi;js .Lba_fail;mov    0x8(%rdi),%rcx
-cmp    %rcx,%rsi;jge .Lba_fail;mov    -0x8(%rbp),%rax
+mov    0x8(%rdi),%rcx
+cmp    %rcx,%rsi;jae .Lba_fail;mov    -0x8(%rbp),%rax
 mov    -0x10(%rbp),%rcx
 movzbl 0x10(%rax,%rcx,1),%eax
 mov    %rax,-0x20(%rbp)
@@ -6006,8 +6006,8 @@ sub    $0x30,%rsp
 mov    %rdi,-0x8(%rbp)
 mov    %rsi,-0x10(%rbp)
 mov    %rdx,-0x18(%rbp)
-test   %rsi,%rsi;js .Lvg_none;mov    0x10(%rdi),%rcx
-cmp    %rcx,%rsi;jge .Lvg_none;mov    0x20(%rdi),%rdx
+mov    0x10(%rdi),%rcx
+cmp    %rcx,%rsi;jae .Lvg_none;mov    0x20(%rdi),%rdx
 mov    (%rdx,%rsi,8),%rcx
 mov    %rcx,-0x20(%rbp)
 mov    0x28(%rdi),%r9
@@ -6036,7 +6036,7 @@ cmpq   $0x1,(%rdi);je .Lvs_unique;call vice_cow;jmp .Lvs_cow_done
 .Lvs_unique:;mov    %rdi,%rax
 .Lvs_cow_done:;mov    %rax,-0x8(%rbp)
 mov    -0x10(%rbp),%rcx
-test   %rcx,%rcx;js .Lvs_fail;cmp    0x10(%rax),%rcx;jge .Lvs_fail;mov    0x20(%rax),%rdx
+cmp    0x10(%rax),%rcx;jae .Lvs_fail;mov    0x20(%rax),%rdx
 mov    (%rdx,%rcx,8),%rdi
 mov    %rdi,-0x30(%rbp)
 mov    -0x20(%rbp),%rax
@@ -6064,7 +6064,7 @@ cmpq   $0x1,(%rdi);je .Las_unique;call vice_cow;jmp .Las_cow_done
 .Las_unique:;mov    %rdi,%rax
 .Las_cow_done:;mov    %rax,-0x8(%rbp)
 mov    -0x10(%rbp),%rcx
-test   %rcx,%rcx;js .Las_fail;cmp    0x10(%rax),%rcx;jge .Las_fail;mov    0x18(%rax,%rcx,8),%rdi
+cmp    0x10(%rax),%rcx;jae .Las_fail;mov    0x18(%rax,%rcx,8),%rdi
 mov    %rdi,-0x30(%rbp)
 mov    -0x20(%rbp),%rax
 mov    0x8(%rax),%rax

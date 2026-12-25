@@ -5142,7 +5142,7 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                 if (dst_rid >= 0) {
                     dt = phys_reg(dst_rid);
                 }
-                e = e_push_text(e, "test   " + ix + "," + ix + ";js " + err + ";cmp    0x10(" + ob + ")," + ix + ";jge " + err + "\n");
+                e = e_push_text(e, "cmp    0x10(" + ob + ")," + ix + ";jae " + err + "\n");
                 if (c.is_vec) {
                     e = e_push_text(e, "mov    0x20(" + ob + "),%rdx\nmov    (%rdx," + ix + ",8)," + dt + "\n");
                 } else {
@@ -5152,7 +5152,7 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
                     e = e_push_text(e, fgs[c.dst * 8 + 4]);
                 }
             } else {
-                e = e_push_text(e, fgs[c.obj * 8 + 0] + fgs[c.index * 8 + 3] + ";test   %rcx,%rcx;js " + err + ";cmp    0x10(%rax),%rcx;jge " + err + "\n");
+                e = e_push_text(e, fgs[c.obj * 8 + 0] + fgs[c.index * 8 + 3] + ";cmp    0x10(%rax),%rcx;jae " + err + "\n");
                 if (c.is_vec) {
                     e = e_push_text(e, "mov    0x20(%rax),%rdx\nmov    (%rdx,%rcx,8),%rcx\n");
                 } else {
@@ -5602,7 +5602,7 @@ fn emit_mut_call(e_in: Emitter, dst: i64, recv_in: i64, recv_out: i64, op: Strin
                     ix = phys_reg(idx_loc);
                     pre_ix = "";
                 }
-                var fast = pre + "cmpq   $1,(" + base + ");jne " + slow + "\n" + pre_ix + "test   " + ix + "," + ix + ";js " + slow + "\ncmp    0x10(" + base + ")," + ix + ";jge " + slow + "\nmov    0x20(" + base + "),%r8\n";
+                var fast = pre + "cmpq   $1,(" + base + ");jne " + slow + "\n" + pre_ix + "cmp    0x10(" + base + ")," + ix + ";jae " + slow + "\nmov    0x20(" + base + "),%r8\n";
                 if (is_owned(elem)) {
                     fast = fast + "mov    (%r8," + ix + ",8),%rax\ncmpq   $1,(%rax);je " + slow + "\nsubq   $1,(%rax)\n";
                 }
