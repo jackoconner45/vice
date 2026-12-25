@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Phase C adds scalar replacement for non-escaping scalar-only structs.
+  Lowering keeps local field values in scalar slots when an aggregate never
+  escapes, preserves copy and mutation semantics, and mirrors the transform in
+  frozen stage0. A 2,000,000-iteration struct-read microbenchmark improved by
+  about 73%, with the bootstrap fixpoint, conformance, differential parity and
+  compile budgets passing.
+
 - Agent-ergonomics Phase B syntax is implemented: `for` loops over integer
   ranges, arrays, `Vec` and `Map`; named and literal-default arguments;
   string interpolation, raw strings and multiline strings; scope-exit `defer`;

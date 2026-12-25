@@ -292,13 +292,19 @@ operation: owned fields move out of the temporary result shell without
 reference-count increments and the bare shell is freed directly, avoiding
 duplicate/release pairs and per-field drop loops.
 
-**Evaluated and removed or deferred.** Loop-invariant constant hoisting (#2),
-canonical-loop bounds-check elimination (#4), and small-function
-inlining/`#[inline]` (#5) were measured as regressions and removed.
-Scalar-replacement escape analysis (#5) improved its benchmark and passed
-tests but changed compiler self-build codegen, so it cannot land without the
-approved stage0 baseline refresh. Full measurements and revisit conditions are
-in [optimizer experiment outcomes](../decisions/optimizer-experiments.md).
+**Implemented for non-escaping scalar aggregates.** Lowering replaces local
+struct allocations whose fields are all scalar and whose uses are limited to
+field reads, field writes and value copies with field slots. The transform
+preserves value semantics and leaves escaping aggregates unchanged. Frozen
+stage0 mirrors the transform so the bootstrap fixpoint remains byte-identical.
+A 2,000,000-iteration struct-read microbenchmark improved from 0.009778 s to
+0.002617 s median (~73% faster), with the compile budget still passing.
+
+**Evaluated and removed.** Loop-invariant constant hoisting (#2),
+canonical-loop bounds-check elimination (#4), and general small-function
+inlining/`#[inline]` (#5) were measured as regressions and removed. Full
+measurements and revisit conditions are in
+[optimizer experiment outcomes](../decisions/optimizer-experiments.md).
 
 ## 5. Library surface for agent workloads
 
@@ -342,10 +348,12 @@ strings, `defer`, and `Option` `?` are implemented with conformance,
 diagnostic, formatter, and native runtime coverage. The compiler source
 continues to build with the frozen stage0 subset.
 
-**Phase C — cost-visible performance.** `borrow`, `own` and `inout` are
-implemented, and reference-count elision for `inout` result shells is
-implemented. The other optimizer passes were evaluated and removed or deferred
-pending an approved stage0 baseline refresh; see the
+**Phase C — cost-visible performance (completed).** `borrow`, `own` and
+`inout` are implemented, reference-count elision covers `own` and `inout`
+transfers, constant-divisor strength reduction and scalar-loop register
+coloring are active, and non-escaping scalar aggregates are scalar-replaced
+with a matching stage0 baseline. The remaining measured optimizer experiments
+were deliberately rejected; see the
 [optimizer experiment outcomes](../decisions/optimizer-experiments.md).
 
 ## 8. Open questions

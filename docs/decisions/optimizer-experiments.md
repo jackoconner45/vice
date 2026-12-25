@@ -1,9 +1,10 @@
 # Optimizer experiment outcomes
 
-**Evaluated 2026-12-24 for the agent-ergonomics §4.2 optimizer list.** The
-ordered work was to implement the remaining optimizer passes while preserving
-deterministic output, the bootstrap fixpoint and the compile budget, and to
-remove any change that harmed performance instead of tuning around it.
+**Evaluated 2026-12-24 and completed 2026-12-25 for the agent-ergonomics
+§4.2 optimizer list.** The ordered work was to implement the remaining
+optimizer passes while preserving deterministic output, the bootstrap fixpoint
+and the compile budget, and to remove any change that harmed performance
+instead of tuning around it.
 
 ## Accepted
 
@@ -15,6 +16,17 @@ moved from 0.006552s to 0.006179s median (~5.7% faster) with output parity and
 no compile-budget regression. Native coverage is in
 [tests/regression/inout_rc_elision.vc](../../tests/regression/inout_rc_elision.vc)
 and [tests/regression/param_effects.vc](../../tests/regression/param_effects.vc).
+
+Scalar replacement for non-escaping scalar-only aggregates (§4.2 #5) landed
+after the approved stage0 refresh. Lowering replaces local allocations whose
+fields are all `i64`, `f64` or `bool` and whose uses are limited to field
+reads, field writes, drops and value copies. A 2,000,000-iteration
+struct-read microbenchmark moved from 0.009778s to 0.002617s median (~73%
+faster; 30 interleaved runs) with output parity. A paired compiler self-build
+measurement was 2,141.6 ms versus 2,118.3 ms for the preceding compiler
+(~1.1% slower) and all compile budgets pass. Native coverage is in
+[tests/regression/scalar_replacement.vc](../../tests/regression/scalar_replacement.vc).
+The frozen stage0 Rust lowering mirrors the pass so `stage1 == stage2 == stage3`.
 
 ## Removed after measurement
 
@@ -66,18 +78,6 @@ regressed from 1589/1616/1601 ms on same-day `main` to
 the current accepted state rather than the original 1655 ms baseline, the
 change was reverted. Automatic inlining of compiler-source helpers would also
 alter compiler self-build codegen and require a stage0 baseline refresh.
-
-### Escape analysis for non-escaping aggregates (§4.2 #5)
-
-Scalar replacement of non-escaping scalar-only struct literals passed
-conformance, differential parity, IR verification, copy/mutation fixtures and
-a compiler CPU-time check. A 2,000,000-iteration struct-read microbenchmark
-moved from 0.011927s to 0.007312s median (~39% faster). It could not land
-because `stage1` (built by frozen stage0, which lacks the pass) differed from
-`stage2` (built by stage1 with the pass): the compiler source contains
-optimizable scalar structs, so the bootstrap fixpoint failed. Preserving the
-frozen stage0 policy requires an owner-approved baseline refresh; this is
-deferred, not accepted on main.
 
 ## Revisit conditions
 

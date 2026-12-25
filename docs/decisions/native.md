@@ -140,6 +140,19 @@ stage0 was refreshed in the same approved update. `src/backend.rs` and
 verification pass. Future baseline changes still require the
 [approval process](../development/self-hosting.md#changing-the-baseline).
 
+## Stage0 baseline update for scalar-struct escape analysis
+
+**Accepted for v0.7.** Lowering now scalar-replaces local structs whose
+fields are all `i64`, `f64` or `bool` and whose uses are limited to field
+loads, stores, drops and value copies. Escaping aggregates keep their normal
+layout. Because compiler source contains optimizable scalar structs, the
+transform changes stage1 output and requires the approved frozen-stage0
+refresh. `src/ir.rs` mirrors the pass before ownership lowering, the
+`stage0-freeze` tag moved to the refresh commit and the pin in
+`scripts/fetch_stage0.sh` was updated. The full bootstrap fixpoint
+(`stage1 == stage2 == stage3`), conformance, differential parity and full
+verification pass.
+
 ## Self-hosting
 
 **Accepted in v0.5.** Keep Rust stage0 frozen for offline bootstrap and
