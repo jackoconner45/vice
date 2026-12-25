@@ -5698,6 +5698,161 @@ ret
 .Lbts_false:;leaq {false_str}(%rip), %rdi;mov    $0x5,%esi;call vice_str_new;leave
 ret
 
+vice_vec_big_map:
+push   %rbp
+mov    %rsp,%rbp
+push   %rbx
+push   %r12
+push   %r13
+push   %r14
+mov    %rdi,%rbx
+mov    %rsi,%r12
+xor    %edi,%edi
+lea    0x200000(%rbx),%rsi
+mov    %r12,%rdx
+mov    $0x22,%ecx
+mov    $-1,%r8d
+xor    %r9d,%r9d
+call   mmap@PLT
+cmp    $-1,%rax
+je     .Lvbm_fail
+mov    %rax,%r13
+lea    0x1fffff(%rax),%r14
+and    $-0x200000,%r14
+cmp    %r13,%r14
+je     .Lvbm_nopre
+mov    %r13,%rdi
+mov    %r14,%rsi
+sub    %r13,%rsi
+call   munmap@PLT
+.Lvbm_nopre:
+mov    %r14,%rdi
+add    %rbx,%rdi
+mov    %r13,%rsi
+add    $0x200000,%rsi
+sub    %r14,%rsi
+call   munmap@PLT
+mov    %r14,%rax
+pop    %r14
+pop    %r13
+pop    %r12
+pop    %rbx
+pop    %rbp
+ret
+.Lvbm_fail:;call abort@PLT
+ud2
+vice_vec_big_alloc:
+push   %rbp
+push   %rbx
+push   %r12
+mov    %rdi,%r12
+mov    $3,%esi
+call   vice_vec_big_map
+mov    %rax,%rbx
+mov    %rbx,%rdi
+mov    %r12,%rsi
+mov    $14,%edx
+call   madvise@PLT
+mov    %rbx,%rax
+pop    %r12
+pop    %rbx
+pop    %rbp
+ret
+vice_vec_big_move:
+push   %rbp
+push   %rbx
+push   %r12
+push   %r13
+push   %r14
+mov    %rdi,%rbx
+mov    %rsi,%r12
+mov    %rdx,%r13
+mov    %r13,%rdi
+xor    %esi,%esi
+call   vice_vec_big_map
+mov    %rax,%r14
+mov    %r14,%rdi
+mov    %r13,%rsi
+call   munmap@PLT
+mov    %rbx,%rdi
+mov    %r12,%rsi
+mov    %r13,%rdx
+mov    $3,%ecx
+mov    %r14,%r8
+call   mremap@PLT
+cmp    $-1,%rax
+je     .Lvbmv_fail
+mov    %rax,%r14
+mov    %r14,%rdi
+mov    %r13,%rsi
+mov    $14,%edx
+call   madvise@PLT
+mov    %r14,%rax
+pop    %r14
+pop    %r13
+pop    %r12
+pop    %rbx
+pop    %rbp
+ret
+.Lvbmv_fail:;call abort@PLT
+ud2
+vice_vec_release_data:
+test   $0x1fffff,%rsi
+jne    .Lvrd_free
+cmp    $0x200000,%rsi
+jb     .Lvrd_free
+jmp    munmap@PLT
+.Lvrd_free:;jmp free@PLT
+vice_vec_grow_data:
+push   %rbp
+push   %rbx
+push   %r12
+push   %r13
+push   %r14
+push   %r15
+sub    $8,%rsp
+mov    %rdi,%rbx
+mov    %rsi,%r12
+mov    %rdx,%r13
+mov    %rcx,%r14
+test   $0x1fffff,%r13
+jne    .Lvgd_realloc
+cmp    $0x200000,%r13
+jb     .Lvgd_realloc
+test   $0x1fffff,%r12
+jne    .Lvgd_copy
+cmp    $0x200000,%r12
+jb     .Lvgd_copy
+mov    %rbx,%rdi
+mov    %r12,%rsi
+mov    %r13,%rdx
+call   vice_vec_big_move
+jmp    .Lvgd_done
+.Lvgd_copy:
+mov    %r13,%rdi
+call   vice_vec_big_alloc
+mov    %rax,%r15
+mov    %r15,%rdi
+mov    %rbx,%rsi
+mov    %r14,%rdx
+call   memcpy@PLT
+mov    %rbx,%rdi
+mov    %r12,%rsi
+call   vice_vec_release_data
+mov    %r15,%rax
+jmp    .Lvgd_done
+.Lvgd_realloc:
+mov    %rbx,%rdi
+mov    %r13,%rsi
+call   realloc@PLT
+.Lvgd_done:;add    $8,%rsp
+pop    %r15
+pop    %r14
+pop    %r13
+pop    %r12
+pop    %rbx
+pop    %rbp
+ret
 vice_vec_new:;push   %rbp
 mov    %rsp,%rbp
 sub    $0x30,%rsp
@@ -5714,7 +5869,16 @@ mov    -0x10(%rbp),%rcx
 mov    %rcx,0x28(%rax)
 movq   $0x0,0x20(%rax)
 cmpq   $0x0,-0x8(%rbp);jle .Lvn_done;mov    -0x8(%rbp),%rdi
-shl    $0x3,%rdi;call malloc@PLT;mov    -0x20(%rbp),%rcx
+shl    $0x3,%rdi
+mov    %rdi,%rsi
+test   $0x1fffff,%rsi
+jne .Lvn_alloc_malloc
+cmp    $0x200000,%rsi
+jb .Lvn_alloc_malloc
+call vice_vec_big_alloc
+jmp .Lvn_alloc_done
+.Lvn_alloc_malloc:;call malloc@PLT
+.Lvn_alloc_done:;mov    -0x20(%rbp),%rcx
 mov    %rax,0x20(%rcx)
 .Lvn_done:;mov    -0x20(%rbp),%rax
 leave
@@ -5745,9 +5909,16 @@ cmp    0x18(%rax),%rcx;jl .Lvp_store;mov    0x18(%rax),%rcx
 test   %rcx,%rcx;jne .Lvp_double;mov    $0x4,%rcx;jmp .Lvp_have
 .Lvp_double:;shl    $1,%rcx
 .Lvp_have:;mov    %rcx,-0x20(%rbp)
+mov    -0x8(%rbp),%rax
 mov    0x20(%rax),%rdi
-mov    %rcx,%rsi
-shl    $0x3,%rsi;call realloc@PLT;mov    -0x8(%rbp),%rcx
+mov    0x18(%rax),%rsi
+shl    $3,%rsi
+mov    -0x20(%rbp),%rdx
+shl    $3,%rdx
+mov    0x10(%rax),%rcx
+shl    $3,%rcx
+call   vice_vec_grow_data
+mov    -0x8(%rbp),%rcx
 mov    %rax,0x20(%rcx)
 mov    -0x20(%rbp),%rdx
 mov    %rdx,0x18(%rcx)
@@ -7879,7 +8050,7 @@ impl<'a> Emitter<'a> {
                 format!("call {}", dc.label)
             };
             let s = format!(
-                "vtype_t{id}_drop:;push   %rbx\npush   %r12\npush   %r13\npush   %r14\nsub    $0x8,%rsp\nmov    %rdi,%rbx\nmov    0x20(%rdi),%r12\nmov    0x10(%rdi),%r13\nxor    %r14d,%r14d\n.Ltdrop_{id}_loop:;cmp    %r13,%r14\njge .Ltdrop_{id}_free_data\nmov    (%r12,%r14,8),%rdi\n{}\ninc    %r14\njmp .Ltdrop_{id}_loop\n.Ltdrop_{id}_free_data:;mov    %r12,%rdi\ncall free@PLT\n{}add    $0x8,%rsp\npop    %r14\npop    %r13\npop    %r12\npop    %rbx\nret\n\n",
+                "vtype_t{id}_drop:;push   %rbx\npush   %r12\npush   %r13\npush   %r14\nsub    $0x8,%rsp\nmov    %rdi,%rbx\nmov    0x20(%rdi),%r12\nmov    0x10(%rdi),%r13\nxor    %r14d,%r14d\n.Ltdrop_{id}_loop:;cmp    %r13,%r14\njge .Ltdrop_{id}_free_data\nmov    (%r12,%r14,8),%rdi\n{}\ninc    %r14\njmp .Ltdrop_{id}_loop\n.Ltdrop_{id}_free_data:;mov    %r12,%rdi\nmov    0x18(%rbx),%rsi\nshl    $3,%rsi\ncall vice_vec_release_data\n{}add    $0x8,%rsp\npop    %r14\npop    %r13\npop    %r12\npop    %rbx\nret\n\n",
                 call_seq,
                 arena_free_code(48, "%rbx")
             );
@@ -7891,7 +8062,7 @@ impl<'a> Emitter<'a> {
         );
         let _ = writeln!(
             s,
-            ".Ltdrop_{id}_free_data:;mov    -0x20(%rbp),%rdi;call free@PLT;mov    -0x8(%rbp),%rdi\n{}leave\nret\n\n",
+            ".Ltdrop_{id}_free_data:;mov    -0x20(%rbp),%rdi;mov    -0x8(%rbp),%rax;mov    0x18(%rax),%rsi;shl    $3,%rsi;call vice_vec_release_data;mov    -0x8(%rbp),%rdi\n{}leave\nret\n\n",
             arena_free_code(48, "%rdi")
         );
         self.text.push_str(&s);
@@ -7900,7 +8071,7 @@ impl<'a> Emitter<'a> {
 
     fn emit_vec_clone(&mut self, id: usize, elem: &Ty) {
         let mut s = format!(
-            "vtype_t{id}_clone:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x40, %rsp\n    mov %rdi, -8(%rbp)\n    mov $0x30, %rdi\n    leaq vops_t{id}(%rip), %rsi\n    call vice_obj_new\n    mov %rax, -16(%rbp)\n    mov -8(%rbp), %rcx\n    mov 0x10(%rcx), %rdx\n    mov %rdx, -24(%rbp)\n    mov %rdx, 16(%rax)\n    mov %rdx, 24(%rax)\n    mov 0x28(%rcx), %rdx\n    mov %rdx, 0x28(%rax)\n    movq $0x0, 0x20(%rax)\n    cmpq $0x0, -24(%rbp)\n    jle .Ltclone_{id}_done\n    mov -24(%rbp), %rdi\n    shl $3, %rdi\n    call malloc@PLT\n    mov %rax, -48(%rbp)\n    mov -16(%rbp), %rcx\n    mov %rax, 0x20(%rcx)\n    movq $0x0, -32(%rbp)\n.Ltclone_{id}_loop:\n    mov -32(%rbp), %rax\n    cmp -24(%rbp), %rax\n    jge .Ltclone_{id}_done\n    mov -8(%rbp), %rcx\n    mov 0x20(%rcx), %rdx\n    mov -32(%rbp), %rax\n    mov (%rdx,%rax,8), %rdi\n"
+            "vtype_t{id}_clone:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x40, %rsp\n    mov %rdi, -8(%rbp)\n    mov $0x30, %rdi\n    leaq vops_t{id}(%rip), %rsi\n    call vice_obj_new\n    mov %rax, -16(%rbp)\n    mov -8(%rbp), %rcx\n    mov 0x10(%rcx), %rdx\n    mov %rdx, -24(%rbp)\n    mov %rdx, 16(%rax)\n    mov %rdx, 24(%rax)\n    mov 0x28(%rcx), %rdx\n    mov %rdx, 0x28(%rax)\n    movq $0x0, 0x20(%rax)\n    cmpq $0x0, -24(%rbp)\n    jle .Ltclone_{id}_done\n    mov -24(%rbp), %rdi\n    shl $3, %rdi\n    mov %rdi, %rsi\n    test $0x1fffff, %rsi\n    jne .Ltclone_{id}_aman\n    cmp $0x200000, %rsi\n    jb .Ltclone_{id}_aman\n    call vice_vec_big_alloc\n    jmp .Ltclone_{id}_adone\n.Ltclone_{id}_aman:\n    call malloc@PLT\n.Ltclone_{id}_adone:\n    mov %rax, -48(%rbp)\n    mov -16(%rbp), %rcx\n    mov %rax, 0x20(%rcx)\n    movq $0x0, -32(%rbp)\n.Ltclone_{id}_loop:\n    mov -32(%rbp), %rax\n    cmp -24(%rbp), %rax\n    jge .Ltclone_{id}_done\n    mov -8(%rbp), %rcx\n    mov 0x20(%rcx), %rdx\n    mov -32(%rbp), %rax\n    mov (%rdx,%rax,8), %rdi\n"
         );
         if is_owned(elem) {
             let _ = writeln!(s, "    call vice_dup");
