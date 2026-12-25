@@ -5547,17 +5547,7 @@ je     .Lvmap_mi_cow_ok
 mov    %rbx,%rdi
 call   vice_cow
 mov    %rax,%rbx
-.Lvmap_mi_cow_ok:;mov    %rbx,%rdi
-mov    %r12,%rsi
-lea    -0x48(%rbp),%rdx
-call   vice_map_lookup
-cmp    $-1,%rax
-je     .Lvmap_mi_new
-mov    %rax,%rcx
-shl    $0x4,%rcx
-add    0x20(%rbx),%rcx
-mov    %rcx,%r14
-mov    0x30(%rbx),%rax
+.Lvmap_mi_cow_ok:;mov vice_mlk_map(%rip),%rax;cmp %rax,%rbx;jne .Lvmap_mi_do_lookup;mov vice_mlk_idx(%rip),%rcx;shl $0x4,%rcx;add 0x20(%rbx),%rcx;cmp (%rcx),%r12;jne .Lvmap_mi_do_lookup;mov %rcx,%r14;jmp .Lvmap_mi_got_entry;.Lvmap_mi_do_lookup:;mov %rbx,%rdi;mov %r12,%rsi;lea -0x48(%rbp),%rdx;call vice_map_lookup;cmp $-1,%rax;je .Lvmap_mi_new;mov %rax,%rcx;shl $0x4,%rcx;add 0x20(%rbx),%rcx;mov %rcx,%r14;.Lvmap_mi_got_entry:;mov 0x30(%rbx),%rax
 mov    0x8(%rax),%rax
 test   %rax,%rax
 je     .Lvmap_mi_drop_newkey
@@ -5666,7 +5656,7 @@ jmp    .Lvmap_mi_ins_probe
 inc    %rax
 movl   %eax,(%r14,%rcx,4)
 incq   0x10(%rbx)
-.Lvmap_mi_done:;mov    %rbx,%rax
+.Lvmap_mi_done:;movq $0,vice_mlk_map(%rip);mov    %rbx,%rax
 add    $0x68,%rsp
 pop    %r15
 pop    %r14
@@ -5807,7 +5797,7 @@ inc %r10
 and %rcx, %r10
 mov 0x40(%rdi), %r8
 jmp .Lvmap_mg_fprobe
-.Lvmap_mg_ffound:;mov 0x8(%r9), %rsi
+.Lvmap_mg_ffound:;mov -0x10(%rsp),%rcx;mov %rcx,vice_mlk_map(%rip);mov %r11,vice_mlk_idx(%rip);mov 0x8(%r9), %rsi
 mov -0x8(%rsp), %rdx
 leaq vice_free_lists(%rip), %r8
 movq 24(%r8), %rax
@@ -5838,7 +5828,7 @@ mov 0x10(%rsp), %rcx
 mov %rcx, 0x10(%rax)
 add $0x18, %rsp
 ret
-.Lvmap_mg_fnone:;mov -0x8(%rsp), %rdx
+.Lvmap_mg_fnone:;movq $0,vice_mlk_map(%rip);mov -0x8(%rsp), %rdx
 mov 0x28(%rdx), %rax
 ret
 .Lvmap_mg_fhash_sl:;test %rdx, %rdx
@@ -5907,7 +5897,7 @@ movzbl %al,%eax
 add    $0x8,%rsp
 ret
 
-vice_map_clear:;push   %rbp
+vice_map_clear:;movq $0,vice_mlk_map(%rip);push   %rbp
 mov    %rsp,%rbp
 push   %rbx
 push   %r12
@@ -5957,7 +5947,7 @@ pop    %rbx
 leave
 ret
 
-vice_map_remove:;push   %rbp
+vice_map_remove:;movq $0,vice_mlk_map(%rip);push   %rbp
 mov    %rsp,%rbp
 push   %rbx
 push   %r12
@@ -6378,7 +6368,7 @@ vice_digits2:;.asciz "0001020304050607080910111213141516171819202122232425262728
                 qv
             ));
         }
-        small.push_str(".section .text\n");
+        small.push_str(".section .bss\n.align 8\nvice_mlk_map:;.zero 8\nvice_mlk_idx:;.zero 8\n.section .text\n");
         self.text.push_str(&small);
     }
 }
@@ -7260,7 +7250,7 @@ impl<'a> Emitter<'a> {
             vdrop = dcv.drop;
         }
         let mut s = format!(
-            "vtype_t{id}_drop:\n    push %rbp\n    mov %rsp, %rbp\n    sub $0x30, %rsp\n    mov %rdi, -8(%rbp)\n    mov 0x20(%rdi), %rax\n    mov %rax, -32(%rbp)\n"
+            "vtype_t{id}_drop:;cmp vice_mlk_map(%rip), %rdi;jne .Lmld_{id};movq $0, vice_mlk_map(%rip);.Lmld_{id}:;push %rbp\n    mov %rsp, %rbp\n    sub $0x30, %rsp\n    mov %rdi, -8(%rbp)\n    mov 0x20(%rdi), %rax\n    mov %rax, -32(%rbp)\n"
         );
         if is_owned(k) || is_owned(v) {
             let _ = writeln!(
