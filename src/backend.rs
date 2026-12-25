@@ -2476,7 +2476,14 @@ impl<'a> Emitter<'a> {
                                                 format!("movabsq ${cval2}, %rdx\ncmpq %rdx, {lhs_op}\n")
                                             }
                                         } else {
-                                            format!("{}cmpq %rcx, {lhs_op}\n", self.fg(b.rhs, 3))
+                                            let rrid = self.slot_reg(b.rhs);
+                                            if rrid >= 0 {
+                                                format!("cmpq {}, {lhs_op}\n", Self::phys_reg(rrid))
+                                            } else if self.slot_reg(left_slot) >= 0 {
+                                                format!("cmpq {}(%rsp), {lhs_op}\n", self.off_strs[b.rhs.idx()])
+                                            } else {
+                                                format!("{}cmpq %rcx, {lhs_op}\n", self.fg(b.rhs, 3))
+                                            }
                                         };
                                         let cc = jcc_for(cmp_op);
                                         if br_then == nextb {
@@ -4335,17 +4342,23 @@ impl<'a> Emitter<'a> {
     }
 
     fn emit_len_rax(&mut self, slot: Slot, ty: &Ty) {
+        let rid = self.slot_reg(slot);
+        let (pre, base) = if rid >= 0 {
+            (String::new(), Self::phys_reg(rid).to_string())
+        } else {
+            (self.fg(slot, 0), "%rax".to_string())
+        };
         match ty {
             Ty::String => {
-                let s = format!("{}movq 0x8(%rax),%rax\n", self.fg(slot, 0));
+                let s = format!("{pre}movq 0x8({base}),%rax\n");
                 self.text.push_str(&s);
             }
             Ty::Vec(_) => {
-                let s = format!("{}movq 0x10(%rax),%rax\n", self.fg(slot, 0));
+                let s = format!("{pre}movq 0x10({base}),%rax\n");
                 self.text.push_str(&s);
             }
             Ty::Map(_, _) => {
-                let s = format!("{}movq 0x10(%rax),%rax\n", self.fg(slot, 0));
+                let s = format!("{pre}movq 0x10({base}),%rax\n");
                 self.text.push_str(&s);
             }
             Ty::Array(_, n) => {
@@ -5578,16 +5591,14 @@ jae .Li64ts_slow
 mov %rdi,%rax
 xor %r10d,%r10d
 xor %r11d,%r11d
-movabs $0xa3d70a3d70a3d70b,%r9
 lea vice_digits2(%rip),%r8
 .Li64tf_pair:;cmp $0x64,%rax
 jb .Li64tf_last
-mov %rax,%rcx
-mul %r9
-shr $6,%rdx
+imulq $0x51eb851f,%rax,%rdx
+shr $37,%rdx
 imulq $0x64,%rdx,%rsi
-sub %rsi,%rcx
-movzwl (%r8,%rcx,2),%esi
+sub %rsi,%rax
+movzwl (%r8,%rax,2),%esi
 shl $16,%r11
 or %rsi,%r11
 add $2,%r10

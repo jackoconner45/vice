@@ -3018,7 +3018,15 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                                                 s_cmp = "movabsq $" + dec_str(e, cval2) + ", %rdx\ncmpq %rdx, " + lhs_op + "\n";
                                             }
                                         } else {
-                                            s_cmp = fg[b.rhs * 8 + 3] + "cmpq %rcx, " + lhs_op + "\n";
+                                            let rrid = slot_reg(e, b.rhs);
+                                            if (rrid >= 0) {
+                                                s_cmp = "cmpq " + phys_reg(rrid) + ", " + lhs_op + "\n";
+                                            } else if (slot_reg(e, left_slot) >= 0) {
+                                                let offs3 = e.off_strs;
+                                                s_cmp = "cmpq " + offs3[b.rhs] + "(%rsp), " + lhs_op + "\n";
+                                            } else {
+                                                s_cmp = fg[b.rhs * 8 + 3] + "cmpq %rcx, " + lhs_op + "\n";
+                                            }
                                         }
                                         let cc = jcc_for(cmp_op);
                                         if (br_then == nextb) {
@@ -5176,15 +5184,22 @@ fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emit
 fn emit_len_rax(e_in: Emitter, slot: i64, ty: Ty) -> Emitter {
     var e = e_in;
     let fgs = e.off_frags;
+    var base = "%rax";
+    var pre = fgs[slot * 8 + 0];
+    let rid = slot_reg(e, slot);
+    if (rid >= 0) {
+        base = phys_reg(rid);
+        pre = "";
+    }
     match (ty) {
         Ty::String => {
-            e = e_push_text(e, fgs[slot * 8 + 0] + "movq 0x8(%rax),%rax\n");
+            e = e_push_text(e, pre + "movq 0x8(" + base + "),%rax\n");
         }
         Ty::Vec(_) => {
-            e = e_push_text(e, fgs[slot * 8 + 0] + "movq 0x10(%rax),%rax\n");
+            e = e_push_text(e, pre + "movq 0x10(" + base + "),%rax\n");
         }
         Ty::Map(_, _) => {
-            e = e_push_text(e, fgs[slot * 8 + 0] + "movq 0x10(%rax),%rax\n");
+            e = e_push_text(e, pre + "movq 0x10(" + base + "),%rax\n");
         }
         Ty::Array(_, n) => {
             e = e_push_text(e, imm_frag(e, n, 2));

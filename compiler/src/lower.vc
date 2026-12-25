@@ -3479,6 +3479,16 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn vec_has_slot(v: Vec<i64>, slot: i64) -> bool {
+    var k = 0;
+    while (k<len(v)) {
+        if (v[k] == slot) {
+            return true;
+        }
+        k = k + 1;
+    }
+    return false;
+}
 fn inst_uses_slot(inst: Inst, slot: i64) -> bool {
     match (inst) {
         Inst::Mov(m) => {
@@ -3497,83 +3507,28 @@ fn inst_uses_slot(inst: Inst, slot: i64) -> bool {
             return b.lhs == slot || b.rhs == slot;
         }
         Inst::Call(c) => {
-            var k = 0;
-            while (k<len(c.args)) {
-                if (c.args[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return vec_has_slot(c.args, slot);
         }
         Inst::MutCall(c) => {
-            if (c.recv_in == slot || c.recv_out == slot) {
-                return true;
-            }
-            var k = 0;
-            while (k<len(c.args)) {
-                if (c.args[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return c.recv_in == slot || c.recv_out == slot || vec_has_slot(c.args, slot);
         }
         Inst::Print(p) => {
             return p.arg == slot;
         }
         Inst::MakeClosure(c) => {
-            var k = 0;
-            while (k<len(c.captures)) {
-                if (c.captures[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return vec_has_slot(c.captures, slot);
         }
         Inst::CallClosure(c) => {
-            if (c.closure == slot) {
-                return true;
-            }
-            var k = 0;
-            while (k<len(c.args)) {
-                if (c.args[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return c.closure == slot || vec_has_slot(c.args, slot);
         }
         Inst::MakeStruct(c) => {
-            var k = 0;
-            while (k<len(c.args)) {
-                if (c.args[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return vec_has_slot(c.args, slot);
         }
         Inst::MakeEnum(c) => {
-            var k = 0;
-            while (k<len(c.args)) {
-                if (c.args[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return vec_has_slot(c.args, slot);
         }
         Inst::MakeArray(c) => {
-            var k = 0;
-            while (k<len(c.elems)) {
-                if (c.elems[k] == slot) {
-                    return true;
-                }
-                k = k + 1;
-            }
-            return false;
+            return vec_has_slot(c.elems, slot);
         }
         Inst::ArrayRepeat(c) => {
             return c.elem == slot;
