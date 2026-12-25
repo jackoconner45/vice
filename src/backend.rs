@@ -4572,12 +4572,23 @@ impl<'a> Emitter<'a> {
                     }
                     Ty::Map(kty, vty) => {
                         if *kty == Ty::String && !is_owned(&vty) {
-                            let s = format!(
-                                "{};{};leaq {opt_ops}(%rip), %rdx;call vice_map_get_ss\n",
-                                self.fg(args[0], 2),
-                                self.fg(args[1], 5)
+                            let slow = self.next_label("mgss_slow");
+                            let done = self.next_label("mgss_done");
+                            let fast = format!(
+                                "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nlea vice_free_lists(%rip),%r10\nmov 0x18(%r10),%rax\ntest %rax,%rax;je {slow}\nmov (%rax),%rcx\nmov %rcx,0x18(%r10)\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%r11\nmovq $1,(%rax)\nlea {opt_ops}(%rip),%rdx\nmov %rdx,0x8(%rax)\nmov %r11,0x10(%rax)\n{}{done}:\n",
+                                self.slot_load_reg(args[0], "%rdi"),
+                                self.slot_load_reg(args[1], "%rsi"),
+                                self.fg(dst, 1)
                             );
-                            self.text.push_str(&s);
+                            let slow_s = format!(
+                                "{slow}:;{};{};leaq {opt_ops}(%rip),%rdx;call vice_map_get_ss\n{}jmp {done}\n",
+                                self.fg(args[0], 2),
+                                self.fg(args[1], 5),
+                                self.fg(dst, 1)
+                            );
+                            self.text.push_str(&fast);
+                            self.stubs.push_str(&slow_s);
+                            return;
                         } else {
                             let flagop = if is_owned(&vty) { "xor    %ecx,%ecx;" } else { "mov    $0x1,%ecx;" };
                             let s = format!(
@@ -5792,7 +5803,6 @@ mov %r9,vice_pool_cur(%rip)
 .Li64tf_fhdr:;movq $1,(%rax)
 mov %r10,0x8(%rax)
 mov %r11,0x10(%rax)
-movb $0,0x10(%rax,%r10,1)
 ret
 .Li64ts_slow:;sub    $0x38,%rsp
 mov    %rdi,%rax
@@ -6062,7 +6072,10 @@ mov    %rdi,-0x8(%rbp)
 mov    %rsi,-0x10(%rbp)
 mov    %rdx,-0x18(%rbp)
 cmpq   $0x0,-0x8(%rbp);jge .Lvn_cap_ok;movq   $0x0,-0x8(%rbp)
-.Lvn_cap_ok:;mov    $0x30,%edi
+.Lvn_cap_ok:;cmpq   $0x10000,-0x8(%rbp);jl .Lvn_no_round
+cmpq   $0x40000,-0x8(%rbp);jge .Lvn_no_round
+movq   $0x40000,-0x8(%rbp)
+.Lvn_no_round:;mov    $0x30,%edi
 mov    -0x18(%rbp),%rsi;call vice_obj_new;mov    %rax,-0x20(%rbp)
 movq   $0x0,0x10(%rax)
 mov    -0x8(%rbp),%rcx

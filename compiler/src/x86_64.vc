@@ -5344,7 +5344,17 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
             }
             Ty::Map(kty, vty) => {
                 if (kty == Ty::String && !is_owned(vty)) {
-                    e = e_push_text(e, fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + opt_ops + "(%rip), %rdx;call vice_map_get_ss\n");
+                    let sr = e_next_label(e, "mgss_slow");
+                    e = sr.e;
+                    let slow = sr.val;
+                    let dr = e_next_label(e, "mgss_done");
+                    e = dr.e;
+                    let done = dr.val;
+                    let fast = slot_load_reg(e, args[0], "%rdi") + slot_load_reg(e, args[1], "%rsi") + "mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne " + slow + "\ncmpq %rsi,8(%r8);jne " + slow + "\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne " + slow + "\nmov 16(%r8),%r9\nlea vice_free_lists(%rip),%r10\nmov 0x18(%r10),%rax\ntest %rax,%rax;je " + slow + "\nmov (%rax),%rcx\nmov %rcx,0x18(%r10)\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%r11\nmovq $1,(%rax)\nlea " + opt_ops + "(%rip),%rdx\nmov %rdx,0x8(%rax)\nmov %r11,0x10(%rax)\n" + fgs[dst * 8 + 1] + done + ":\n";
+                    let slow_s = slow + ":;" + fgs[args[0] * 8 + 2] + ";" + fgs[args[1] * 8 + 5] + ";leaq " + opt_ops + "(%rip),%rdx;call vice_map_get_ss\n" + fgs[dst * 8 + 1] + "jmp " + done + "\n";
+                    e = e_push_text(e, fast);
+                    e = e_push_stub(e, slow_s);
+                    return e;
                 } else {
                     var flagop = "xor    %ecx,%ecx;";
                     if (!is_owned(vty)) {
