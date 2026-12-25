@@ -1,0 +1,10 @@
+n=7
+hello Vice
+flag=true
+literal {x}
+sum=10
+C:\tmp\{x}
+
+line
+7
+end

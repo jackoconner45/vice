@@ -47,6 +47,36 @@ fn fmt_scan(src: String) -> Vec<FmtTok> {
             push(out, FmtTok {
                 text: slice(src, start, i), kind: 5
             });
+        } else if (b == 114 && i + 1<n && byte_at(src, i + 1) == 34) {
+            let start = i;
+            i = i + 2;
+            while (i<n && byte_at(src, i) != 34) {
+                i = i + fmt_utf8_len(byte_at(src, i));
+            }
+            if (i<n) {
+                i = i + 1;
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 2
+            });
+        } else if (b == 34 && i + 2<n && byte_at(src, i + 1) == 34 && byte_at(src, i + 2) == 34) {
+            let start = i;
+            i = i + 3;
+            var scanning3 = true;
+            while (i<n && scanning3) {
+                let c = byte_at(src, i);
+                if (c == 92 && i + 1<n) {
+                    i = i + 2;
+                } else if (c == 34 && i + 2<n && byte_at(src, i + 1) == 34 && byte_at(src, i + 2) == 34) {
+                    i = i + 3;
+                    scanning3 = false;
+                } else {
+                    i = i + fmt_utf8_len(c);
+                }
+            }
+            push(out, FmtTok {
+                text: slice(src, start, i), kind: 2
+            });
         } else if (b == 34) {
             let start = i;
             i = i + 1;
@@ -97,7 +127,7 @@ fn fmt_scan(src: String) -> Vec<FmtTok> {
             var two = false;
             if (i + 1<n) {
                 let b2 = byte_at(src, i + 1);
-                if ((b == 58 && b2 == 58) ||(b == 61 && b2 == 62) ||(b == 45 && b2 == 62) ||(b == 61 && b2 == 61) ||(b == 33 && b2 == 61) ||(b == 60 && b2 == 61) ||(b == 62 && b2 == 61) ||(b == 38 && b2 == 38) ||(b == 124 && b2 == 124)) {
+                if ((b == 58 && b2 == 58) ||(b == 61 && b2 == 62) ||(b == 45 && b2 == 62) ||(b == 61 && b2 == 61) ||(b == 33 && b2 == 61) ||(b == 60 && b2 == 61) ||(b == 62 && b2 == 61) ||(b == 38 && b2 == 38) ||(b == 124 && b2 == 124) ||(b == 46 && b2 == 46)) {
                     two = true;
                 }
             }

@@ -1,0 +1,49 @@
+fn half(n: i64) -> Option<i64> {
+    if (n % 2 == 0) {
+        return Option::Some(n / 2);
+    }
+    return Option::None;
+}
+fn quarter(n: i64) -> Option<i64> {
+    let a = half(n)?;
+    let b = half(a)?;
+    return Option::Some(b);
+}
+fn as_text(value: Option<i64>) -> Option<String> {
+    let n = value?;
+    return Option::Some(to_string(n));
+}
+fn main() {
+    match (quarter(8)) {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("-");
+        }
+    }
+    match (quarter(3)) {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("-");
+        }
+    }
+    match (as_text(Option::None)) {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("none");
+        }
+    }
+    match (as_text(Option::Some(9))) {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("none");
+        }
+    }
+}

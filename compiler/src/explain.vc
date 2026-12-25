@@ -93,13 +93,13 @@ fn explain_entries() -> Vec<Explain> {
         code: "E0202", summary: "Undefined function", section: "names-and-calls"
     });
     push(out, Explain {
-        code: "E0203", summary: "Wrong number of arguments to a builtin, user function, trait method, generic function type-argument list, or enum variant constructor", section: "names-and-calls"
+        code: "E0203", summary: "Wrong number of arguments or an invalid named/required argument for a builtin, user function, trait method, generic function type-argument list, or enum variant constructor", section: "names-and-calls"
     });
     push(out, Explain {
-        code: "E0204", summary: "Wrong argument type, or `print` given a `()` value", section: "names-and-calls"
+        code: "E0204", summary: "Wrong argument type, invalid iteration source, non-call or non-unit `defer`, or `print` given a `()` value", section: "names-and-calls"
     });
     push(out, Explain {
-        code: "E0205", summary: "Invalid parameter-effect use: `inout` argument is not a mutable variable, or a borrowed value is moved, retained or captured", section: "names-and-calls"
+        code: "E0205", summary: "Invalid parameter-effect use: an `inout` argument is not a mutable variable, a borrowed value is moved, retained or captured, or `defer` references a mutable binding", section: "names-and-calls"
     });
     push(out, Explain {
         code: "E0301", summary: "Variable already declared in this scope", section: "statements-and-patterns"
@@ -165,7 +165,7 @@ fn explain_entries() -> Vec<Explain> {
         code: "E0409", summary: "Type does not support equality", section: "expressions"
     });
     push(out, Explain {
-        code: "E0410", summary: "Invalid `?` (non-`Result`, outside a `Result` function, or error-type mismatch)", section: "expressions"
+        code: "E0410", summary: "Invalid `?` (not `Result` or `Option`, outside a matching return type, or `Result` error-type mismatch)", section: "expressions"
     });
     push(out, Explain {
         code: "E0412", summary: "Duplicate, unknown, or missing field in a struct literal", section: "expressions"

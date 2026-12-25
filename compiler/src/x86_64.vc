@@ -5586,6 +5586,26 @@ fn emit_map_raw_branch(e_in: Emitter, c: IrCall, slab: String, thenb: i64, elseb
     e = e_push_stub(e, slow_s);
     return e;
 }
+fn emit_map_entry_access(e_in: Emitter, dst: i64, args: Vec<i64>, ret_ty: Ty, is_key: bool) -> Emitter {
+    var e = e_in;
+    let load_map = slot_load_reg(e, args[0], "%rdi");
+    let load_idx = slot_load_reg(e, args[1], "%rsi");
+    var field_off = 8;
+    var desc_off = "0x30";
+    if (is_key) {
+        field_off = 0;
+        desc_off = "0x28";
+    }
+    var code = load_map + load_idx + "shl $0x4,%rsi\nadd 0x20(%rdi),%rsi\nmov " + to_string(field_off) + "(%rsi),%rax\n";
+    if (is_owned(ret_ty)) {
+        let dr = e_next_label(e, "mclone_done");
+        e = dr.e;
+        let done = dr.val;
+        code = code + "mov " + desc_off + "(%rdi),%rdx\nmov 0(%rdx),%rdx\ntest %rdx,%rdx\nje " + done + "\nmov %rax,%rdi\ncall *%rdx\n" + done + ":\n";
+    }
+    e = e_push_text(e, code);
+    return e_store_rax(e, dst);
+}
 fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, ret_ty: Ty, span: Span, dst_tid: i64) -> Emitter {
     var e = e_in;
     let fgs = e.off_frags;
@@ -5594,6 +5614,12 @@ fn emit_builtin_call(e_in: Emitter, dst: i64, callee: String, args: Vec<i64>, re
     var nb = 0;
     if (nl> 0) {
         nb = byte_at(callee, 0);
+    }
+    if (nl == 10 && nb == 109 && callee == "map_key_at") {
+        return emit_map_entry_access(e, dst, args, ret_ty, true);
+    }
+    if (nl == 12 && nb == 109 && callee == "map_value_at") {
+        return emit_map_entry_access(e, dst, args, ret_ty, false);
     }
     if (nl == 3 && nb == 108 && callee == "len") {
         let t = slots[args[0]];

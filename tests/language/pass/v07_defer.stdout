@@ -1,0 +1,11 @@
+body
+second deferred
+first deferred
+7
+result cleanup
+bad
+propagate cleanup
+none
+block body
+block deferred
+done

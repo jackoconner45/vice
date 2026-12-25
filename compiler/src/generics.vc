@@ -1,4 +1,4 @@
-use ast::{param_mode_code, EnumDef, Field, Func, Param, StructDef, Ty, TypeParam, VariantDef, empty_block, ty_is_error, ty_name};
+use ast::{param_mode_code, EnumDef, Expr, Field, Func, Param, StructDef, Ty, TypeParam, VariantDef, empty_block, ty_is_error, ty_name};
 use checkstate::{BoolRes, Checker, EnumInfo, MonoRevInfo, NameTy, OptArgs, OptTy, PendingBound, Sig, SigRes, StrRes, TyRes, VariantInfo, ck_push_bound, ck_push_diag, ck_push_out_enum, ck_push_out_struct, ck_push_pending_func, ck_set_concrete_raw, ck_set_enum, ck_set_mono_cache, ck_set_mono_per_def, ck_set_mono_rev, ck_set_queued, ck_set_sig, ck_set_struct, ck_set_used_name, empty_sig, mono_kind_debug, q_has, raw_get, sig_get, struct_info, un_has};
 use diag::{Span, diag_new};
 use tyutil::{fnv1a_string, hex16, subst_func_types, subst_ty_vars, ty_key, type_list_key};
@@ -831,7 +831,7 @@ fn reach_concrete(ck_in: Checker, name: String, span: Span) -> SigRes {
                     let __h11_ty = r.ty;
                     c = r.ck;
                     push(params, Param {
-                        name: p.name, ty: __h11_ty, span: p.span, mode: p.mode
+                        name: p.name, ty: __h11_ty, span: p.span, mode: p.mode, default: p.default
                     });
                     i = i + 1;
                 }
@@ -841,14 +841,18 @@ fn reach_concrete(ck_in: Checker, name: String, span: Span) -> SigRes {
                 f.ret = er.ty;
                 var ps: Vec<Ty> = Vec::new();
                 var modes: Vec<i64> = Vec::new();
+                var names: Vec<String> = Vec::new();
+                var defaults: Vec<Option<Expr>> = Vec::new();
                 i = 0;
                 while (i<len(f.params)) {
                     push(ps, f.params[i].ty);
                     push(modes, param_mode_code(f.params[i].mode));
+                    push(names, f.params[i].name);
+                    push(defaults, f.params[i].default);
                     i = i + 1;
                 }
                 let sig = Sig {
-                    params: ps, modes: modes, ret: f.ret
+                    params: ps, modes: modes, ret: f.ret, names: names, defaults: defaults
                 };
                 c = ck_set_sig(c, name, sig);
                 c = ck_set_queued(c, name);

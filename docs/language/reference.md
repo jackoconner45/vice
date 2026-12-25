@@ -111,9 +111,53 @@ Parameters may declare a transfer effect before the name:
 
 Parameter effects are not allowed on closure parameters (`E0114`).
 
+Trailing parameters may have literal defaults. At a call site, arguments may
+be named after the first positional argument; named arguments must remain in
+parameter order so evaluation order stays unchanged. Missing trailing
+parameters use their defaults.
+
+```vice
+fn rectangle(width: i64, height: i64 = 1, label: String = "box") -> String {
+    return label + ":" + to_string(width * height);
+}
+
+fn main() {
+    print(rectangle(4));
+    print(rectangle(4, label: "tile"));
+}
+```
+
 Conditions in `if`, `else if` and `while` require parentheses and a `bool`.
-Bodies use braces. These constructs and `match` are statements. End bindings,
-assignments, expression statements and returns with a semicolon.
+Bodies use braces. Loops over integer ranges and collections use `for`:
+
+```vice
+fn main() {
+    let values = [1, 2, 3];
+    var map: Map<i64, i64> = Map::new();
+    insert(map, 1, 10);
+    for i in 0..3 { print(i); }
+    for value in values { print(value); }
+    for (key, value) in map { print(key + value); }
+}
+```
+
+Ranges and collections are evaluated once. Loop bindings are immutable and
+the loop body introduces a scope. Ranges use an exclusive end. Iteration over
+a `Map` follows its entry order; two bindings bind each key and value.
+
+A deferred call runs when its enclosing scope exits, including on `return`
+and `?` propagation. Deferred calls run in reverse declaration order and must
+return `()` and use immutable bindings:
+
+```vice
+fn main() {
+    defer print("finished");
+    print("body");
+}
+```
+
+Bindings, assignments, expression statements, `defer`, and returns end with a
+semicolon. `if`, `while`, `for` and `match` are statements.
 
 ## Scalars and operators
 
@@ -178,9 +222,10 @@ literal or variant.
 
 `Option<T>` represents a present value (`Option::Some(x)`) or absence
 (`Option::None`). `Result<T, E>` represents success (`Result::Ok(x)`)
-or failure (`Result::Err(e)`). Postfix `?` unwraps success or returns the
-error from the enclosing function. Both results must have exactly the
-same error type. Use `match` for options.
+or failure (`Result::Err(e)`). Postfix `?` unwraps `Result` success or
+`Option` presence. On `Result::Err` or `Option::None`, it returns the same
+variant from the enclosing function. Result error types must match exactly.
+Use `match` when you need a custom fallback.
 
 ```vice
 fn parse(s: String) -> Result<i64, String> {
@@ -195,10 +240,24 @@ fn twice(s: String) -> Result<i64, String> {
     return Result::Ok(2 * n);
 }
 
+fn half(n: i64) -> Option<i64> {
+    if (n % 2 == 0) { return Option::Some(n / 2); }
+    return Option::None;
+}
+
+fn quarter(n: i64) -> Option<i64> {
+    let value = half(n)?;
+    return Option::Some(value / 2);
+}
+
 fn main() {
     match (twice("21")) {
         Result::Ok(n) => { print(n); }
         Result::Err(message) => { eprint(message); }
+    }
+    match (quarter(8)) {
+        Option::Some(n) => { print(n); }
+        Option::None => { print("none"); }
     }
 }
 ```
@@ -287,6 +346,28 @@ require a mutable variable as their first argument.
 to combine a `Vec<String>` with a string separator. Comparisons use
 lexicographic byte order. For UTF-8 text, byte counts can differ from
 character counts.
+
+String literals support escapes and `{expression}` interpolation. An
+interpolation expression is converted with `to_string`. Write `{{` and `}}`
+for literal braces. A braced segment is interpolated only when it parses as
+exactly one expression; otherwise its braces remain literal. Prefix a string
+with `r` to disable escapes and interpolation, and use triple quotes for a
+multiline string:
+
+```vice
+fn main() {
+    let name = "Vice";
+    let message = "Hello, {name}!";
+    let path = r"C:\tmp\file";
+    let body = """
+line one
+line two
+""";
+    print(message);
+    print(path);
+    print(body);
+}
+```
 
 - `len(s)` counts bytes. `byte_at(s, i)` returns an `i64` from 0 to 255
   or aborts with `E0701`. Strings have no indexing syntax.

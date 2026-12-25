@@ -13,6 +13,8 @@ struct Sig {
     params: Vec<Ty>,
     modes: Vec<i64>,
     ret: Ty,
+    names: Vec<String>,
+    defaults: Vec<Option<Expr>>,
 }
 struct VarInfo {
     ty: Ty,
@@ -374,8 +376,10 @@ fn q_grow(c_in: Checker) -> Checker {
 fn empty_sig() -> Sig {
     var ps: Vec<Ty> = Vec::new();
     var modes: Vec<i64> = Vec::new();
+    var names: Vec<String> = Vec::new();
+    var defaults: Vec<Option<Expr>> = Vec::new();
     return Sig {
-        params: ps, modes: modes, ret: Ty::Unit
+        params: ps, modes: modes, ret: Ty::Unit, names: names, defaults: defaults
     };
 }
 fn ck_push_diag(ck_in: Checker, d: Diag) -> Checker {

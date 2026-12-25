@@ -170,9 +170,9 @@ agent-authored programs most often fail to compile or fail at runtime.
 
 ### 3.1 `for` over ranges and collections
 
-Hand-written index loops are where off-by-one and bounds accidents live:
-`while (i < len(v)) { ... v[i] ... }`. They also hide loop bounds from
-optimization.
+**Implemented.** `for` iterates integer ranges, arrays, `Vec` values and
+`Map` entries. Ranges and collections are evaluated once, loop bindings are
+immutable, and map iteration follows entry order.
 
 ```text
 for i in 0..n { ... }
@@ -180,35 +180,28 @@ for x in values { ... }
 for (key, value) in map { ... }
 ```
 
-- Blocker: index arithmetic in generated code.
-- Effect: a regular statement that lowers to the existing loop blocks. Fixed
-  evaluation order is unchanged: ranges evaluate once, collections are
-  borrowed for the loop body. Iteration order over a `Map` follows its entry
-  order, which is already deterministic.
-- Cost: parser, checker and lowering work; enables bounds-check elimination
-  through a canonical induction variable.
-- Alternative: `for i in 0..n` only, with collection iteration in the library.
-  The language form is preferable because it exposes the bounds to codegen.
+- Effect: ranges lower to counted loop blocks; collection bindings load each
+  element once, with `Map` keys and values cloned into the loop scope.
 
 ### 3.2 Named and default arguments
+
+**Implemented.** Named arguments may follow positional arguments and must
+remain in parameter order. Trailing parameters may have literal defaults;
+defaults are resolved at the call site.
 
 ```text
 write_file(path: target, contents: body);
 slice(text, start: 1, end: 4);
 ```
 
-Multi-argument builtins and library calls are a known failure mode for
-machine authors: argument order is invisible in the callee signature.
-Defaults must be compile-time constants and are resolved at the call site.
-
-- Cost: parser and checker changes; no new runtime representation. Names are
-  resolved during checking to positional form.
-- Tradeoff: the reference must define shadowing and duplicate-name rules. Do
-  not add keyword arguments that change evaluation order.
+- Effect: names resolve during checking to positional arguments, preserving
+  evaluation order. Builtins and user functions share the same mechanism.
 
 ### 3.3 String interpolation and raw or multiline strings
 
-Agents generate SQL, HTML, JSON, shell commands and paths.
+**Implemented.** `{expression}` interpolates a value using `to_string`;
+`{{` and `}}` produce literal braces. Raw `r"..."` strings disable escapes
+and interpolation, and triple-quoted strings preserve newlines.
 
 ```text
 let query = "SELECT * FROM {table} WHERE id = {id}";
@@ -218,37 +211,33 @@ multi-line text
 """;
 ```
 
-- Effect: interpolation desugars to the existing concatenation or formatting
-  path; raw strings disable escapes; multiline strings preserve newlines and
-  require no indentation stripping beyond a documented rule.
-- Cost: lexer primarily; the checker sees the desugared expression.
-- Risk: keep interpolation regular. `{}` contains an expression in the same
-  grammar as the surrounding code, and `{{` escapes a literal brace.
+- Effect: interpolation lowers to string concatenation over checked
+  expressions. Braces without a single valid embedded expression remain
+  literal for compatibility. Raw strings stay single-line; triple-quoted
+  strings preserve newlines.
 
 ### 3.4 `defer`
+
+**Implemented.** Deferred calls execute in reverse declaration order when
+their scope exits, including on `return` and `?` propagation.
 
 ```text
 let listener = net_tcp_listen(host, port)?;
 defer net_tcp_close(listener);
 ```
 
-- Blocker: sockets, files and terminal state leak on early return. The bundled
-  libraries expose explicit close functions, and agents forget them.
-- Effect: scope-exit execution in reverse declaration order, after the
-  return value is evaluated. Deterministic and visible at the call site.
-- Cost: lowering to a cleanup block on every exit path; the ownership pass
-  already emits drops at exits.
-- Risk: a deferred call that captures mutable state. Restrict the expression
-  to calls whose arguments are immutable and already live at the declaration.
+- Effect: lowering emits cleanup calls at scope exits and before early
+  returns. Deferred calls must return `()` and reference immutable bindings,
+  which keeps cleanup deterministic while the referenced values are live.
 
 ### 3.5 `?` for `Option`
 
-`?` unwraps `Result` only. Absence handling falls back to `match` scaffolding
-everywhere. Extend `?` to `Option<T>` in functions returning `Option<U>`,
-returning `None` on absence. The error-type rule for `Result` is unchanged.
+**Implemented.** `?` unwraps `Option<T>` in functions returning `Option<U>`,
+returning `None` on absence. The error-type rule for `Result` is unchanged,
+and each form is rejected outside a matching return type.
 
-- Cost: small checker change; the lowering already has branch-and-return
-  support for `Result`.
+- Effect: uses the existing branch-and-return lowering, with the `Option`
+  payload layout handled directly by code generation.
 
 ## 4. Cost-visible performance
 
@@ -347,10 +336,11 @@ reasoning that makes agent-generated code reviewable.
 benchmark output, and `--emit`. No grammar change; immediate effect on every
 agent loop.
 
-**Phase B — syntax that removes bug classes.** `for` over ranges and
-collections, named and default arguments, interpolation and raw strings,
-`defer`, and `Option` `?`. Each needs an owner decision and a stage0 subset
-check.
+**Phase B — syntax that removes bug classes (completed).** `for` over ranges
+and collections, named and default arguments, interpolation and raw/multiline
+strings, `defer`, and `Option` `?` are implemented with conformance,
+diagnostic, formatter, and native runtime coverage. The compiler source
+continues to build with the frozen stage0 subset.
 
 **Phase C — cost-visible performance.** `borrow`, `own` and `inout` are
 implemented, and reference-count elision for `inout` result shells is
@@ -362,8 +352,5 @@ pending an approved stage0 baseline refresh; see the
 
 - What does `check --all` cost on the compiler self-check and on a
   multi-module project? Acceptance depends on the measured delta.
-- Do named arguments need defaults at all, or is naming enough?
-- Should `for` borrow collections for the body, or require an explicit
-  iteration function to keep the grammar smaller?
 - Which concurrency model fits value semantics: threads with messages, or
   deterministic tasks? This remains open in the [roadmap](../../ROADMAP.md).

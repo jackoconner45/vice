@@ -1,0 +1,14 @@
+fn main() {
+    let x = 7;
+    let name = "Vice";
+    print("n={x}");
+    print("hello {name}");
+    print("flag={x > 3}");
+    print("literal {{x}}");
+    print("sum={x + 3}");
+    print(r"C:\tmp\{x}");
+    print("""
+line
+{x}
+end""");
+}

@@ -1,4 +1,4 @@
-use ast::{BinOp, Block, CallExpr, Capture, EnumPattern, Expr, ExprKind, Field, Func, IfStmt, Item, MatchArm, MatchStmt, Param, ParamMode, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam, UnOp, param_mode_code};
+use ast::{BinOp, Block, CallExpr, Capture, DeferStmt, EnumPattern, Expr, ExprKind, Field, ForStmt, Func, IfStmt, Item, MatchArm, MatchStmt, Param, ParamMode, Pattern, ReturnStmt, Stmt, StructLit, Ty, TypeParam, UnOp, param_mode_code};
 use diag::{Span};
 use ir::{BasicBlock, Inst, IrArrayRepeat, IrBinary, IrBr, IrCall, IrCallClosure, IrConstBool, IrConstFloat, IrConstInt, IrConstStr, IrDup, IrFunc, IrLoadField, IrLoadIndex, IrLoadTag, IrMakeArray, IrMakeClosure, IrMakeEnum, IrMakeStruct, IrMapNew, IrMov, IrMutCall, IrPrint, IrProgram, IrRet, IrStoreField, IrStoreIndex, IrUnary, IrUnpackStruct, IrVariant, IrVecNew, IrVecWithCapacity, Layouts, Terminator, layouts_empty, layouts_enum_payload_offset, layouts_enum_variants, layouts_set_enum, layouts_set_struct, layouts_tagless_info, owned_flags, is_owned};
 use ownership::{ownership_pass};
@@ -174,7 +174,7 @@ struct BindingIR {
     name: String, slot: i64,
 }
 struct Lowerer {
-    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, current: i64, scopes: Vec<Vec<BindingIR>>, flat: Vec<Inst>, block_starts: Vec<i64>, block_lens: Vec<i64>, block_terms: Vec<Option<Terminator>>, cur_started: i64, r_val: i64, e_lams: Vec<IrFunc>, e_params: Vec<i64>, e_slots: Vec<Ty>, e_scopes: Vec<Vec<BindingIR>>, e_flat: Vec<Inst>, e_terms: Vec<Option<Terminator>>, e_i64: Vec<i64>,
+    ctx: Ctx, lambda_counter: i64, lambdas: Vec<IrFunc>, ret: Ty, params: Vec<i64>, slots: Vec<Ty>, current: i64, scopes: Vec<Vec<BindingIR>>, defers: Vec<Vec<Expr>>, flat: Vec<Inst>, block_starts: Vec<i64>, block_lens: Vec<i64>, block_terms: Vec<Option<Terminator>>, cur_started: i64, r_val: i64, e_lams: Vec<IrFunc>, e_params: Vec<i64>, e_slots: Vec<Ty>, e_scopes: Vec<Vec<BindingIR>>, e_flat: Vec<Inst>, e_terms: Vec<Option<Terminator>>, e_i64: Vec<i64>,
 }
 struct LSlot {
     l: Lowerer, slot: i64,
@@ -309,6 +309,11 @@ fn l_push_scope_empty(l_in: Lowerer) -> Lowerer {
     var sc: Vec<BindingIR> = Vec::new();
     push(ss, sc);
     l.scopes = ss;
+    var ds = l.defers;
+    l.defers = Vec::new();
+    var dc: Vec<Expr> = Vec::new();
+    push(ds, dc);
+    l.defers = ds;
     return l;
 }
 fn l_pop_scope(l_in: Lowerer) -> Lowerer {
@@ -317,6 +322,36 @@ fn l_pop_scope(l_in: Lowerer) -> Lowerer {
     l.scopes = l.e_scopes;
     let ignored = pop(ss);
     l.scopes = ss;
+    var ds = l.defers;
+    l.defers = Vec::new();
+    let ignored2 = pop(ds);
+    l.defers = ds;
+    return l;
+}
+fn l_run_scope_defers(l_in: Lowerer) -> Lowerer {
+    var l = l_in;
+    if (len(l.defers)> 0) {
+        let ds = l.defers[len(l.defers) - 1];
+        var i = len(ds) - 1;
+        while (i >= 0) {
+            l = lower_expr(l, ds[i]);
+            i = i - 1;
+        }
+    }
+    return l;
+}
+fn l_run_all_defers(l_in: Lowerer) -> Lowerer {
+    var l = l_in;
+    var si = len(l.defers) - 1;
+    while (si >= 0) {
+        let ds = l.defers[si];
+        var i = len(ds) - 1;
+        while (i >= 0) {
+            l = lower_expr(l, ds[i]);
+            i = i - 1;
+        }
+        si = si - 1;
+    }
     return l;
 }
 fn l_bind(l_in: Lowerer, name: String, slot: i64) -> Lowerer {
@@ -359,6 +394,11 @@ fn l_bind_scope(l_in: Lowerer, scope: Vec<BindingIR>) -> Lowerer {
     l.scopes = l.e_scopes;
     push(ss, scope);
     l.scopes = ss;
+    var ds = l.defers;
+    l.defers = Vec::new();
+    var dc: Vec<Expr> = Vec::new();
+    push(ds, dc);
+    l.defers = ds;
     return l;
 }
 fn l_field_names(l: Lowerer, sname: String) -> Vec<String> {
@@ -401,7 +441,160 @@ fn lower_block(l_in: Lowerer, b: Block) -> Lowerer {
             i = i + 1;
         }
     }
+    if (!l_terminated(l)) {
+        l = l_run_scope_defers(l);
+    }
     l = l_pop_scope(l);
+    return l;
+}
+fn lower_for_stmt(l_in: Lowerer, st: ForStmt) -> Lowerer {
+    var l = l_in;
+    var is_range = false;
+    var is_vec = false;
+    var is_map = false;
+    var range_end = st.iter;
+    var elem_ty = Ty::Error;
+    var elem2_ty = Ty::Error;
+    match (st.range_end) {
+        Option::Some(re) => {
+            is_range = true;
+            range_end = re;
+            elem_ty = Ty::I64;
+        }
+        Option::None => {
+            match (st.iter.ty) {
+                Ty::Vec(t) => {
+                    is_vec = true;
+                    elem_ty = t;
+                }
+                Ty::Array(t, _) => {
+                    elem_ty = t;
+                }
+                Ty::Map(k, v) => {
+                    is_map = true;
+                    elem_ty = k;
+                    elem2_ty = v;
+                }
+                _ => {
+                }
+            }
+        }
+    }
+    var start_slot =- 1;
+    var end_slot =- 1;
+    var coll_slot =- 1;
+    var bound_slot =- 1;
+    if (is_range) {
+        l = lower_expr(l, st.iter);
+        start_slot = l.r_val;
+        l = lower_expr(l, range_end);
+        end_slot = l.r_val;
+    } else {
+        l = lower_expr(l, st.iter);
+        coll_slot = l.r_val;
+        l = l_alloc_slot(l, Ty::I64);
+        bound_slot = l.r_val;
+        var len_args: Vec<i64> = Vec::new();
+        push(len_args, coll_slot);
+        var lb: Vec<i64> = Vec::new();
+        l = l_emit(l, Inst::Call(IrCall {
+            dst: bound_slot, callee: "len", args: len_args, borrow_args: lb, ret_ty: Ty::I64, span: st.span
+        }));
+    }
+    l = l_alloc_slot(l, Ty::I64);
+    let idx_slot = l.r_val;
+    if (is_range) {
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: idx_slot, src: start_slot
+        }));
+    } else {
+        l = l_emit(l, Inst::ConstInt(IrConstInt {
+            dst: idx_slot, val: 0
+        }));
+    }
+    l = l_new_block(l);
+    let loop_b = l.r_val;
+    l = l_new_block(l);
+    let body_b = l.r_val;
+    l = l_new_block(l);
+    let end_b = l.r_val;
+    l = l_terminate(l, Terminator::Jmp(loop_b));
+    l.current = loop_b;
+    l = l_alloc_slot(l, Ty::Bool);
+    let cond_slot = l.r_val;
+    if (is_range) {
+        l = l_emit(l, Inst::Binary(IrBinary {
+            dst: cond_slot, op: BinOp::Lt, lhs: idx_slot, rhs: end_slot, operand_ty: Ty::I64, span: st.span
+        }));
+    } else {
+        l = l_emit(l, Inst::Binary(IrBinary {
+            dst: cond_slot, op: BinOp::Lt, lhs: idx_slot, rhs: bound_slot, operand_ty: Ty::I64, span: st.span
+        }));
+    }
+    l = l_terminate(l, Terminator::Br(IrBr {
+        cond: cond_slot, then_block: body_b, else_block: end_b
+    }));
+    l.current = body_b;
+    l = l_push_scope_empty(l);
+    l = l_alloc_slot(l, elem_ty);
+    let bind_slot = l.r_val;
+    if (is_range) {
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: bind_slot, src: idx_slot
+        }));
+    } else if (is_map) {
+        var mk_args: Vec<i64> = Vec::new();
+        push(mk_args, coll_slot);
+        push(mk_args, idx_slot);
+        var mk_b: Vec<i64> = Vec::new();
+        l = l_emit(l, Inst::Call(IrCall {
+            dst: bind_slot, callee: "map_key_at", args: mk_args, borrow_args: mk_b, ret_ty: elem_ty, span: st.span
+        }));
+    } else {
+        l = l_emit(l, Inst::LoadIndex(IrLoadIndex {
+            dst: bind_slot, obj: coll_slot, index: idx_slot, elem_ty: elem_ty, is_vec: is_vec, span: st.span
+        }));
+    }
+    if (st.binding != "_") {
+        l = l_bind(l, st.binding, bind_slot);
+    }
+    match (st.binding2) {
+        Option::Some(b2) => {
+            l = l_alloc_slot(l, elem2_ty);
+            let bind2_slot = l.r_val;
+            var mv_args: Vec<i64> = Vec::new();
+            push(mv_args, coll_slot);
+            push(mv_args, idx_slot);
+            var mv_b: Vec<i64> = Vec::new();
+            l = l_emit(l, Inst::Call(IrCall {
+                dst: bind2_slot, callee: "map_value_at", args: mv_args, borrow_args: mv_b, ret_ty: elem2_ty, span: st.span
+            }));
+            if (b2 != "_") {
+                l = l_bind(l, b2, bind2_slot);
+            }
+        }
+        Option::None => {
+        }
+    }
+    l = lower_block(l, st.body);
+    if (!l_terminated(l)) {
+        l = l_alloc_slot(l, Ty::I64);
+        let one_slot = l.r_val;
+        l = l_emit(l, Inst::ConstInt(IrConstInt {
+            dst: one_slot, val: 1
+        }));
+        l = l_alloc_slot(l, Ty::I64);
+        let next_slot = l.r_val;
+        l = l_emit(l, Inst::Binary(IrBinary {
+            dst: next_slot, op: BinOp::Add, lhs: idx_slot, rhs: one_slot, operand_ty: Ty::I64, span: st.span
+        }));
+        l = l_emit(l, Inst::Mov(IrMov {
+            dst: idx_slot, src: next_slot
+        }));
+        l = l_terminate(l, Terminator::Jmp(loop_b));
+    }
+    l = l_pop_scope(l);
+    l.current = end_b;
     return l;
 }
 fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
@@ -495,6 +688,9 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
                 l = l_terminate(l, Terminator::Jmp(loop_b));
             }
             l.current = end_b;
+        }
+        Stmt::For(st) => {
+            l = lower_for_stmt(l, st);
         }
         Stmt::Match(st) => {
             l = lower_expr(l, st.scrutinee);
@@ -632,12 +828,31 @@ fn lower_stmt(l_in: Lowerer, s: Stmt) -> Lowerer {
                 }
             }
             let ret_ty = l.ret;
+            l = l_run_all_defers(l);
             l = l_terminate(l, Terminator::Ret(IrRet {
                 value: val, ty: ret_ty
             }));
         }
         Stmt::Expr(e) => {
             l = lower_expr(l, e);
+        }
+        Stmt::Defer(st) => {
+            if (len(l.defers) == 0) {
+                l = l_push_scope_empty(l);
+            }
+            var ds = l.defers;
+            l.defers = Vec::new();
+            let top = pop(ds);
+            match (top) {
+                Option::Some(d) => {
+                    var nd = d;
+                    push(nd, st.expr);
+                    push(ds, nd);
+                }
+                Option::None => {
+                }
+            }
+            l.defers = ds;
         }
     }
     return l;
@@ -946,7 +1161,7 @@ fn lower_lambda(l_in: Lowerer, params: Vec<Param>, ret: Ty, body: Block, capture
     var e_terms: Vec<Option<Terminator>> = Vec::new();
     var e_i64: Vec<i64> = Vec::new();
     var nl = Lowerer {
-        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
+        ctx: l.ctx, lambda_counter: l.lambda_counter, lambdas: l.lambdas, ret: ret, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), defers: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
     };
     nl = l_new_block(nl);
     let __h17_id = nl.r_val;
@@ -1190,12 +1405,12 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
             let ity = inner.ty;
             l = lower_expr(l, inner);
             let r = l.r_val;
-            var ok_ty = Ty::Error;
-            var err_ty = Ty::Error;
+            var enum_name = "";
+            var enum_args: Vec<Ty> = Vec::new();
             match (ity) {
-                Ty::Enum(_, rargs) => {
-                    ok_ty = rargs[0];
-                    err_ty = rargs[1];
+                Ty::Enum(n, a) => {
+                    enum_name = n;
+                    enum_args = a;
                 }
                 _ => {
                 }
@@ -1225,38 +1440,69 @@ fn lower_expr(l_in: Lowerer, e: Expr) -> Lowerer {
                 cond: __k9037_slot, then_block: ok_b, else_block: err_b
             }));
             l.current = err_b;
-            l = l_alloc_slot(l, err_ty);
-            let __k9041_slot = l.r_val;
-            l = l_emit(l, Inst::LoadField(IrLoadField {
-                dst: __k9041_slot, obj: r, offset: 24, ty: err_ty
-            }));
-            var ret_name = "";
-            var ret_args: Vec<Ty> = Vec::new();
-            let ret_ty_self = l.ret;
-            match (ret_ty_self) {
-                Ty::Enum(rn, ra) => {
-                    ret_name = rn;
-                    ret_args = ra;
+            if (enum_name == "Option") {
+                var none_args: Vec<i64> = Vec::new();
+                var ret_args: Vec<Ty> = enum_args;
+                match (l.ret) {
+                    Ty::Enum(rn, ra) => {
+                        if (rn == "Option") {
+                            ret_args = ra;
+                        }
+                    }
+                    _ => {
+                    }
                 }
-                _ => {
+                let nvi = l_enum_variant_index(l, "Option", ret_args, "None");
+                l = l_alloc_slot(l, l.ret);
+                let none_slot = l.r_val;
+                l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
+                    dst: none_slot, enum_name: "Option", type_args: ret_args, variant_idx: nvi.idx, args: none_args
+                }));
+                l = l_run_all_defers(l);
+                l = l_terminate(l, Terminator::Ret(IrRet {
+                    value: Option::Some(none_slot), ty: l.ret
+                }));
+            } else {
+                let err_ty = enum_args[1];
+                l = l_alloc_slot(l, err_ty);
+                let __k9041_slot = l.r_val;
+                l = l_emit(l, Inst::LoadField(IrLoadField {
+                    dst: __k9041_slot, obj: r, offset: 24, ty: err_ty
+                }));
+                var ret_name = "";
+                var ret_args: Vec<Ty> = Vec::new();
+                let ret_ty_self = l.ret;
+                match (ret_ty_self) {
+                    Ty::Enum(rn, ra) => {
+                        ret_name = rn;
+                        ret_args = ra;
+                    }
+                    _ => {
+                    }
                 }
+                l = l_alloc_slot(l, ret_ty_self);
+                let __k9042_slot = l.r_val;
+                let evi = l_enum_variant_index(l, ret_name, ret_args, "Err");
+                var err_args: Vec<i64> = Vec::new();
+                push(err_args, __k9041_slot);
+                l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
+                    dst: __k9042_slot, enum_name: ret_name, type_args: ret_args, variant_idx: evi.idx, args: err_args
+                }));
+                l = l_run_all_defers(l);
+                l = l_terminate(l, Terminator::Ret(IrRet {
+                    value: Option::Some(__k9042_slot), ty: ret_ty_self
+                }));
             }
-            l = l_alloc_slot(l, ret_ty_self);
-            let __k9042_slot = l.r_val;
-            let evi = l_enum_variant_index(l, ret_name, ret_args, "Err");
-            var err_args: Vec<i64> = Vec::new();
-            push(err_args, __k9041_slot);
-            l = l_emit(l, Inst::MakeEnum(IrMakeEnum {
-                dst: __k9042_slot, enum_name: ret_name, type_args: ret_args, variant_idx: evi.idx, args: err_args
-            }));
-            l = l_terminate(l, Terminator::Ret(IrRet {
-                value: Option::Some(__k9042_slot), ty: ret_ty_self
-            }));
             l.current = ok_b;
+            let ok_ty = enum_args[0];
             l = l_alloc_slot(l, ok_ty);
             let __k9043_slot = l.r_val;
+            var payload_off = 24;
+            if (enum_name == "Option") {
+                payload_off = 16;
+            }
             l = l_emit(l, Inst::LoadField(IrLoadField {
-                dst: __k9043_slot, obj: r, offset: 24, ty: ok_ty
+                dst: __k9043_slot, obj: r, offset: payload_off, ty: ok_ty
             }));
             l = l_terminate(l, Terminator::Jmp(cont_b));
             l.current = cont_b;
@@ -1650,7 +1896,7 @@ fn lower_func(f: Func, ctx: Ctx, lambda_counter0: i64, lambdas0: Vec<IrFunc>) ->
     var e_terms: Vec<Option<Terminator>> = Vec::new();
     var e_i64: Vec<i64> = Vec::new();
     var l = Lowerer {
-        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
+        ctx: ctx, lambda_counter: lambda_counter0, lambdas: lambdas0, ret: ret_ty, params: Vec::new(), slots: Vec::new(), current: 0, scopes: Vec::new(), defers: Vec::new(), flat: Vec::new(), block_starts: Vec::new(), block_lens: Vec::new(), block_terms: Vec::new(), cur_started: - 1, r_val: 0, e_lams: e_lams, e_params: e_params, e_slots: e_slots, e_scopes: e_scopes, e_flat: e_flat, e_terms: e_terms, e_i64: e_i64,
     };
     l = l_new_block(l);
     let __h47_id = l.r_val;
@@ -5014,7 +5260,7 @@ fn lower(items: Vec<Item>) -> IrProgram {
 fn te_call(path: Vec<String>, args: Vec<Expr>, ty: Ty) -> Expr {
     return Expr {
         kind: ExprKind::Call(CallExpr {
-            path: path, args: args
+            path: path, args: args, arg_names: Vec::new()
         }), span: Span {
             start: 0, end: 0
         }, ty: ty
@@ -5156,7 +5402,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         var noargs: Vec<Expr> = Vec::new();
         let call = Expr {
             kind: ExprKind::Call(CallExpr {
-                path: path1, args: noargs
+                path: path1, args: noargs, arg_names: Vec::new()
             }), span: Span {
                 start: 0, end: 0
             }, ty: Ty::Unit
@@ -5173,7 +5419,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         push(args2, msg);
         let pr = Expr {
             kind: ExprKind::Call(CallExpr {
-                path: path2, args: args2
+                path: path2, args: args2, arg_names: Vec::new()
             }), span: Span {
                 start: 0, end: 0
             }, ty: Ty::Unit
@@ -5192,7 +5438,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
     push(args3, summary);
     let pr2 = Expr {
         kind: ExprKind::Call(CallExpr {
-            path: path3, args: args3
+            path: path3, args: args3, arg_names: Vec::new()
         }), span: Span {
             start: 0, end: 0
         }, ty: Ty::Unit

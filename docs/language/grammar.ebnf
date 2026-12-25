@@ -5,10 +5,12 @@
    - Comments: // to end of line; /* ... */ (not nested).
    - Identifiers: [A-Za-z_][A-Za-z0-9_]*. In patterns "_" is a wildcard.
    - Keywords: fn let var if else while return true false struct enum match use
-     trait impl for pub
+     trait impl for pub defer in
    - int: decimal digits, 0 to 9223372036854775807.
    - float: digits "." digits (no exponent notation).
-   - string: double-quoted; escapes \n \t \r \\ \" \0; no raw newlines.
+   - string: double-quoted; escapes \n \t \r \\ \" \0; no unescaped raw newlines.
+     `{expression}` interpolates with `to_string`; `{{` and `}}` are literal.
+     `r"..."` disables escapes and interpolation. `"""..."""` allows newlines.
    - Trailing commas are allowed wherever shown as optional.
 *)
 
@@ -27,7 +29,8 @@ impl_decl      = "impl" trait_path "for" type "{" { fn_decl } "}" ;
 use_decl       = "use" ident "::" ( ident | "{" [ ident { "," ident } [ "," ] ] "}" ) ";" ;
 
 params         = param { "," param } [ "," ] ;
-param          = [ effect ] ident ":" type ;
+param          = [ effect ] ident ":" type [ "=" const_lit ] ;
+const_lit      = [ "-" ] ( int | float ) | string | "true" | "false" ;
 effect         = "borrow" | "own" | "inout" ;
 
 fields         = field { "," field } [ "," ] ;
@@ -43,8 +46,8 @@ type           = "i64" | "f64" | "bool" | "String" | "(" ")"
 types          = type { "," type } [ "," ] ;
 
 block          = "{" { stmt } "}" ;
-stmt           = let_stmt | var_stmt | if_stmt | while_stmt | match_stmt
-               | return_stmt | expr [ "=" expr ] ";" ;
+stmt           = let_stmt | var_stmt | if_stmt | while_stmt | for_stmt
+               | match_stmt | defer_stmt | return_stmt | expr [ "=" expr ] ";" ;
 (* In `expr [ "=" expr ] ";"`, the first expr is an assignment target when "=" follows:
    a variable, a field access chain, or an index chain rooted at a variable. *)
 
@@ -52,8 +55,11 @@ let_stmt       = "let" ident [ ":" type ] "=" expr ";" ;
 var_stmt       = "var" ident [ ":" type ] "=" expr ";" ;
 if_stmt        = "if" "(" expr ")" block [ "else" ( if_stmt | block ) ] ;
 while_stmt     = "while" "(" expr ")" block ;
+for_stmt       = "for" for_bindings "in" expr [ ".." expr ] block ;
+for_bindings   = ident | "(" ident "," ident ")" ;
 match_stmt     = "match" "(" expr ")" "{" { arm } "}" ;
 arm            = pattern "=>" block ;
+defer_stmt     = "defer" expr ";" ;
 return_stmt    = "return" [ expr ] ";" ;
 
 pattern        = "_" | literal | ident
@@ -78,7 +84,8 @@ primary        = literal
                | array_lit
                | "(" expr ")" ;
 path           = ident { "::" ident } ;
-args           = expr { "," expr } [ "," ] ;
+args           = arg { "," arg } [ "," ] ;
+arg            = [ ident ":" ] expr ;
 field_inits    = ident ":" expr { "," ident ":" expr } [ "," ] ;
 array_lit      = "[" [ expr [ ";" int | "," [ expr { "," expr } [ "," ] ] ] ] "]" ;
 

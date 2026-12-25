@@ -74,9 +74,9 @@ Keep published codes stable. Never renumber or reuse them.
 |---|---|
 | `E0201` | Undefined variable. |
 | `E0202` | Undefined function. |
-| `E0203` | Wrong number of arguments to a builtin, user function, trait method, generic function type-argument list, or enum variant constructor. |
-| `E0204` | Wrong argument type, or `print` given a `()` value. |
-| `E0205` | Invalid parameter-effect use: an `inout` argument is not a mutable variable, or a borrowed value is moved, retained or captured. |
+| `E0203` | Wrong number of arguments, an unknown/out-of-order named argument, or a missing required argument for a builtin, user function, generic function, trait method, or enum constructor. |
+| `E0204` | Wrong argument type, invalid iteration source, non-call or non-unit `defer`, or `print` given a `()` value. |
+| `E0205` | Invalid parameter-effect use, including an `inout` argument that is not a mutable variable, a borrowed value that is moved/retained/captured, or a `defer` referencing a mutable binding. |
 
 ## Statements and patterns
 
@@ -108,7 +108,7 @@ Keep published codes stable. Never renumber or reuse them.
 | `E0407` | Unknown enum variant. |
 | `E0408` | Wrong number of fields in an enum variant pattern. |
 | `E0409` | Type does not support equality. |
-| `E0410` | Invalid `?` (non-`Result`, outside a `Result` function, or error-type mismatch). |
+| `E0410` | Invalid `?` (non-`Result`/`Option`, outside a matching return type, or `Result` error-type mismatch). |
 | `E0412` | Duplicate, unknown, or missing field in a struct literal. |
 | `E0413` | `todo("reason")` hole. A warning during `vice check`; an error in `vice build`, `vice run`, `vice test` and under `--deny-warnings`. |
 

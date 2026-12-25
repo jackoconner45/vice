@@ -16,7 +16,7 @@ fn tok_describe(tag: i64, name: String) -> String {
     if (tag == 4) {
         return "identifier `" + name + "`";
     }
-    let table = "integer\nfloat\nstring\nidentifier\n`fn`\n`let`\n`var`\n`if`\n`else`\n`while`\n`return`\n`true`\n`false`\n`struct`\n`enum`\n`match`\n`use`\n`trait`\n`impl`\n`for`\n`pub`\n`(`\n`)`\n`{`\n`}`\n`[`\n`]`\n`,`\n`:`\n`::`\n`;`\n`->`\n`=>`\n`.`\n`?`\n`+`\n`-`\n`*`\n`/`\n`%`\n`=`\n`==`\n`!=`\n`<`\n`<=`\n`>`\n`>=`\n`&&`\n`||`\n`!`\nend of file";
+    let table = "integer\nfloat\nstring\nidentifier\n`fn`\n`let`\n`var`\n`if`\n`else`\n`while`\n`return`\n`true`\n`false`\n`struct`\n`enum`\n`match`\n`use`\n`trait`\n`impl`\n`for`\n`pub`\n`(`\n`)`\n`{`\n`}`\n`[`\n`]`\n`,`\n`:`\n`::`\n`;`\n`->`\n`=>`\n`.`\n`?`\n`+`\n`-`\n`*`\n`/`\n`%`\n`=`\n`==`\n`!=`\n`<`\n`<=`\n`>`\n`>=`\n`&&`\n`||`\n`!`\nend of file\ninterpolated string\n`defer`\n`in`\n`..`";
     var i = 0;
     var start = 0;
     var cur = 1;
@@ -112,7 +112,45 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
     while (i<n && ndiags<20 && !stop) {
         let b = byte_at(src, i);
         let cls = ctab[b];
-        if (cls == 1) {
+        if (b == 114 && i + 1<n && byte_at(src, i + 1) == 34) {
+            let start = i;
+            i = i + 2;
+            let content_start = i;
+            var raw_closed = false;
+            var raw_errored = false;
+            while (i<n && !raw_closed && !raw_errored) {
+                let rc = byte_at(src, i);
+                if (rc == 34) {
+                    i = i + 1;
+                    raw_closed = true;
+                } else if (rc == 10) {
+                    push(diags, diag_new("E0004", "unterminated raw string literal (newline inside string)", Span {
+                        start: base + start, end: base + i
+                    }));
+                    ndiags = ndiags + 1;
+                    raw_errored = true;
+                } else if (rc<128) {
+                    i = i + 1;
+                } else {
+                    if (want_lines) {
+                        ascii = false;
+                    }
+                    i = i + utf8_len(rc);
+                }
+            }
+            if (!raw_errored) {
+                if (!raw_closed) {
+                    push(diags, diag_new("E0004", "unterminated raw string literal", Span {
+                        start: base + start, end: base + n
+                    }));
+                    ndiags = ndiags + 1;
+                } else {
+                    push(out, Token {
+                        start: base + start, end: base + i, ival: 0, sval: slice(src, content_start, i - 1), tag: 3
+                    });
+                }
+            }
+        } else if (cls == 1) {
             if (!want_lines) {
                 i = i + 1;
                 while (i<n && ctab[byte_at(src, i)] == 1) {
@@ -165,6 +203,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                     if (kcode == 13542) {
                         kwi = 8;
                     }
+                    if (kcode == 13550) {
+                        kwi = 54;
+                    }
                 } else if (klen == 3) {
                     if (kcode == 1782516) {
                         kwi = 6;
@@ -206,6 +247,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                     }
                     if (kcode == 31379191028) {
                         kwi = 18;
+                    }
+                    if (kcode == 27057042162) {
+                        kwi = 53;
                     }
                 } else {
                     if (kcode == 3944367356270) {
@@ -365,6 +409,48 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                 });
                 i = i + 1;
             }
+        } else if (cls == 4 && i + 2<n && byte_at(src, i + 1) == 34 && byte_at(src, i + 2) == 34) {
+            let start = i;
+            i = i + 3;
+            let content_start = i;
+            var closed3 = false;
+            var scanning3 = true;
+            while (i<n && scanning3) {
+                let c = byte_at(src, i);
+                if (c == 92 && i + 1<n) {
+                    if (want_lines && byte_at(src, i + 1) >= 128) {
+                        ascii = false;
+                    }
+                    i = i + 2;
+                } else if (c == 34 && i + 2<n && byte_at(src, i + 1) == 34 && byte_at(src, i + 2) == 34) {
+                    closed3 = true;
+                    scanning3 = false;
+                } else {
+                    if (want_lines) {
+                        if (c == 10) {
+                            push(lines, i + 1);
+                        } else if (c >= 128) {
+                            ascii = false;
+                        }
+                    }
+                    if (c >= 192) {
+                        i = i + utf8_len(c);
+                    } else {
+                        i = i + 1;
+                    }
+                }
+            }
+            if (!closed3) {
+                push(diags, diag_new("E0004", "unterminated multiline string literal", Span {
+                    start: base + start, end: base + n
+                }));
+                ndiags = ndiags + 1;
+            } else {
+                push(out, Token {
+                    start: base + start, end: base + i + 3, ival: base + content_start, sval: slice(src, content_start, i), tag: 52
+                });
+                i = i + 3;
+            }
         } else if (cls == 4) {
             let start = i;
             i = i + 1;
@@ -372,6 +458,7 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
             var chunk_start = i;
             var closed = false;
             var errored = false;
+            var has_interp = false;
             var scanning = true;
             while (i<n && scanning) {
                 let c = byte_at(src, i);
@@ -453,6 +540,9 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                         }
                     }
                 } else if (c<128) {
+                    if (c == 123) {
+                        has_interp = true;
+                    }
                     i = i + 1;
                 } else if (c >= 240) {
                     if (want_lines) {
@@ -481,13 +571,19 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                     ndiags = ndiags + 1;
                 } else {
                     var text_s = "";
-                    if (len(parts) == 0) {
+                    if (has_interp) {
+                        text_s = slice(src, start + 1, i - 1);
+                    } else if (len(parts) == 0) {
                         text_s = slice(src, start + 1, i - 1);
                     } else {
                         text_s = join(parts, "");
                     }
+                    var ttag = 3;
+                    if (has_interp) {
+                        ttag = 52;
+                    }
                     push(out, Token {
-                        start: base + start, end: base + i, ival: 0, sval: text_s, tag: 3
+                        start: base + start, end: base + i, ival: base + start + 1, sval: text_s, tag: ttag
                     });
                 }
             }
@@ -560,6 +656,14 @@ fn lex(src: String, base: i64, want_lines: bool) -> LexResult {
                         ptag = 49;
                         i = i + 2;
                     }
+                }
+            } else if (cls == 34) {
+                if (i + 1<n && byte_at(src, i + 1) == 46) {
+                    ptag = 55;
+                    i = i + 2;
+                } else {
+                    ptag = 34;
+                    i = i + 1;
                 }
             } else if (cls >= 22) {
                 ptag = cls;

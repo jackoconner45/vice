@@ -1,0 +1,40 @@
+fn finish() -> i64 {
+    defer print("first deferred");
+    defer print("second deferred");
+    print("body");
+    return 7;
+}
+fn propagate(value: Option<i64>) -> Option<i64> {
+    defer print("propagate cleanup");
+    let n = value?;
+    return Option::Some(n + 1);
+}
+fn propagate_result(value: Result<i64, String>) -> Result<i64, String> {
+    defer print("result cleanup");
+    let n = value?;
+    return Result::Ok(n + 1);
+}
+fn main() {
+    print(finish());
+    match (propagate_result(Result::Err("bad"))) {
+        Result::Ok(v) => {
+            print(v);
+        }
+        Result::Err(message) => {
+            print(message);
+        }
+    }
+    match (propagate(Option::None)) {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("none");
+        }
+    }
+    if (true) {
+        defer print("block deferred");
+        print("block body");
+    }
+    print("done");
+}

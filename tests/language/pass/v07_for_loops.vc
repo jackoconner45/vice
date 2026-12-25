@@ -1,0 +1,35 @@
+fn main() {
+    var total = 0;
+    for i in 0..5 {
+        total = total + i;
+    }
+    print(total);
+    var values: Vec<i64> = Vec::new();
+    push(values, 4);
+    push(values, 7);
+    for x in values {
+        print(x);
+    }
+    let array: [i64; 3] = [10, 20, 30];
+    for item in array {
+        print(item);
+    }
+    var map: Map<String, i64> = Map::new();
+    insert(map, "a", 1);
+    insert(map, "b", 2);
+    for(key, value) in map {
+        print(key + "=" + to_string(value));
+    }
+    var words: Vec<String> = Vec::new();
+    push(words, "alpha");
+    push(words, "beta");
+    for word in words {
+        print(word);
+    }
+    var labels: Map<i64, String> = Map::new();
+    insert(labels, 1, "one");
+    insert(labels, 2, "two");
+    for(key, value) in labels {
+        print(to_string(key) + ":" + value);
+    }
+}
