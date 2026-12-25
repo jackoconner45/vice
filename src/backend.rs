@@ -5275,9 +5275,7 @@ mov    %rdx,-0x18(%rbp);call vice_cow;mov    %rax,-0x8(%rbp)
 mov    0x10(%rax),%rcx
 cmp    0x18(%rax),%rcx;jl .Lvp_store;mov    0x18(%rax),%rcx
 test   %rcx,%rcx;jne .Lvp_double;mov    $0x4,%rcx;jmp .Lvp_have
-.Lvp_double:;lea    0x1(%rcx),%rdx
-shr    $1,%rdx
-add    %rdx,%rcx
+.Lvp_double:;shl    $1,%rcx
 .Lvp_have:;mov    %rcx,-0x20(%rbp)
 mov    0x20(%rax),%rdi
 mov    %rcx,%rsi
