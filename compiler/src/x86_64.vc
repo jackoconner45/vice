@@ -3123,6 +3123,8 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
         let dreg = phys_reg(rid_d);
         var s = "";
         if (rid_d == rid_l) {
+        } else if (op == BinOp::Mul && rid_l >= 0 && fits_i32(val)) {
+            return e_push_text(e, "imulq $" + dec_str(e, val) + ", " + phys_reg(rid_l) + ", " + dreg + "\n");
         } else if ((op == BinOp::Add || op == BinOp::Sub) && rid_l >= 0 && fits_i32(val) && fits_i32(- val)) {
             var off = val;
             if (op == BinOp::Sub) {
@@ -3165,6 +3167,9 @@ fn emit_binary_const(e_in: Emitter, dst: i64, op: BinOp, lhs_slot: i64, val: i64
             }
         }
         return e_push_text(e, s);
+    }
+    if (arith && op == BinOp::Mul && rid_l >= 0 && fits_i32(val)) {
+        return e_push_text(e, "imulq $" + dec_str(e, val) + ", " + phys_reg(rid_l) + ", %rax\n" + fg[dst * 8 + 1]);
     }
     var s2 = fg[lhs_slot * 8 + 0];
     if (arith) {
@@ -3254,6 +3259,12 @@ fn emit_binary_to_reg_const(e_in: Emitter, reg: String, op: BinOp, lhs_slot: i64
                 off = neg;
             }
             return e_push_text(e, "leaq " + dec_str(e, off) + "(" + lreg + "), " + reg + "\n");
+        }
+    }
+    if (op == BinOp::Mul && rid_l >= 0 && fits_i32(val)) {
+        let lreg = phys_reg(rid_l);
+        if (lreg != reg) {
+            return e_push_text(e, "imulq $" + dec_str(e, val) + ", " + lreg + ", " + reg + "\n");
         }
     }
     var s = slot_load_reg(e, lhs_slot, reg);

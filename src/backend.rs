@@ -2495,6 +2495,12 @@ impl<'a> Emitter<'a> {
             let dreg = Self::phys_reg(rid_d);
             let mut s = String::new();
             if rid_d == rid_l {
+            } else if op == BinOp::Mul && rid_l >= 0 && fits_i32(val) {
+                self.text.push_str(&format!(
+                    "imulq ${val}, {}, {dreg}\n",
+                    Self::phys_reg(rid_l)
+                ));
+                return;
             } else if matches!(op, BinOp::Add | BinOp::Sub)
                 && rid_l >= 0
                 && fits_i32(val)
@@ -2536,6 +2542,14 @@ impl<'a> Emitter<'a> {
                 }
             }
             self.text.push_str(&s);
+            return;
+        }
+        if arith && op == BinOp::Mul && rid_l >= 0 && fits_i32(val) {
+            self.text.push_str(&format!(
+                "imulq ${val}, {}, %rax\n{}",
+                Self::phys_reg(rid_l),
+                self.fg(dst, 1)
+            ));
             return;
         }
         let mut s2 = self.fg(lhs_slot, 0);
@@ -2612,6 +2626,13 @@ impl<'a> Emitter<'a> {
                 let off = if op == BinOp::Sub { neg } else { val };
                 let s = format!("leaq {off}({lreg}), {reg}\n");
                 self.text.push_str(&s);
+                return;
+            }
+        }
+        if op == BinOp::Mul && rid_l >= 0 && fits_i32(val) {
+            let lreg = Self::phys_reg(rid_l);
+            if lreg != reg {
+                self.text.push_str(&format!("imulq ${val}, {lreg}, {reg}\n"));
                 return;
             }
         }
