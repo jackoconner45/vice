@@ -3178,18 +3178,102 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let c7_val = c6_val * a_val + c_val;
                 let a8_val = a7_val * a_val;
                 let c8_val = c7_val * a_val + c_val;
+                let a9_val = a8_val * a_val;
+                let c9_val = c8_val * a_val + c_val;
+                let a10_val = a9_val * a_val;
+                let c10_val = c9_val * a_val + c_val;
+                let a11_val = a10_val * a_val;
+                let c11_val = c10_val * a_val + c_val;
+                let a12_val = a11_val * a_val;
+                let c12_val = c11_val * a_val + c_val;
+                let a13_val = a12_val * a_val;
+                let c13_val = c12_val * a_val + c_val;
+                let a14_val = a13_val * a_val;
+                let c14_val = c13_val * a_val + c_val;
+                let a15_val = a14_val * a_val;
+                let c15_val = c14_val * a_val + c_val;
+                let a16_val = a15_val * a_val;
+                let c16_val = c15_val * a_val + c_val;
                 let asum4 = a_val + a2_val + a3_val + a4_val;
                 let csum4 = c_val + c2_val + c3_val + c4_val;
                 let asum8 = asum4 + a5_val + a6_val + a7_val + a8_val;
                 let csum8 = csum4 + c5_val + c6_val + c7_val + c8_val;
+                let asum16 = asum8 + a9_val + a10_val + a11_val + a12_val + a13_val + a14_val + a15_val + a16_val;
+                let csum16 = csum8 + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val;
                 let asum2 = a_val + a2_val;
                 let csum2 = c_val + c2_val;
-                let check8_id = len(blocks);
-                let b8_id = check8_id + 1;
-                let check4_id = check8_id + 2;
-                let b4_id = check8_id + 3;
-                let check2_id = check8_id + 4;
-                let b2_id = check8_id + 5;
+                let check16_id = len(blocks);
+                let b16_id = check16_id + 1;
+                let check8_id = check16_id + 2;
+                let b8_id = check16_id + 3;
+                let check4_id = check16_id + 4;
+                let b4_id = check16_id + 5;
+                let check2_id = check16_id + 6;
+                let b2_id = check16_id + 7;
+                var chk16: Vec<Inst> = Vec::new();
+                push(chk16, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 15
+                }));
+                push(chk16, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(chk16, Inst::ConstInt(IrConstInt {
+                    dst: ns_limit, val: limit_val
+                }));
+                push(chk16, Inst::Binary(IrBinary {
+                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
+                }));
+                push(blocks, BasicBlock {
+                    instructions: chk16, terminator: Option::Some(Terminator::Br(IrBr {
+                        cond: ns_cond, then_block: b16_id, else_block: check8_id
+                    }))
+                });
+                var b16i: Vec<Inst> = Vec::new();
+                push(b16i, Inst::ConstInt(IrConstInt {
+                    dst: ns_asum, val: asum16
+                }));
+                push(b16i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
+                }));
+                push(b16i, Inst::ConstInt(IrConstInt {
+                    dst: ns_csum, val: csum16
+                }));
+                push(b16i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
+                }));
+                push(b16i, Inst::Binary(IrBinary {
+                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b16i, Inst::ConstInt(IrConstInt {
+                    dst: ns_a4, val: a16_val
+                }));
+                push(b16i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
+                }));
+                push(b16i, Inst::ConstInt(IrConstInt {
+                    dst: ns_c4, val: c16_val
+                }));
+                push(b16i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
+                }));
+                push(b16i, Inst::Mov(IrMov {
+                    dst: t_slot, src: ttmp_slot
+                }));
+                push(b16i, Inst::Mov(IrMov {
+                    dst: x_slot, src: xmul_slot
+                }));
+                push(b16i, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 16
+                }));
+                push(b16i, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b16i, Inst::Mov(IrMov {
+                    dst: i_slot, src: itmp_slot
+                }));
+                push(blocks, BasicBlock {
+                    instructions: b16i, terminator: Option::Some(Terminator::Jmp(h))
+                });
                 var chk8: Vec<Inst> = Vec::new();
                 push(chk8, Inst::ConstInt(IrConstInt {
                     dst: one_slot, val: 7
@@ -3384,7 +3468,7 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 });
                 blocks[h] = BasicBlock {
                     instructions: hi, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: cond_slot, then_block: check8_id, else_block: exitb
+                        cond: cond_slot, then_block: check16_id, else_block: exitb
                     }))
                 };
                 transformed = true;

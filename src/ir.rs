@@ -1367,10 +1367,28 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let c7_val = c6_val.wrapping_mul(a_val).wrapping_add(c_val);
                 let a8_val = a7_val.wrapping_mul(a_val);
                 let c8_val = c7_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a9_val = a8_val.wrapping_mul(a_val);
+                let c9_val = c8_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a10_val = a9_val.wrapping_mul(a_val);
+                let c10_val = c9_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a11_val = a10_val.wrapping_mul(a_val);
+                let c11_val = c10_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a12_val = a11_val.wrapping_mul(a_val);
+                let c12_val = c11_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a13_val = a12_val.wrapping_mul(a_val);
+                let c13_val = c12_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a14_val = a13_val.wrapping_mul(a_val);
+                let c14_val = c13_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a15_val = a14_val.wrapping_mul(a_val);
+                let c15_val = c14_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a16_val = a15_val.wrapping_mul(a_val);
+                let c16_val = c15_val.wrapping_mul(a_val).wrapping_add(c_val);
                 let asum4 = a_val.wrapping_add(a2_val).wrapping_add(a3_val).wrapping_add(a4_val);
                 let csum4 = c_val.wrapping_add(c2_val).wrapping_add(c3_val).wrapping_add(c4_val);
                 let asum8 = asum4.wrapping_add(a5_val).wrapping_add(a6_val).wrapping_add(a7_val).wrapping_add(a8_val);
                 let csum8 = csum4.wrapping_add(c5_val).wrapping_add(c6_val).wrapping_add(c7_val).wrapping_add(c8_val);
+                let asum16 = asum8.wrapping_add(a9_val).wrapping_add(a10_val).wrapping_add(a11_val).wrapping_add(a12_val).wrapping_add(a13_val).wrapping_add(a14_val).wrapping_add(a15_val).wrapping_add(a16_val);
+                let csum16 = csum8.wrapping_add(c9_val).wrapping_add(c10_val).wrapping_add(c11_val).wrapping_add(c12_val).wrapping_add(c13_val).wrapping_add(c14_val).wrapping_add(c15_val).wrapping_add(c16_val);
                 let asum2 = a_val.wrapping_add(a2_val);
                 let csum2 = c_val.wrapping_add(c2_val);
                 let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
@@ -1378,12 +1396,48 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 };
                 let cint = |dst: Slot, val: i64| -> Inst { Inst::ConstInt { dst, val } };
                 let mv = |dst: Slot, src: Slot| -> Inst { Inst::Mov { dst, src } };
-                let check8_id = blocks.len();
-                let b8_id = check8_id + 1;
-                let check4_id = check8_id + 2;
-                let b4_id = check8_id + 3;
-                let check2_id = check8_id + 4;
-                let b2_id = check8_id + 5;
+                let check16_id = blocks.len();
+                let b16_id = check16_id + 1;
+                let check8_id = check16_id + 2;
+                let b8_id = check16_id + 3;
+                let check4_id = check16_id + 4;
+                let b4_id = check16_id + 5;
+                let check2_id = check16_id + 6;
+                let b2_id = check16_id + 7;
+                let chk16 = vec![
+                    cint(one_slot, 15),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: chk16,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: b16_id,
+                        else_block: check8_id,
+                    }),
+                });
+                let b16i = vec![
+                    cint(s(ns_asum), asum16),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_asum)),
+                    cint(s(ns_csum), csum16),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_csum)),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xmul_slot),
+                    cint(s(ns_a4), a16_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a4)),
+                    cint(s(ns_c4), c16_val),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c4)),
+                    mv(t_slot, ttmp_slot),
+                    mv(x_slot, xmul_slot),
+                    cint(one_slot, 16),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    mv(i_slot, itmp_slot),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: b16i,
+                    terminator: Some(Terminator::Jmp(h)),
+                });
                 let chk8 = vec![
                     cint(one_slot, 7),
                     bin(itmp_slot, BinOp::Add, i_slot, one_slot),
@@ -1491,7 +1545,7 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     instructions: hi_inst,
                     terminator: Some(Terminator::Br {
                         cond: cond_slot,
-                        then_block: check8_id,
+                        then_block: check16_id,
                         else_block: exitb,
                     }),
                 };
