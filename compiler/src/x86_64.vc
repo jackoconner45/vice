@@ -1903,6 +1903,150 @@ fn memo_owned_eligible(f: IrFunc) -> i64 {
     } // all callees must be pure; checked by caller via fixed point? do local scan later
     return 1;
 }
+fn memo_ptr_eligible(f: IrFunc) -> i64 {
+    let params = f.params;
+    if (len(params) != 1 || params[0] != 0) {
+        return 0;
+    }
+    let slots = f.slots;
+    if (len(slots)<1 || f.ret != Ty::I64) {
+        return 0;
+    }
+    var param_ok = false;
+    match (slots[0]) {
+        Ty::Enum(_, _) => {
+            param_ok = true;
+        }
+        Ty::Struct(_, _) => {
+            param_ok = true;
+        }
+        _ => {
+        }
+    }
+    if (!param_ok) {
+        return 0;
+    }
+    var si = 0;
+    while (si<len(slots)) {
+        match (slots[si]) {
+            Ty::I64 => {
+            }
+            Ty::Bool => {
+            }
+            Ty::Unit => {
+            }
+            Ty::Enum(_, _) => {
+            }
+            Ty::Struct(_, _) => {
+            }
+            _ => {
+                return 0;
+            }
+        }
+        si = si + 1;
+    }
+    let blocks = f.blocks;
+    var self_calls = 0;
+    var bi = 0;
+    while (bi<len(blocks)) {
+        let ins = blocks[bi].instructions;
+        var ii = 0;
+        while (ii<len(ins)) {
+            match (ins[ii]) {
+                Inst::ConstInt(_) => {
+                }
+                Inst::ConstBool(_) => {
+                }
+                Inst::ConstUnit(_) => {
+                }
+                Inst::Mov(_) => {
+                }
+                Inst::Dup(_) => {
+                }
+                Inst::Drop(_) => {
+                }
+                Inst::Unary(u) => {
+                    if (u.operand_ty != Ty::I64 && u.operand_ty != Ty::Bool) {
+                        return 0;
+                    }
+                }
+                Inst::Binary(b) => {
+                    if (b.operand_ty != Ty::I64 && b.operand_ty != Ty::Bool) {
+                        return 0;
+                    }
+                    var okop = false;
+                    if (b.op == BinOp::Add || b.op == BinOp::Sub || b.op == BinOp::Mul || b.op == BinOp::And || b.op == BinOp::Or) {
+                        okop = true;
+                    } else if (is_cmp_binop(b.op)) {
+                        okop = true;
+                    }
+                    if (!okop) {
+                        return 0;
+                    }
+                }
+                Inst::Call(c) => {
+                    if (c.callee != f.name || len(c.args) != 1) {
+                        return 0;
+                    }
+                    let aa = c.args[0];
+                    if (aa<0 || aa >= len(slots) || slots[aa] != slots[0]) {
+                        return 0;
+                    }
+                    self_calls = self_calls + 1;
+                }
+                Inst::LoadTag(_) => {
+                }
+                Inst::UnpackStruct(_) => {
+                }
+                Inst::MakeEnum(_) => {
+                }
+                Inst::MakeStruct(_) => {
+                }
+                _ => {
+                    return 0;
+                }
+            }
+            ii = ii + 1;
+        }
+        match (blocks[bi].terminator) {
+            Option::Some(t) => {
+                match (t) {
+                    Terminator::Jmp(_) => {
+                    }
+                    Terminator::Br(br) => {
+                        if (br.cond<0 || br.cond >= len(slots) || slots[br.cond] != Ty::Bool) {
+                            return 0;
+                        }
+                    }
+                    Terminator::Ret(rt) => {
+                        if (rt.ty != Ty::I64) {
+                            return 0;
+                        }
+                        match (rt.value) {
+                            Option::Some(v) => {
+                                if (v<0 || v >= len(slots) || slots[v] != Ty::I64) {
+                                    return 0;
+                                }
+                            }
+                            Option::None => {
+                                return 0;
+                            }
+                        }
+                    }
+                    Terminator::Unreachable => {
+                    }
+                }
+            }
+            Option::None => {
+            }
+        }
+        bi = bi + 1;
+    }
+    if (self_calls == 0) {
+        return 0;
+    }
+    return 1;
+}
 fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     var e = e_in;
     let slots = f.slots;
@@ -2149,11 +2293,17 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         if (callees_ok) {
             memo_kind = 2;
         }
+    } else if (memo_ptr_eligible(f) != 0) {
+        memo_kind = 3;
     }
     var memo_rtid = 0;
     if (memo_kind == 2) {
         let tr = e_tid(e, f.ret);
         e = tr;
+        memo_rtid = e.res_id;
+    } else if (memo_kind == 3) {
+        let tp = e_tid(e, f.slots[0]);
+        e = tp;
         memo_rtid = e.res_id;
     }
     let drop_marks = sd_singleton_drops(f, e.prog.layouts);
@@ -2181,6 +2331,8 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         eff_nstack = nstack + 1;
     } else if (memo_kind == 2) {
         eff_nstack = nstack + 3;
+    } else if (memo_kind == 3) {
+        eff_nstack = nstack + 2;
     }
     let frame =((eff_nstack * 8 + reg_count * 8 + 23) / 16) * 16 - 8;
     var memo_off = 0;
@@ -2192,6 +2344,9 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         memo_off = frame - 8 *(nstack + 1);
         memo_off2 = frame - 8 *(nstack + 2);
         memo_off3 = frame - 8 *(nstack + 3);
+    } else if (memo_kind == 3) {
+        memo_off = frame - 8 *(nstack + 1);
+        memo_off2 = frame - 8 *(nstack + 2);
     }
     var offs_list: Vec<String> = Vec::new();
     var off_vals: Vec<i64> = Vec::new();
@@ -2251,6 +2406,9 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     } else if (memo_kind == 2) {
         let mfid = dec_str(e, fid);
         e = e_push_text(e, ".section .bss\n.align 8\nvmemoev_" + mfid + ":;.skip 16384\nvmemoe1_" + mfid + ":;.skip 16384\nvmemoe2_" + mfid + ":;.skip 16384\nvmemoeo_" + mfid + ":;.skip 16384\n.section .data\n.align 8\nvmemodummy_" + mfid + ":;.quad 0x4000000000000000\n.section .text\n");
+    } else if (memo_kind == 3) {
+        let mfid = dec_str(e, fid);
+        e = e_push_text(e, ".section .bss\n.align 8\nvmemokv_" + mfid + ":;.skip 8192\nvmemokk_" + mfid + ":;.skip 8192\nvmemokr_" + mfid + ":;.skip 8192\n.section .data\n.align 8\nvmemokdummy_" + mfid + ":;.quad 0x4000000000000000\n.section .text\n");
     }
     if (len(early)> 0) {
         e = e_push_text(e, ".p2align 4\n" + label + ":\n" + early);
@@ -2264,6 +2422,10 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
     } else if (memo_kind == 2) {
         let mfid2 = dec_str(e, fid);
         let mchk = "mov %rdi,%r10\nimul $37,%r10,%r10\nxor %rsi,%r10\nand $0x7ff,%r10\nshl $3,%r10\nleaq vmemoev_" + mfid2 + "(%rip),%r9\ncmpq $0,(%r9,%r10)\nje vmemoe_miss_" + mfid2 + "\nleaq vmemoe1_" + mfid2 + "(%rip),%r9\ncmpq (%r9,%r10),%rdi\njne vmemoe_miss_" + mfid2 + "\nleaq vmemoe2_" + mfid2 + "(%rip),%r9\ncmpq (%r9,%r10),%rsi\njne vmemoe_miss_" + mfid2 + "\nleaq vmemoeo_" + mfid2 + "(%rip),%r9\nmov (%r9,%r10),%rax\naddq $1,(%rax)\nret\nvmemoe_miss_" + mfid2 + ":\n";
+        e = e_push_text(e, mchk);
+    } else if (memo_kind == 3) {
+        let mfid2 = dec_str(e, fid);
+        let mchk = "mov %rdi,%r10\nshr $4,%r10\nand $0x3ff,%r10\nshl $3,%r10\nleaq vmemokv_" + mfid2 + "(%rip),%r9\ncmpq $0,(%r9,%r10)\nje vmemok_miss_" + mfid2 + "\nleaq vmemokk_" + mfid2 + "(%rip),%r9\ncmpq (%r9,%r10),%rdi\njne vmemok_miss_" + mfid2 + "\nsubq $1,(%rdi)\nleaq vmemokr_" + mfid2 + "(%rip),%r9\nmov (%r9,%r10),%rax\nret\nvmemok_miss_" + mfid2 + ":\naddq $1,(%rdi)\n";
         e = e_push_text(e, mchk);
     }
     e = e_push_text(e, "subq $" + dec_str(e, frame) + ", %rsp\n");
@@ -2296,6 +2458,8 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         e = e_push_text(e, "movq %rdi, " + dec_str(e, memo_off) + "(%rsp)\n");
     } else if (memo_kind == 2) {
         e = e_push_text(e, "movq %rdi, " + dec_str(e, memo_off) + "(%rsp)\nmovq %rsi, " + dec_str(e, memo_off2) + "(%rsp)\n");
+    } else if (memo_kind == 3) {
+        e = e_push_text(e, "movq %rdi, " + dec_str(e, memo_off) + "(%rsp)\n");
     }
     var jump_to: Vec<i64> = Vec::new();
     var ji = 0;
@@ -2380,6 +2544,13 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         let moff3 = dec_str(e, memo_off3);
         let rtid = dec_str(e, memo_rtid);
         let mepi = "movq " + moff + "(%rsp),%r11\nmovq " + moff2 + "(%rsp),%r10\nmovq %rax," + moff3 + "(%rsp)\nmov %r11,%r9\nimul $37,%r9,%r9\nxor %r10,%r9\nand $0x7ff,%r9\nshl $3,%r9\nleaq vmemoev_" + mfid3 + "(%rip),%r8\ncmpq $0,(%r8,%r9)\nleaq vmemodummy_" + mfid3 + "(%rip),%rdi\nleaq vmemoeo_" + mfid3 + "(%rip),%r8\ncmovne (%r8,%r9),%rdi\ncall vtype_t" + rtid + "_fulldrop\nmovq " + moff + "(%rsp),%r11\nmovq " + moff2 + "(%rsp),%r10\nmovq " + moff3 + "(%rsp),%rax\nmov %r11,%r9\nimul $37,%r9,%r9\nxor %r10,%r9\nand $0x7ff,%r9\nshl $3,%r9\nleaq vmemoe1_" + mfid3 + "(%rip),%r8\nmov %r11,(%r8,%r9)\nleaq vmemoe2_" + mfid3 + "(%rip),%r8\nmov %r10,(%r8,%r9)\nleaq vmemoeo_" + mfid3 + "(%rip),%r8\nmov %rax,(%r8,%r9)\naddq $1,(%rax)\nleaq vmemoev_" + mfid3 + "(%rip),%r8\nmovq $1,(%r8,%r9)\n";
+        epilogue = mepi + epilogue;
+    } else if (memo_kind == 3) {
+        let mfid3 = dec_str(e, fid);
+        let moff = dec_str(e, memo_off);
+        let moff2 = dec_str(e, memo_off2);
+        let ptid = dec_str(e, memo_rtid);
+        let mepi = "movq " + moff + "(%rsp),%r11\nmovq %rax," + moff2 + "(%rsp)\nmov %r11,%r10\nshr $4,%r10\nand $0x3ff,%r10\nshl $3,%r10\nleaq vmemokv_" + mfid3 + "(%rip),%r8\ncmpq $0,(%r8,%r10)\nleaq vmemokdummy_" + mfid3 + "(%rip),%rdi\nleaq vmemokk_" + mfid3 + "(%rip),%r8\ncmovne (%r8,%r10),%rdi\ncall vtype_t" + ptid + "_fulldrop\nmovq " + moff + "(%rsp),%r11\nmovq " + moff2 + "(%rsp),%rax\nmov %r11,%r10\nshr $4,%r10\nand $0x3ff,%r10\nshl $3,%r10\nleaq vmemokk_" + mfid3 + "(%rip),%r8\nmov %r11,(%r8,%r10)\nleaq vmemokr_" + mfid3 + "(%rip),%r8\nmov %rax,(%r8,%r10)\nleaq vmemokv_" + mfid3 + "(%rip),%r8\nmovq $1,(%r8,%r10)\n";
         epilogue = mepi + epilogue;
     }
     var ord_i = 0;
