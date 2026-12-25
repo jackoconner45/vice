@@ -2526,9 +2526,11 @@ fn unroll_simple_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             if ok {
                 let bi = blocks[body].instructions.clone();
                 let nb = bi.len();
-                if nb >= 3 && nb <= 8 && limit_val >= 8 && limit_val <= 9223372036854775807i64 - 8 {
+                if nb >= 3 && nb <= 8 && limit_val >= 16 && limit_val <= 9223372036854775807i64 - 16 {
+                    u = 16;
+                } else if nb >= 3 && nb <= 12 && limit_val >= 8 && limit_val <= 9223372036854775807i64 - 8 {
                     u = 8;
-                } else if nb >= 3 && nb <= 12 && limit_val >= 4 && limit_val <= 9223372036854775807i64 - 4 {
+                } else if nb >= 3 && nb <= 18 && limit_val >= 4 && limit_val <= 9223372036854775807i64 - 4 {
                     u = 4;
                 } else if nb >= 3 && nb <= 20 && limit_val >= 2 && limit_val <= 9223372036854775807i64 - 2 {
                     u = 2;
