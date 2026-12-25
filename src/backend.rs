@@ -6125,6 +6125,8 @@ mov    0x10(%rax),%rcx
 cmp    0x18(%rax),%rcx;jl .Lvp_store;mov    0x18(%rax),%rcx
 test   %rcx,%rcx;jne .Lvp_double;mov    $0x4,%rcx;jmp .Lvp_have
 .Lvp_double:;shl    $1,%rcx
+cmpq   $0x20000,%rcx;jne .Lvp_have
+mov    $0x40000,%rcx
 .Lvp_have:;mov    %rcx,-0x20(%rbp)
 mov    -0x8(%rbp),%rax
 mov    0x20(%rax),%rdi
@@ -8347,7 +8349,7 @@ impl<'a> Emitter<'a> {
             let is_string = matches!(elem, Ty::String);
             let call_seq = if dc.typed && is_string {
                 format!(
-                    "subq   $0x1,(%rdi)\njne .Ltdrop_{id}_skip\nmov    0x8(%rdi),%rsi\nadd    $0x18,%rsi\nand    $-8,%rsi\ncmp    $0x100,%rsi\njbe .Ltdrop_{id}_fsmall\ncall vice_obj_free\njmp .Ltdrop_{id}_skip\n.Ltdrop_{id}_fsmall:;mov    %rsi,%rcx\nshr    $0x3,%rcx\nlea    vice_free_lists(%rip),%r8\nmov    (%r8,%rcx,8),%rdx\nmov    %rdx,(%rdi)\nmov    %rdi,(%r8,%rcx,8)\n.Ltdrop_{id}_skip:"
+                    "subq   $0x1,(%rdi)\njne .Ltdrop_{id}_skip\nmov    0x8(%rdi),%rsi\ncmp    $7,%rsi\nja .Ltdrop_{id}_flong\nmov    vice_free_lists+0x18(%rip),%rdx\nmov    %rdx,(%rdi)\nmov    %rdi,vice_free_lists+0x18(%rip)\n.Ltdrop_{id}_skip:"
                 )
             } else if dc.typed {
                 format!(
@@ -8357,10 +8359,16 @@ impl<'a> Emitter<'a> {
             } else {
                 format!("call {}", dc.label)
             };
+            let cold = if dc.typed && is_string {
+                format!(
+                    ".Ltdrop_{id}_flong:;add    $0x18,%rsi\nand    $-8,%rsi\ncmp    $0x100,%rsi\njbe .Ltdrop_{id}_fsmall\ncall vice_obj_free\njmp .Ltdrop_{id}_skip\n.Ltdrop_{id}_fsmall:;mov    %rsi,%rcx\nshr    $0x3,%rcx\nlea    vice_free_lists(%rip),%r8\nmov    (%r8,%rcx,8),%rdx\nmov    %rdx,(%rdi)\nmov    %rdi,(%r8,%rcx,8)\njmp .Ltdrop_{id}_skip\n"
+                )
+            } else { String::new() };
             let s = format!(
-                "vtype_t{id}_drop:;push   %rbx\npush   %r12\npush   %r13\npush   %r14\nsub    $0x8,%rsp\nmov    %rdi,%rbx\nmov    0x20(%rdi),%r12\nmov    0x10(%rdi),%r13\nxor    %r14d,%r14d\n.Ltdrop_{id}_loop:;cmp    %r13,%r14\njge .Ltdrop_{id}_free_data\nmov    (%r12,%r14,8),%rdi\n{}\ninc    %r14\njmp .Ltdrop_{id}_loop\n.Ltdrop_{id}_free_data:;mov    %r12,%rdi\nmov    0x18(%rbx),%rsi\nshl    $3,%rsi\ncall vice_vec_release_data\n{}add    $0x8,%rsp\npop    %r14\npop    %r13\npop    %r12\npop    %rbx\nret\n\n",
+                "vtype_t{id}_drop:;push   %rbx\npush   %r12\npush   %r13\npush   %r14\nsub    $0x8,%rsp\nmov    %rdi,%rbx\nmov    0x20(%rdi),%r12\nmov    0x10(%rdi),%r13\nxor    %r14d,%r14d\n.Ltdrop_{id}_loop:;cmp    %r13,%r14\njge .Ltdrop_{id}_free_data\nmov    (%r12,%r14,8),%rdi\n{}\ninc    %r14\njmp .Ltdrop_{id}_loop\n.Ltdrop_{id}_free_data:;mov    %r12,%rdi\nmov    0x18(%rbx),%rsi\nshl    $3,%rsi\ncall vice_vec_release_data\n{}add    $0x8,%rsp\npop    %r14\npop    %r13\npop    %r12\npop    %rbx\nret\n{}\n",
                 call_seq,
-                arena_free_code(48, "%rbx")
+                arena_free_code(48, "%rbx"),
+                cold
             );
             self.text.push_str(&s);
             return;
