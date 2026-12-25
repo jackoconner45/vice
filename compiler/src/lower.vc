@@ -2647,13 +2647,21 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let ns_c3 = base + 3;
                 let ns_a4 = base + 4;
                 let ns_c4 = base + 5;
-                let ns_zero = base + 6;
-                let ns_d = base + 7;
-                let ns_limit = base + 8;
-                let ns_cond = base + 9;
+                let ns_a5 = base + 6;
+                let ns_c5 = base + 7;
+                let ns_a6 = base + 8;
+                let ns_c6 = base + 9;
+                let ns_a7 = base + 10;
+                let ns_c7 = base + 11;
+                let ns_a8 = base + 12;
+                let ns_c8 = base + 13;
+                let ns_zero = base + 14;
+                let ns_d = base + 15;
+                let ns_limit = base + 16;
+                let ns_cond = base + 17;
                 var nk = 0;
-                while (nk<10) {
-                    if (nk == 9) {
+                while (nk<18) {
+                    if (nk == 17) {
                         push(slots, Ty::Bool);
                     } else {
                         push(slots, Ty::I64);
@@ -2669,28 +2677,38 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 push(chain_a, ns_a2);
                 push(chain_a, ns_a3);
                 push(chain_a, ns_a4);
+                push(chain_a, ns_a5);
+                push(chain_a, ns_a6);
+                push(chain_a, ns_a7);
+                push(chain_a, ns_a8);
                 push(chain_c, ns_c2);
                 push(chain_c, ns_c3);
                 push(chain_c, ns_c4);
-                var a2v =(a_val * a_val) % d_val;
-                var c2v =(c_val * a_val + c_val) % d_val;
-                var a3v =(a2v * a_val) % d_val;
-                var c3v =(c2v * a_val + c_val) % d_val;
-                var a4v =(a3v * a_val) % d_val;
-                var c4v =(c3v * a_val + c_val) % d_val;
-                push(chain_av, a2v);
-                push(chain_av, a3v);
-                push(chain_av, a4v);
-                push(chain_cv, c2v);
-                push(chain_cv, c3v);
-                push(chain_cv, c4v);
+                push(chain_c, ns_c5);
+                push(chain_c, ns_c6);
+                push(chain_c, ns_c7);
+                push(chain_c, ns_c8);
+                var prev_a = a_val;
+                var prev_c = c_val;
+                var kc = 2;
+                while (kc <= 8) {
+                    let na =(prev_a * a_val) % d_val;
+                    let nc =(prev_c * a_val + c_val) % d_val;
+                    push(chain_av, na);
+                    push(chain_cv, nc);
+                    prev_a = na;
+                    prev_c = nc;
+                    kc = kc + 1;
+                }
                 let g1_id = len(blocks);
                 let g2_id = g1_id + 1;
                 let hf_id = g1_id + 2;
-                let check4_id = g1_id + 3;
-                let b4_id = g1_id + 4;
-                let check2_id = g1_id + 5;
-                let b2_id = g1_id + 6;
+                let check8_id = g1_id + 3;
+                let b8_id = g1_id + 4;
+                let check4_id = g1_id + 5;
+                let b4_id = g1_id + 6;
+                let check2_id = g1_id + 7;
+                let b2_id = g1_id + 8;
                 var g1: Vec<Inst> = Vec::new();
                 push(g1, Inst::ConstInt(IrConstInt {
                     dst: ns_zero, val: 0
@@ -2712,7 +2730,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 }));
                 push(blocks, BasicBlock {
                     instructions: g2, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: check4_id, else_block: body
+                        cond: ns_cond, then_block: check8_id, else_block: body
                     }))
                 });
                 var hf: Vec<Inst> = Vec::new();
@@ -2724,8 +2742,83 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 }));
                 push(blocks, BasicBlock {
                     instructions: hf, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: check4_id, else_block: exitb
+                        cond: ns_cond, then_block: check8_id, else_block: exitb
                     }))
+                });
+                var chk8: Vec<Inst> = Vec::new();
+                push(chk8, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 7
+                }));
+                push(chk8, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(chk8, Inst::ConstInt(IrConstInt {
+                    dst: ns_limit, val: limit_val
+                }));
+                push(chk8, Inst::Binary(IrBinary {
+                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
+                }));
+                push(blocks, BasicBlock {
+                    instructions: chk8, terminator: Option::Some(Terminator::Br(IrBr {
+                        cond: ns_cond, then_block: b8_id, else_block: check4_id
+                    }))
+                });
+                var b8: Vec<Inst> = Vec::new();
+                var k8 = 0;
+                while (k8<8) {
+                    var asl8 = a_slot;
+                    var csl8 = c_slot;
+                    var avv8 = a_val;
+                    var cvv8 = c_val;
+                    if (k8> 0) {
+                        asl8 = chain_a[k8 - 1];
+                        csl8 = chain_c[k8 - 1];
+                        avv8 = chain_av[k8 - 1];
+                        cvv8 = chain_cv[k8 - 1];
+                    }
+                    push(b8, Inst::ConstInt(IrConstInt {
+                        dst: asl8, val: avv8
+                    }));
+                    push(b8, Inst::Binary(IrBinary {
+                        dst: t1_slot, op: BinOp::Mul, lhs: x_slot, rhs: asl8, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(b8, Inst::ConstInt(IrConstInt {
+                        dst: csl8, val: cvv8
+                    }));
+                    push(b8, Inst::Binary(IrBinary {
+                        dst: t1_slot, op: BinOp::Add, lhs: t1_slot, rhs: csl8, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(b8, Inst::Binary(IrBinary {
+                        dst: t1_slot, op: BinOp::Rem, lhs: t1_slot, rhs: ns_d, operand_ty: Ty::I64, span: sp
+                    }));
+                    if (k8 == 0) {
+                        push(b8, Inst::Binary(IrBinary {
+                            dst: t3_slot, op: BinOp::Add, lhs: acc_in, rhs: t1_slot, operand_ty: Ty::I64, span: sp
+                        }));
+                    } else {
+                        push(b8, Inst::Binary(IrBinary {
+                            dst: t3_slot, op: BinOp::Add, lhs: t3_slot, rhs: t1_slot, operand_ty: Ty::I64, span: sp
+                        }));
+                    }
+                    k8 = k8 + 1;
+                }
+                push(b8, Inst::Mov(IrMov {
+                    dst: acc_in, src: t3_slot
+                }));
+                push(b8, Inst::Mov(IrMov {
+                    dst: x_slot, src: t1_slot
+                }));
+                push(b8, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 8
+                }));
+                push(b8, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b8, Inst::Mov(IrMov {
+                    dst: i_slot, src: itmp_slot
+                }));
+                push(blocks, BasicBlock {
+                    instructions: b8, terminator: Option::Some(Terminator::Jmp(hf_id))
                 });
                 var chk4: Vec<Inst> = Vec::new();
                 push(chk4, Inst::ConstInt(IrConstInt {
