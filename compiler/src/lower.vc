@@ -3319,6 +3319,70 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let c31_val = c30_val * a_val + c_val;
                 let a32_val = a31_val * a_val;
                 let c32_val = c31_val * a_val + c_val;
+                let a33_val = a32_val * a_val;
+                let c33_val = c32_val * a_val + c_val;
+                let a34_val = a33_val * a_val;
+                let c34_val = c33_val * a_val + c_val;
+                let a35_val = a34_val * a_val;
+                let c35_val = c34_val * a_val + c_val;
+                let a36_val = a35_val * a_val;
+                let c36_val = c35_val * a_val + c_val;
+                let a37_val = a36_val * a_val;
+                let c37_val = c36_val * a_val + c_val;
+                let a38_val = a37_val * a_val;
+                let c38_val = c37_val * a_val + c_val;
+                let a39_val = a38_val * a_val;
+                let c39_val = c38_val * a_val + c_val;
+                let a40_val = a39_val * a_val;
+                let c40_val = c39_val * a_val + c_val;
+                let a41_val = a40_val * a_val;
+                let c41_val = c40_val * a_val + c_val;
+                let a42_val = a41_val * a_val;
+                let c42_val = c41_val * a_val + c_val;
+                let a43_val = a42_val * a_val;
+                let c43_val = c42_val * a_val + c_val;
+                let a44_val = a43_val * a_val;
+                let c44_val = c43_val * a_val + c_val;
+                let a45_val = a44_val * a_val;
+                let c45_val = c44_val * a_val + c_val;
+                let a46_val = a45_val * a_val;
+                let c46_val = c45_val * a_val + c_val;
+                let a47_val = a46_val * a_val;
+                let c47_val = c46_val * a_val + c_val;
+                let a48_val = a47_val * a_val;
+                let c48_val = c47_val * a_val + c_val;
+                let a49_val = a48_val * a_val;
+                let c49_val = c48_val * a_val + c_val;
+                let a50_val = a49_val * a_val;
+                let c50_val = c49_val * a_val + c_val;
+                let a51_val = a50_val * a_val;
+                let c51_val = c50_val * a_val + c_val;
+                let a52_val = a51_val * a_val;
+                let c52_val = c51_val * a_val + c_val;
+                let a53_val = a52_val * a_val;
+                let c53_val = c52_val * a_val + c_val;
+                let a54_val = a53_val * a_val;
+                let c54_val = c53_val * a_val + c_val;
+                let a55_val = a54_val * a_val;
+                let c55_val = c54_val * a_val + c_val;
+                let a56_val = a55_val * a_val;
+                let c56_val = c55_val * a_val + c_val;
+                let a57_val = a56_val * a_val;
+                let c57_val = c56_val * a_val + c_val;
+                let a58_val = a57_val * a_val;
+                let c58_val = c57_val * a_val + c_val;
+                let a59_val = a58_val * a_val;
+                let c59_val = c58_val * a_val + c_val;
+                let a60_val = a59_val * a_val;
+                let c60_val = c59_val * a_val + c_val;
+                let a61_val = a60_val * a_val;
+                let c61_val = c60_val * a_val + c_val;
+                let a62_val = a61_val * a_val;
+                let c62_val = c61_val * a_val + c_val;
+                let a63_val = a62_val * a_val;
+                let c63_val = c62_val * a_val + c_val;
+                let a64_val = a63_val * a_val;
+                let c64_val = c63_val * a_val + c_val;
                 let asum4 = a_val + a2_val + a3_val + a4_val;
                 let csum4 = c_val + c2_val + c3_val + c4_val;
                 let asum8 = asum4 + a5_val + a6_val + a7_val + a8_val;
@@ -3327,18 +3391,86 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let csum16 = csum8 + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val;
                 let asum32 = a_val + a2_val + a3_val + a4_val + a5_val + a6_val + a7_val + a8_val + a9_val + a10_val + a11_val + a12_val + a13_val + a14_val + a15_val + a16_val + a17_val + a18_val + a19_val + a20_val + a21_val + a22_val + a23_val + a24_val + a25_val + a26_val + a27_val + a28_val + a29_val + a30_val + a31_val + a32_val;
                 let csum32 = c_val + c2_val + c3_val + c4_val + c5_val + c6_val + c7_val + c8_val + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val + c17_val + c18_val + c19_val + c20_val + c21_val + c22_val + c23_val + c24_val + c25_val + c26_val + c27_val + c28_val + c29_val + c30_val + c31_val + c32_val;
+                let asum64 = a_val + a2_val + a3_val + a4_val + a5_val + a6_val + a7_val + a8_val + a9_val + a10_val + a11_val + a12_val + a13_val + a14_val + a15_val + a16_val + a17_val + a18_val + a19_val + a20_val + a21_val + a22_val + a23_val + a24_val + a25_val + a26_val + a27_val + a28_val + a29_val + a30_val + a31_val + a32_val + a33_val + a34_val + a35_val + a36_val + a37_val + a38_val + a39_val + a40_val + a41_val + a42_val + a43_val + a44_val + a45_val + a46_val + a47_val + a48_val + a49_val + a50_val + a51_val + a52_val + a53_val + a54_val + a55_val + a56_val + a57_val + a58_val + a59_val + a60_val + a61_val + a62_val + a63_val + a64_val;
+                let csum64 = c_val + c2_val + c3_val + c4_val + c5_val + c6_val + c7_val + c8_val + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val + c17_val + c18_val + c19_val + c20_val + c21_val + c22_val + c23_val + c24_val + c25_val + c26_val + c27_val + c28_val + c29_val + c30_val + c31_val + c32_val + c33_val + c34_val + c35_val + c36_val + c37_val + c38_val + c39_val + c40_val + c41_val + c42_val + c43_val + c44_val + c45_val + c46_val + c47_val + c48_val + c49_val + c50_val + c51_val + c52_val + c53_val + c54_val + c55_val + c56_val + c57_val + c58_val + c59_val + c60_val + c61_val + c62_val + c63_val + c64_val;
                 let asum2 = a_val + a2_val;
                 let csum2 = c_val + c2_val;
-                let check32_id = len(blocks);
-                let b32_id = check32_id + 1;
-                let check16_id = check32_id + 2;
-                let b16_id = check32_id + 3;
-                let check8_id = check32_id + 4;
-                let b8_id = check32_id + 5;
-                let check4_id = check32_id + 6;
-                let b4_id = check32_id + 7;
-                let check2_id = check32_id + 8;
-                let b2_id = check32_id + 9;
+                let check64_id = len(blocks);
+                let b64_id = check64_id + 1;
+                let check32_id = check64_id + 2;
+                let b32_id = check64_id + 3;
+                let check16_id = check64_id + 4;
+                let b16_id = check64_id + 5;
+                let check8_id = check64_id + 6;
+                let b8_id = check64_id + 7;
+                let check4_id = check64_id + 8;
+                let b4_id = check64_id + 9;
+                let check2_id = check64_id + 10;
+                let b2_id = check64_id + 11;
+                var chk64: Vec<Inst> = Vec::new();
+                push(chk64, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 63
+                }));
+                push(chk64, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(chk64, Inst::ConstInt(IrConstInt {
+                    dst: ns_limit, val: limit_val
+                }));
+                push(chk64, Inst::Binary(IrBinary {
+                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
+                }));
+                push(blocks, BasicBlock {
+                    instructions: chk64, terminator: Option::Some(Terminator::Br(IrBr {
+                        cond: ns_cond, then_block: b64_id, else_block: check32_id
+                    }))
+                });
+                var b64i: Vec<Inst> = Vec::new();
+                push(b64i, Inst::ConstInt(IrConstInt {
+                    dst: ns_asum, val: asum64
+                }));
+                push(b64i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
+                }));
+                push(b64i, Inst::ConstInt(IrConstInt {
+                    dst: ns_csum, val: csum64
+                }));
+                push(b64i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
+                }));
+                push(b64i, Inst::Binary(IrBinary {
+                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b64i, Inst::ConstInt(IrConstInt {
+                    dst: ns_a4, val: a64_val
+                }));
+                push(b64i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
+                }));
+                push(b64i, Inst::ConstInt(IrConstInt {
+                    dst: ns_c4, val: c64_val
+                }));
+                push(b64i, Inst::Binary(IrBinary {
+                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
+                }));
+                push(b64i, Inst::Mov(IrMov {
+                    dst: t_slot, src: ttmp_slot
+                }));
+                push(b64i, Inst::Mov(IrMov {
+                    dst: x_slot, src: xmul_slot
+                }));
+                push(b64i, Inst::ConstInt(IrConstInt {
+                    dst: one_slot, val: 64
+                }));
+                push(b64i, Inst::Binary(IrBinary {
+                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                }));
+                push(b64i, Inst::Mov(IrMov {
+                    dst: i_slot, src: itmp_slot
+                }));
+                push(blocks, BasicBlock {
+                    instructions: b64i, terminator: Option::Some(Terminator::Jmp(h))
+                });
                 var chk32: Vec<Inst> = Vec::new();
                 push(chk32, Inst::ConstInt(IrConstInt {
                     dst: one_slot, val: 31
@@ -3661,7 +3793,7 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 });
                 blocks[h] = BasicBlock {
                     instructions: hi, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: cond_slot, then_block: check32_id, else_block: exitb
+                        cond: cond_slot, then_block: check64_id, else_block: exitb
                     }))
                 };
                 transformed = true;

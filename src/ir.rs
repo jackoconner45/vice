@@ -1415,6 +1415,70 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let c31_val = c30_val.wrapping_mul(a_val).wrapping_add(c_val);
                 let a32_val = a31_val.wrapping_mul(a_val);
                 let c32_val = c31_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a33_val = a32_val.wrapping_mul(a_val);
+                let c33_val = c32_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a34_val = a33_val.wrapping_mul(a_val);
+                let c34_val = c33_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a35_val = a34_val.wrapping_mul(a_val);
+                let c35_val = c34_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a36_val = a35_val.wrapping_mul(a_val);
+                let c36_val = c35_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a37_val = a36_val.wrapping_mul(a_val);
+                let c37_val = c36_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a38_val = a37_val.wrapping_mul(a_val);
+                let c38_val = c37_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a39_val = a38_val.wrapping_mul(a_val);
+                let c39_val = c38_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a40_val = a39_val.wrapping_mul(a_val);
+                let c40_val = c39_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a41_val = a40_val.wrapping_mul(a_val);
+                let c41_val = c40_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a42_val = a41_val.wrapping_mul(a_val);
+                let c42_val = c41_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a43_val = a42_val.wrapping_mul(a_val);
+                let c43_val = c42_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a44_val = a43_val.wrapping_mul(a_val);
+                let c44_val = c43_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a45_val = a44_val.wrapping_mul(a_val);
+                let c45_val = c44_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a46_val = a45_val.wrapping_mul(a_val);
+                let c46_val = c45_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a47_val = a46_val.wrapping_mul(a_val);
+                let c47_val = c46_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a48_val = a47_val.wrapping_mul(a_val);
+                let c48_val = c47_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a49_val = a48_val.wrapping_mul(a_val);
+                let c49_val = c48_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a50_val = a49_val.wrapping_mul(a_val);
+                let c50_val = c49_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a51_val = a50_val.wrapping_mul(a_val);
+                let c51_val = c50_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a52_val = a51_val.wrapping_mul(a_val);
+                let c52_val = c51_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a53_val = a52_val.wrapping_mul(a_val);
+                let c53_val = c52_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a54_val = a53_val.wrapping_mul(a_val);
+                let c54_val = c53_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a55_val = a54_val.wrapping_mul(a_val);
+                let c55_val = c54_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a56_val = a55_val.wrapping_mul(a_val);
+                let c56_val = c55_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a57_val = a56_val.wrapping_mul(a_val);
+                let c57_val = c56_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a58_val = a57_val.wrapping_mul(a_val);
+                let c58_val = c57_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a59_val = a58_val.wrapping_mul(a_val);
+                let c59_val = c58_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a60_val = a59_val.wrapping_mul(a_val);
+                let c60_val = c59_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a61_val = a60_val.wrapping_mul(a_val);
+                let c61_val = c60_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a62_val = a61_val.wrapping_mul(a_val);
+                let c62_val = c61_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a63_val = a62_val.wrapping_mul(a_val);
+                let c63_val = c62_val.wrapping_mul(a_val).wrapping_add(c_val);
+                let a64_val = a63_val.wrapping_mul(a_val);
+                let c64_val = c63_val.wrapping_mul(a_val).wrapping_add(c_val);
                 let asum4 = a_val.wrapping_add(a2_val).wrapping_add(a3_val).wrapping_add(a4_val);
                 let csum4 = c_val.wrapping_add(c2_val).wrapping_add(c3_val).wrapping_add(c4_val);
                 let asum8 = asum4.wrapping_add(a5_val).wrapping_add(a6_val).wrapping_add(a7_val).wrapping_add(a8_val);
@@ -1423,6 +1487,8 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let csum16 = csum8.wrapping_add(c9_val).wrapping_add(c10_val).wrapping_add(c11_val).wrapping_add(c12_val).wrapping_add(c13_val).wrapping_add(c14_val).wrapping_add(c15_val).wrapping_add(c16_val);
                 let asum32 = a_val.wrapping_add(a2_val).wrapping_add(a3_val).wrapping_add(a4_val).wrapping_add(a5_val).wrapping_add(a6_val).wrapping_add(a7_val).wrapping_add(a8_val).wrapping_add(a9_val).wrapping_add(a10_val).wrapping_add(a11_val).wrapping_add(a12_val).wrapping_add(a13_val).wrapping_add(a14_val).wrapping_add(a15_val).wrapping_add(a16_val).wrapping_add(a17_val).wrapping_add(a18_val).wrapping_add(a19_val).wrapping_add(a20_val).wrapping_add(a21_val).wrapping_add(a22_val).wrapping_add(a23_val).wrapping_add(a24_val).wrapping_add(a25_val).wrapping_add(a26_val).wrapping_add(a27_val).wrapping_add(a28_val).wrapping_add(a29_val).wrapping_add(a30_val).wrapping_add(a31_val).wrapping_add(a32_val);
                 let csum32 = c_val.wrapping_add(c2_val).wrapping_add(c3_val).wrapping_add(c4_val).wrapping_add(c5_val).wrapping_add(c6_val).wrapping_add(c7_val).wrapping_add(c8_val).wrapping_add(c9_val).wrapping_add(c10_val).wrapping_add(c11_val).wrapping_add(c12_val).wrapping_add(c13_val).wrapping_add(c14_val).wrapping_add(c15_val).wrapping_add(c16_val).wrapping_add(c17_val).wrapping_add(c18_val).wrapping_add(c19_val).wrapping_add(c20_val).wrapping_add(c21_val).wrapping_add(c22_val).wrapping_add(c23_val).wrapping_add(c24_val).wrapping_add(c25_val).wrapping_add(c26_val).wrapping_add(c27_val).wrapping_add(c28_val).wrapping_add(c29_val).wrapping_add(c30_val).wrapping_add(c31_val).wrapping_add(c32_val);
+                let asum64 = a_val.wrapping_add(a2_val).wrapping_add(a3_val).wrapping_add(a4_val).wrapping_add(a5_val).wrapping_add(a6_val).wrapping_add(a7_val).wrapping_add(a8_val).wrapping_add(a9_val).wrapping_add(a10_val).wrapping_add(a11_val).wrapping_add(a12_val).wrapping_add(a13_val).wrapping_add(a14_val).wrapping_add(a15_val).wrapping_add(a16_val).wrapping_add(a17_val).wrapping_add(a18_val).wrapping_add(a19_val).wrapping_add(a20_val).wrapping_add(a21_val).wrapping_add(a22_val).wrapping_add(a23_val).wrapping_add(a24_val).wrapping_add(a25_val).wrapping_add(a26_val).wrapping_add(a27_val).wrapping_add(a28_val).wrapping_add(a29_val).wrapping_add(a30_val).wrapping_add(a31_val).wrapping_add(a32_val).wrapping_add(a33_val).wrapping_add(a34_val).wrapping_add(a35_val).wrapping_add(a36_val).wrapping_add(a37_val).wrapping_add(a38_val).wrapping_add(a39_val).wrapping_add(a40_val).wrapping_add(a41_val).wrapping_add(a42_val).wrapping_add(a43_val).wrapping_add(a44_val).wrapping_add(a45_val).wrapping_add(a46_val).wrapping_add(a47_val).wrapping_add(a48_val).wrapping_add(a49_val).wrapping_add(a50_val).wrapping_add(a51_val).wrapping_add(a52_val).wrapping_add(a53_val).wrapping_add(a54_val).wrapping_add(a55_val).wrapping_add(a56_val).wrapping_add(a57_val).wrapping_add(a58_val).wrapping_add(a59_val).wrapping_add(a60_val).wrapping_add(a61_val).wrapping_add(a62_val).wrapping_add(a63_val).wrapping_add(a64_val);
+                let csum64 = c_val.wrapping_add(c2_val).wrapping_add(c3_val).wrapping_add(c4_val).wrapping_add(c5_val).wrapping_add(c6_val).wrapping_add(c7_val).wrapping_add(c8_val).wrapping_add(c9_val).wrapping_add(c10_val).wrapping_add(c11_val).wrapping_add(c12_val).wrapping_add(c13_val).wrapping_add(c14_val).wrapping_add(c15_val).wrapping_add(c16_val).wrapping_add(c17_val).wrapping_add(c18_val).wrapping_add(c19_val).wrapping_add(c20_val).wrapping_add(c21_val).wrapping_add(c22_val).wrapping_add(c23_val).wrapping_add(c24_val).wrapping_add(c25_val).wrapping_add(c26_val).wrapping_add(c27_val).wrapping_add(c28_val).wrapping_add(c29_val).wrapping_add(c30_val).wrapping_add(c31_val).wrapping_add(c32_val).wrapping_add(c33_val).wrapping_add(c34_val).wrapping_add(c35_val).wrapping_add(c36_val).wrapping_add(c37_val).wrapping_add(c38_val).wrapping_add(c39_val).wrapping_add(c40_val).wrapping_add(c41_val).wrapping_add(c42_val).wrapping_add(c43_val).wrapping_add(c44_val).wrapping_add(c45_val).wrapping_add(c46_val).wrapping_add(c47_val).wrapping_add(c48_val).wrapping_add(c49_val).wrapping_add(c50_val).wrapping_add(c51_val).wrapping_add(c52_val).wrapping_add(c53_val).wrapping_add(c54_val).wrapping_add(c55_val).wrapping_add(c56_val).wrapping_add(c57_val).wrapping_add(c58_val).wrapping_add(c59_val).wrapping_add(c60_val).wrapping_add(c61_val).wrapping_add(c62_val).wrapping_add(c63_val).wrapping_add(c64_val);
                 let asum2 = a_val.wrapping_add(a2_val);
                 let csum2 = c_val.wrapping_add(c2_val);
                 let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
@@ -1430,16 +1496,52 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 };
                 let cint = |dst: Slot, val: i64| -> Inst { Inst::ConstInt { dst, val } };
                 let mv = |dst: Slot, src: Slot| -> Inst { Inst::Mov { dst, src } };
-                let check32_id = blocks.len();
-                let b32_id = check32_id + 1;
-                let check16_id = check32_id + 2;
-                let b16_id = check32_id + 3;
-                let check8_id = check32_id + 4;
-                let b8_id = check32_id + 5;
-                let check4_id = check32_id + 6;
-                let b4_id = check32_id + 7;
-                let check2_id = check32_id + 8;
-                let b2_id = check32_id + 9;
+                let check64_id = blocks.len();
+                let b64_id = check64_id + 1;
+                let check32_id = check64_id + 2;
+                let b32_id = check64_id + 3;
+                let check16_id = check64_id + 4;
+                let b16_id = check64_id + 5;
+                let check8_id = check64_id + 6;
+                let b8_id = check64_id + 7;
+                let check4_id = check64_id + 8;
+                let b4_id = check64_id + 9;
+                let check2_id = check64_id + 10;
+                let b2_id = check64_id + 11;
+                let chk64 = vec![
+                    cint(one_slot, 63),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    cint(s(ns_limit), limit),
+                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: chk64,
+                    terminator: Some(Terminator::Br {
+                        cond: s(ns_cond),
+                        then_block: b64_id,
+                        else_block: check32_id,
+                    }),
+                });
+                let b64i = vec![
+                    cint(s(ns_asum), asum64),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_asum)),
+                    cint(s(ns_csum), csum64),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_csum)),
+                    bin(ttmp_slot, BinOp::Add, t_slot, xmul_slot),
+                    cint(s(ns_a4), a64_val),
+                    bin(xmul_slot, BinOp::Mul, x_slot, s(ns_a4)),
+                    cint(s(ns_c4), c64_val),
+                    bin(xmul_slot, BinOp::Add, xmul_slot, s(ns_c4)),
+                    mv(t_slot, ttmp_slot),
+                    mv(x_slot, xmul_slot),
+                    cint(one_slot, 64),
+                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                    mv(i_slot, itmp_slot),
+                ];
+                blocks.push(BasicBlock {
+                    instructions: b64i,
+                    terminator: Some(Terminator::Jmp(h)),
+                });
                 let chk32 = vec![
                     cint(one_slot, 31),
                     bin(itmp_slot, BinOp::Add, i_slot, one_slot),
@@ -1615,7 +1717,7 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     instructions: hi_inst,
                     terminator: Some(Terminator::Br {
                         cond: cond_slot,
-                        then_block: check32_id,
+                        then_block: check64_id,
                         else_block: exitb,
                     }),
                 };
