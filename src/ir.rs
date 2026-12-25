@@ -2116,46 +2116,34 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
             }
             if ok {
                 let base = slots.len() as i64;
-                let ns_a2 = base;
-                let ns_c2 = base + 1;
-                let ns_a3 = base + 2;
-                let ns_c3 = base + 3;
-                let ns_a4 = base + 4;
-                let ns_c4 = base + 5;
-                let ns_a5 = base + 6;
-                let ns_c5 = base + 7;
-                let ns_a6 = base + 8;
-                let ns_c6 = base + 9;
-                let ns_a7 = base + 10;
-                let ns_c7 = base + 11;
-                let ns_a8 = base + 12;
-                let ns_c8 = base + 13;
-                let ns_zero = base + 14;
-                let ns_d = base + 15;
-                let ns_limit = base + 16;
-                let ns_cond = base + 17;
-                for nk in 0..18 {
-                    if nk == 17 {
-                        slots.push(Ty::Bool);
-                    } else {
-                        slots.push(Ty::I64);
-                    }
-                }
                 let s = |i: i64| Slot(i as u32);
-                let chain_a = [ns_a2, ns_a3, ns_a4, ns_a5, ns_a6, ns_a7, ns_a8];
-                let chain_c = [ns_c2, ns_c3, ns_c4, ns_c5, ns_c6, ns_c7, ns_c8];
-                let mut chain_av = Vec::new();
-                let mut chain_cv = Vec::new();
+                let mut chain_a: Vec<i64> = Vec::new();
+                let mut chain_c: Vec<i64> = Vec::new();
+                let mut chain_av: Vec<i64> = Vec::new();
+                let mut chain_cv: Vec<i64> = Vec::new();
                 let mut prev_a = a_val;
                 let mut prev_c = c_val;
-                for _ in 2..=8 {
+                for kc in 2..=16 {
+                    let sa = base + 2 * (kc - 2);
+                    chain_a.push(sa);
+                    chain_c.push(sa + 1);
                     let na = (prev_a * a_val) % d_val;
                     let nc = (prev_c * a_val + c_val) % d_val;
                     chain_av.push(na);
                     chain_cv.push(nc);
                     prev_a = na;
                     prev_c = nc;
+                    slots.push(Ty::I64);
+                    slots.push(Ty::I64);
                 }
+                let ns_zero = slots.len() as i64;
+                let ns_d = ns_zero + 1;
+                let ns_limit = ns_zero + 2;
+                let ns_cond = ns_zero + 3;
+                slots.push(Ty::I64);
+                slots.push(Ty::I64);
+                slots.push(Ty::I64);
+                slots.push(Ty::Bool);
                 let bin = |dst: Slot, op: BinOp, lhs: Slot, rhs: Slot| -> Inst {
                     Inst::Binary { dst, op, lhs, rhs, operand_ty: Ty::I64, span: sp }
                 };
@@ -2164,12 +2152,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let g1_id = blocks.len();
                 let g2_id = g1_id + 1;
                 let hf_id = g1_id + 2;
-                let check8_id = g1_id + 3;
-                let b8_id = g1_id + 4;
-                let check4_id = g1_id + 5;
-                let b4_id = g1_id + 6;
-                let check2_id = g1_id + 7;
-                let b2_id = g1_id + 8;
+                let check_first = g1_id + 3;
                 let g1 = vec![
                     cint(s(ns_zero), 0),
                     bin(s(ns_cond), BinOp::Lt, x_slot, s(ns_zero)),
@@ -2190,7 +2173,7 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     instructions: g2,
                     terminator: Some(Terminator::Br {
                         cond: s(ns_cond),
-                        then_block: check8_id,
+                        then_block: check_first,
                         else_block: body,
                     }),
                 });
@@ -2202,133 +2185,61 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     instructions: hf,
                     terminator: Some(Terminator::Br {
                         cond: s(ns_cond),
-                        then_block: check8_id,
+                        then_block: check_first,
                         else_block: exitb,
                     }),
                 });
-                let chk8 = vec![
-                    cint(one_slot, 7),
-                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
-                    cint(s(ns_limit), limit_val),
-                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
-                ];
-                blocks.push(BasicBlock {
-                    instructions: chk8,
-                    terminator: Some(Terminator::Br {
-                        cond: s(ns_cond),
-                        then_block: b8_id,
-                        else_block: check4_id,
-                    }),
-                });
-                let mut b8 = Vec::new();
-                for k8 in 0..8 {
-                    let (asl8, csl8, avv8, cvv8) = if k8 == 0 {
-                        (a_slot, c_slot, a_val, c_val)
-                    } else {
-                        (s(chain_a[k8 - 1]), s(chain_c[k8 - 1]), chain_av[k8 - 1], chain_cv[k8 - 1])
-                    };
-                    b8.push(cint(asl8, avv8));
-                    b8.push(bin(t1_slot, BinOp::Mul, x_slot, asl8));
-                    b8.push(cint(csl8, cvv8));
-                    b8.push(bin(t1_slot, BinOp::Add, t1_slot, csl8));
-                    b8.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
-                    if k8 == 0 {
-                        b8.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
-                    } else {
-                        b8.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
+                for (wi, &w) in [16i64, 8, 4, 2].iter().enumerate() {
+                    let check_id = g1_id + 3 + wi * 2;
+                    let b_id = check_id + 1;
+                    let else_id = if w > 2 { check_id + 2 } else { body };
+                    let chk = vec![
+                        cint(one_slot, w - 1),
+                        bin(itmp_slot, BinOp::Add, i_slot, one_slot),
+                        cint(s(ns_limit), limit_val),
+                        bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
+                    ];
+                    blocks.push(BasicBlock {
+                        instructions: chk,
+                        terminator: Some(Terminator::Br {
+                            cond: s(ns_cond),
+                            then_block: b_id,
+                            else_block: else_id,
+                        }),
+                    });
+                    let mut bw = Vec::new();
+                    for k in 1..=w {
+                        let (asl, csl, avv, cvv) = if k == 1 {
+                            (a_slot, c_slot, a_val, c_val)
+                        } else {
+                            (
+                                s(chain_a[k as usize - 2]),
+                                s(chain_c[k as usize - 2]),
+                                chain_av[k as usize - 2],
+                                chain_cv[k as usize - 2],
+                            )
+                        };
+                        bw.push(cint(asl, avv));
+                        bw.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
+                        bw.push(cint(csl, cvv));
+                        bw.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
+                        bw.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
+                        if k == 1 {
+                            bw.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
+                        } else {
+                            bw.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
+                        }
                     }
+                    bw.push(mv(acc_in, t3_slot));
+                    bw.push(mv(x_slot, t1_slot));
+                    bw.push(cint(one_slot, w));
+                    bw.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
+                    bw.push(mv(i_slot, itmp_slot));
+                    blocks.push(BasicBlock {
+                        instructions: bw,
+                        terminator: Some(Terminator::Jmp(hf_id)),
+                    });
                 }
-                b8.push(mv(acc_in, t3_slot));
-                b8.push(mv(x_slot, t1_slot));
-                b8.push(cint(one_slot, 8));
-                b8.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
-                b8.push(mv(i_slot, itmp_slot));
-                blocks.push(BasicBlock {
-                    instructions: b8,
-                    terminator: Some(Terminator::Jmp(hf_id)),
-                });
-                let chk4 = vec![
-                    cint(one_slot, 3),
-                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
-                    cint(s(ns_limit), limit_val),
-                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
-                ];
-                blocks.push(BasicBlock {
-                    instructions: chk4,
-                    terminator: Some(Terminator::Br {
-                        cond: s(ns_cond),
-                        then_block: b4_id,
-                        else_block: check2_id,
-                    }),
-                });
-                let mut b4 = Vec::new();
-                for k4 in 0..4 {
-                    let (asl, csl, avv, cvv) = if k4 == 0 {
-                        (a_slot, c_slot, a_val, c_val)
-                    } else {
-                        (s(chain_a[k4 - 1]), s(chain_c[k4 - 1]), chain_av[k4 - 1], chain_cv[k4 - 1])
-                    };
-                    b4.push(cint(asl, avv));
-                    b4.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
-                    b4.push(cint(csl, cvv));
-                    b4.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
-                    b4.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
-                    if k4 == 0 {
-                        b4.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
-                    } else {
-                        b4.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
-                    }
-                }
-                b4.push(mv(acc_in, t3_slot));
-                b4.push(mv(x_slot, t1_slot));
-                b4.push(cint(one_slot, 4));
-                b4.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
-                b4.push(mv(i_slot, itmp_slot));
-                blocks.push(BasicBlock {
-                    instructions: b4,
-                    terminator: Some(Terminator::Jmp(hf_id)),
-                });
-                let chk2 = vec![
-                    cint(one_slot, 1),
-                    bin(itmp_slot, BinOp::Add, i_slot, one_slot),
-                    cint(s(ns_limit), limit_val),
-                    bin(s(ns_cond), BinOp::Lt, itmp_slot, s(ns_limit)),
-                ];
-                blocks.push(BasicBlock {
-                    instructions: chk2,
-                    terminator: Some(Terminator::Br {
-                        cond: s(ns_cond),
-                        then_block: b2_id,
-                        else_block: body,
-                    }),
-                });
-                let mut b2 = Vec::new();
-                for k2 in 0..2 {
-                    let (asl, csl, avv, cvv) = if k2 == 0 {
-                        (a_slot, c_slot, a_val, c_val)
-                    } else {
-                        (s(chain_a[0]), s(chain_c[0]), chain_av[0], chain_cv[0])
-                    };
-                    b2.push(cint(asl, avv));
-                    b2.push(bin(t1_slot, BinOp::Mul, x_slot, asl));
-                    b2.push(cint(csl, cvv));
-                    b2.push(bin(t1_slot, BinOp::Add, t1_slot, csl));
-                    b2.push(bin(t1_slot, BinOp::RemPos, t1_slot, s(ns_d)));
-                    if k2 == 0 {
-                        b2.push(bin(t3_slot, BinOp::Add, acc_in, t1_slot));
-                    } else {
-                        b2.push(bin(t3_slot, BinOp::Add, t3_slot, t1_slot));
-                    }
-                }
-                b2.push(mv(acc_in, t3_slot));
-                b2.push(mv(x_slot, t1_slot));
-                b2.push(cint(one_slot, 2));
-                b2.push(bin(itmp_slot, BinOp::Add, i_slot, one_slot));
-                b2.push(mv(i_slot, itmp_slot));
-                blocks.push(BasicBlock {
-                    instructions: b2,
-                    terminator: Some(Terminator::Jmp(hf_id)),
-                });
                 let hi = blocks[h].instructions.clone();
                 blocks[h] = BasicBlock {
                     instructions: hi,
