@@ -6410,8 +6410,11 @@ jne .Lvmap_mi_slow
 mov 0x28(%rdi),%rax
 mov 0x8(%rax),%rax
 test %rax,%rax
-jne .Lvmap_mi_fast_drop
-mov %rdx,0x8(%rcx)
+je .Lvmap_mi_fast_nodrop
+btq $62,(%rsi)
+jc .Lvmap_mi_fast_nodrop
+jmp .Lvmap_mi_fast_drop
+.Lvmap_mi_fast_nodrop:;mov %rdx,0x8(%rcx)
 movq $0,vice_mlk_map(%rip)
 mov %rdi,%rax
 ret
