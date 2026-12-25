@@ -6515,9 +6515,38 @@ shl $4,%r9
 add 0x20(%rdi),%r9
 cmpq %rsi,(%r9)
 jne .Lvmap_mg_cmiss
-mov %rdx, -0x8(%rsp)
-mov %rdi, -0x10(%rsp)
-jmp .Lvmap_mg_ffound
+mov %rdi,vice_mlk_map(%rip)
+mov %r11,vice_mlk_idx(%rip)
+mov 0x8(%r9),%rsi
+leaq vice_free_lists(%rip),%r8
+movq 24(%r8),%rax
+test %rax,%rax
+je .Lvmap_mg_hbump
+mov (%rax),%rcx
+mov %rcx,24(%r8)
+movq $0x1,(%rax)
+mov %rdx,0x8(%rax)
+mov %rsi,0x10(%rax)
+ret
+.Lvmap_mg_hbump:;mov vice_pool_cur(%rip),%rax
+lea 24(%rax),%rcx
+cmp vice_pool_end(%rip),%rcx
+ja .Lvmap_mg_hslow
+mov %rcx,vice_pool_cur(%rip)
+movq $0x1,(%rax)
+mov %rdx,0x8(%rax)
+mov %rsi,0x10(%rax)
+ret
+.Lvmap_mg_hslow:;push %rsi
+push %rdx
+sub $8,%rsp
+mov $0x18,%edi
+mov 0x8(%rsp),%rsi
+call vice_obj_new
+mov 0x10(%rsp),%rcx
+mov %rcx,0x10(%rax)
+add $0x18,%rsp
+ret
 .Lvmap_mg_cmiss:;mov %rdx, -0x8(%rsp)
 mov %rdi, -0x10(%rsp)
 mov 0x8(%rsi), %rdx
