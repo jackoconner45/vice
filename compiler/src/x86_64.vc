@@ -2571,6 +2571,80 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
         e = e_push_text(e, bprefix + ".L" + slab + "_b" + dec_str(e, bi2) + ":\n");
         let insts2 = b2.instructions;
         let nins2 = len(insts2);
+        var bja_active = false;
+        var bja_ok = true;
+        var bja_count = 0;
+        var bja_total = 0;
+        var bja_prev_const = false;
+        var bja_i = 0;
+        while (bja_i<nins2 && bja_ok) {
+            let bja_ins = insts2[bja_i];
+            match (bja_ins) {
+                Inst::MakeEnum(me) => {
+                    if (bja_prev_const || len(me.args) == 0 || me.dst<0 || me.dst >= len(use_counts) || use_counts[me.dst] != 1 || bja_i + 1 >= nins2) {
+                        bja_ok = false;
+                    } else {
+                        var bja_fd =- 1;
+                        match (insts2[bja_i + 1]) {
+                            Inst::Mov(mv) => {
+                                if (mv.src == me.dst && mv.dst != me.dst) {
+                                    bja_fd = mv.dst;
+                                }
+                            }
+                            _ => {
+                            }
+                        }
+                        let bja_sz = make_enum_alloc_size(e, me);
+                        if (bja_fd<0 || bja_sz <= 0) {
+                            bja_ok = false;
+                        } else {
+                            bja_count = bja_count + 1;
+                            bja_total = bja_total + bja_sz;
+                        }
+                    }
+                }
+                Inst::Mov(_) => {
+                }
+                Inst::ConstInt(_) => {
+                }
+                Inst::ConstBool(_) => {
+                }
+                Inst::ConstUnit(_) => {
+                }
+                Inst::Unary(u) => {
+                    if ((u.operand_ty != Ty::I64 && u.operand_ty != Ty::Bool) ||(u.op != UnOp::Neg && u.op != UnOp::Not)) {
+                        bja_ok = false;
+                    }
+                }
+                Inst::Binary(b) => {
+                    var bja_bok = false;
+                    if (b.operand_ty == Ty::I64 || b.operand_ty == Ty::Bool) {
+                        if (b.op == BinOp::Add || b.op == BinOp::Sub || b.op == BinOp::And || b.op == BinOp::Or || b.op == BinOp::Eq || b.op == BinOp::Ne || b.op == BinOp::Lt || b.op == BinOp::Le || b.op == BinOp::Gt || b.op == BinOp::Ge) {
+                            bja_bok = true;
+                        }
+                    }
+                    if (!bja_bok) {
+                        bja_ok = false;
+                    }
+                }
+                _ => {
+                    bja_ok = false;
+                }
+            }
+            bja_prev_const = false;
+            match (bja_ins) {
+                Inst::ConstInt(_) => {
+                    bja_prev_const = true;
+                }
+                _ => {
+                }
+            }
+            bja_i = bja_i + 1;
+        }
+        if (bja_ok && bja_count >= 4 && bja_total <= 1048576) {
+            e = e_push_text(e, imm_frag(e, bja_total, 1) + "call vice_pool_alloc_batch\nmovq %rax, %r11\n");
+            bja_active = true;
+        }
         var ii2 = 0;
         var has_pc = false;
         var pc_slot = 0;
@@ -3284,7 +3358,12 @@ fn emit_func(e_in: Emitter, f: IrFunc, tids: Vec<i64>, fid: i64) -> Emitter {
                             let c2 = IrMakeEnum {
                                 dst: fused_dst, enum_name: c.enum_name, type_args: c.type_args, variant_idx: c.variant_idx, args: c.args
                             };
-                            e = emit_make_enum_impl(e, fg, c2, true);
+                            if (bja_active) {
+                                let bja_sz2 = make_enum_alloc_size(e, c);
+                                e = e_push_text(e, make_enum_batch_text(e, fg, c2, bja_sz2));
+                            } else {
+                                e = emit_make_enum_impl(e, fg, c2, true);
+                            }
                             ii2 = ii2 + 2;
                             handled = true;
                         }
@@ -4781,6 +4860,85 @@ fn emit_make_enum_impl(e_in: Emitter, fgs: Vec<String>, c: IrMakeEnum, store: bo
         i = i + 1;
     }
     return e_push_text(e, s + tail);
+}
+fn make_enum_alloc_size(e: Emitter, c: IrMakeEnum) -> i64 {
+    if (len(c.args) == 0) {
+        return 0;
+    }
+    let vr = layouts_enum_variants(e.prog.layouts, c.enum_name, c.type_args);
+    let tl = layouts_tagless_info(e.prog.layouts, c.enum_name, c.type_args);
+    let compact = enum_compact(c.enum_name);
+    var hdr = 16;
+    var nfields = len(c.args);
+    if (!compact) {
+        hdr = 24;
+    }
+    if (tl.has) {
+        hdr = 8;
+        if (!compact) {
+            hdr = 16;
+        }
+        nfields = len(c.args);
+    } else {
+        var maxf = 0;
+        var vi = 0;
+        while (vi<len(vr.variants)) {
+            if (len(vr.variants[vi].fields)> maxf) {
+                maxf = len(vr.variants[vi].fields);
+            }
+            vi = vi + 1;
+        }
+        nfields = maxf;
+    }
+    let sz = hdr + 8 * nfields;
+    if (sz> 256 || sz <= 0) {
+        return 0;
+    }
+    return sz;
+}
+fn make_enum_batch_text(e: Emitter, fgs: Vec<String>, c: IrMakeEnum, size: i64) -> String {
+    let id = e.cur_tids[c.dst];
+    let ops = "vops_t" + dec_str(e, id);
+    let tl = layouts_tagless_info(e.prog.layouts, c.enum_name, c.type_args);
+    let compact = enum_compact(c.enum_name);
+    var base = 16;
+    var tagoff = 8;
+    var has_ops = !compact;
+    if (!compact) {
+        tagoff = 16;
+    }
+    if (tl.has) {
+        base = 8;
+        if (!compact) {
+            base = 16;
+        }
+    } else {
+        base = 16;
+        if (!compact) {
+            base = 24;
+        }
+    }
+    var s = "movq %r11,%rax\naddq $" + dec_str(e, size) + ",%r11\nmovq $1,(%rax)\n";
+    if (has_ops) {
+        s = s + "leaq " + ops + "(%rip),%rsi\nmov %rsi,8(%rax)\n";
+    }
+    if (!tl.has) {
+        s = s + "movq $" + dec_str(e, c.variant_idx) + "," + dec_str(e, tagoff) + "(%rax)\n";
+    }
+    var i = 0;
+    while (i<len(c.args)) {
+        let arg = c.args[i];
+        let off = dec_str(e, base + 8 * i);
+        let arid = slot_reg(e, arg);
+        if (arid >= 0) {
+            s = s + "movq " + phys_reg(arid) + ", " + off + "(%rax)\n";
+        } else {
+            let offs = e.off_strs;
+            s = s + "movq " + offs[arg] + "(%rsp), %rcx\nmovq %rcx, " + off + "(%rax)\n";
+        }
+        i = i + 1;
+    }
+    return s + fgs[c.dst * 8 + 1];
 }
 fn emit_inst(e_in: Emitter, fgs: Vec<String>, inst: Inst, skip_dup: i64) -> Emitter {
     var e = e_in;

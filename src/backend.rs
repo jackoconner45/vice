@@ -2116,6 +2116,69 @@ impl<'a> Emitter<'a> {
             self.text.push_str(&format!(".L{slab}_b{bi2}:\n"));
             let insts2 = &b2.instructions;
             let nins2 = insts2.len();
+            let mut bja_active = false;
+            let mut bja_ok = true;
+            let mut bja_count = 0usize;
+            let mut bja_total = 0i64;
+            let mut bja_prev_const = false;
+            for bja_i in 0..nins2 {
+                if !bja_ok {
+                    break;
+                }
+                let bja_ins = &insts2[bja_i];
+                match bja_ins {
+                    Inst::MakeEnum { dst, enum_name, type_args, args, .. } => {
+                        let di = dst.idx();
+                        if bja_prev_const || args.is_empty() || di >= use_counts.len() || use_counts[di] != 1 || bja_i + 1 >= nins2 {
+                            bja_ok = false;
+                        } else {
+                            let mut bja_fd = false;
+                            if let Inst::Mov { dst: mdst, src: msrc } = &insts2[bja_i + 1] {
+                                if *msrc == *dst && *mdst != *dst {
+                                    bja_fd = true;
+                                }
+                            }
+                            let bja_sz = self.make_enum_alloc_size(enum_name, type_args, args);
+                            if !bja_fd || bja_sz <= 0 {
+                                bja_ok = false;
+                            } else {
+                                bja_count += 1;
+                                bja_total += bja_sz;
+                            }
+                        }
+                    }
+                    Inst::Mov { .. }
+                    | Inst::ConstInt { .. }
+                    | Inst::ConstBool { .. }
+                    | Inst::ConstUnit { .. } => {}
+                    Inst::Unary { op, operand_ty, .. } => {
+                        if !matches!(operand_ty, Ty::I64 | Ty::Bool) || !matches!(op, UnOp::Neg | UnOp::Not) {
+                            bja_ok = false;
+                        }
+                    }
+                    Inst::Binary { op, operand_ty, .. } => {
+                        if !matches!(operand_ty, Ty::I64 | Ty::Bool)
+                            || !matches!(
+                                op,
+                                BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                            )
+                        {
+                            bja_ok = false;
+                        }
+                    }
+                    _ => {
+                        bja_ok = false;
+                    }
+                }
+                bja_prev_const = matches!(bja_ins, Inst::ConstInt { .. });
+            }
+            if bja_ok && bja_count >= 4 && bja_total <= 0x100000 {
+                let bja_imm = self.imm_frag(bja_total, 1);
+                self.text.push_str(&format!("{bja_imm}call vice_pool_alloc_batch
+movq %rax, %r11
+"));
+                bja_active = true;
+            }
             let mut ii2 = 0usize;
             let mut has_pc = false;
             let mut pc_slot = Slot(0);
@@ -2720,7 +2783,13 @@ impl<'a> Emitter<'a> {
                         if !args.is_empty() && !has_pc && di < use_counts.len() && use_counts[di] == 1 && ii2 + 1 < nins2 {
                             if let Inst::Mov { dst: mdst, src: msrc } = &insts2[ii2 + 1] {
                                 if *msrc == *dst {
-                                    self.emit_make_enum_impl(*mdst, enum_name, type_args, *variant_idx, args, true);
+                                    if bja_active {
+                                        let bja_sz = self.make_enum_alloc_size(enum_name, type_args, args);
+                                        let bja_txt = self.make_enum_batch_text(*mdst, enum_name, type_args, *variant_idx, args, bja_sz);
+                                        self.text.push_str(&bja_txt);
+                                    } else {
+                                        self.emit_make_enum_impl(*mdst, enum_name, type_args, *variant_idx, args, true);
+                                    }
                                     ii2 += 2;
                                     handled = true;
                                 }
@@ -3767,6 +3836,81 @@ impl<'a> Emitter<'a> {
         }
         self.text.push_str(&s);
         let _ = name;
+    }
+
+    fn make_enum_alloc_size(&self, enum_name: &str, type_args: &[Ty], args: &[Slot]) -> i64 {
+        if args.is_empty() {
+            return 0;
+        }
+        let vr = self.prog.layouts.enum_variants(enum_name, type_args).unwrap_or_default();
+        let tl = self.prog.layouts.enum_tagless_info(enum_name, type_args);
+        let compact = enum_compact(enum_name);
+        let mut hdr = if compact { 16 } else { 24 };
+        let nfields = if tl.is_some() {
+            hdr = if compact { 8 } else { 16 };
+            args.len()
+        } else {
+            vr.iter().map(|(_, fs)| fs.len()).max().unwrap_or(0)
+        };
+        let sz = hdr + 8 * nfields as i64;
+        if sz > 256 || sz <= 0 {
+            0
+        } else {
+            sz
+        }
+    }
+    fn make_enum_batch_text(
+        &self,
+        dst: Slot,
+        enum_name: &str,
+        type_args: &[Ty],
+        variant_idx: usize,
+        args: &[Slot],
+        size: i64,
+    ) -> String {
+        let id = self.cur_tids[dst.idx()];
+        let ops = format!("vops_t{id}");
+        let tl = self.prog.layouts.enum_tagless_info(enum_name, type_args);
+        let compact = enum_compact(enum_name);
+        let has_ops = !compact;
+        let tagoff = if compact { 8 } else { 16 };
+        let base = if tl.is_some() {
+            if compact { 8 } else { 16 }
+        } else if compact {
+            16
+        } else {
+            24
+        };
+        let mut s = format!("movq %r11,%rax
+addq ${},%r11
+movq $1,(%rax)
+", size,);
+        if has_ops {
+            s.push_str(&format!("leaq {ops}(%rip),%rsi
+mov %rsi,8(%rax)
+"));
+        }
+        if tl.is_none() {
+            s.push_str(&format!("movq ${variant_idx},{tagoff}(%rax)
+"));
+        }
+        for (i, a) in args.iter().enumerate() {
+            let off = base + 8 * i as i64;
+            let arid = self.slot_reg(*a);
+            if arid >= 0 {
+                s.push_str(&format!("movq {}, {}(%rax)
+", Self::phys_reg(arid), off));
+            } else {
+                s.push_str(&format!(
+                    "movq {}(%rsp), %rcx
+movq %rcx, {}(%rax)
+",
+                    self.off_strs[a.idx()], off
+                ));
+            }
+        }
+        s.push_str(&self.fg(dst, 1));
+        s
     }
 
     fn emit_make_enum_impl(
@@ -5100,6 +5244,45 @@ leave
 ret
 .Lcow_unique:;mov    %rdi,%rax
 ret
+
+vice_pool_alloc_batch:;movq vice_pool_cur(%rip), %rax
+lea (%rax,%rdi,1), %rdx
+cmpq vice_pool_end(%rip), %rdx
+ja .Lvpb_slow
+movq %rdx, vice_pool_cur(%rip)
+ret
+.Lvpb_slow:;push %rbp
+mov %rsp,%rbp
+push %rbx
+sub $8,%rsp
+mov %rdi,%rbx
+cmpq $0, vice_pool_cur(%rip)
+jne .Lvpb_huge
+mov $0x100000,%edi
+call malloc@PLT
+test %rax,%rax
+jne .Lvpb_first_ok
+call abort@PLT
+.Lvpb_first_ok:;movq %rax,vice_pool_cur(%rip)
+lea 0x100000(%rax),%rdx
+movq %rdx,vice_pool_end(%rip)
+jmp .Lvpb_alloc
+.Lvpb_huge:;mov $0x400000,%edi
+call vice_vec_big_alloc
+movq %rax,vice_pool_cur(%rip)
+lea 0x400000(%rax),%rdx
+movq %rdx,vice_pool_end(%rip)
+.Lvpb_alloc:;movq vice_pool_cur(%rip), %rax
+lea (%rax,%rbx,1), %rdx
+cmpq vice_pool_end(%rip), %rdx
+ja .Lvpb_fail
+movq %rdx, vice_pool_cur(%rip)
+add $8,%rsp
+pop %rbx
+pop %rbp
+ret
+.Lvpb_fail:;call abort@PLT
+ud2
 
 vice_obj_new:;add    $0x7,%rdi
 and    $0xfffffffffffffff8,%rdi
