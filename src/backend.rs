@@ -4932,7 +4932,9 @@ pop    %rbx
 ret
 
 
-vice_i64_to_string:;sub    $0x38,%rsp
+vice_i64_to_string:;cmp    $255,%rdi
+jbe .Li64ts_small
+sub    $0x38,%rsp
 mov    %rdi,%rax
 lea    0x20(%rsp),%rsi
 xor    %r8d,%r8d
@@ -5013,6 +5015,9 @@ dec    %rcx
 jne .Li64ts_lcopy
 .Li64ts_nul:;movb   $0,(%rdi)
 add    $0x38,%rsp
+ret
+.Li64ts_small:;lea vice_small_str_table(%rip),%rax
+mov    (%rax,%rdi,8),%rax
 ret
 
 
@@ -5280,12 +5285,19 @@ xor %r8,%rax
 ret
 .Lvmap_hstr_sl:;test %rdx,%rdx
 je .Lvmap_hstr_sret
-.Lvmap_hstr_sll:;movzbl (%rsi),%r8d
-inc %rsi
+movzbl (%rsi),%r8d
 xor %r8,%rax
 imul %rcx,%rax
-dec %rdx
-jne .Lvmap_hstr_sll
+cmp $1,%rdx
+je .Lvmap_hstr_sret
+movzbl 1(%rsi),%r8d
+xor %r8,%rax
+imul %rcx,%rax
+cmp $2,%rdx
+je .Lvmap_hstr_sret
+movzbl 2(%rsi),%r8d
+xor %r8,%rax
+imul %rcx,%rax
 .Lvmap_hstr_sret:;ret
 
 vice_map_lookup:
@@ -5426,12 +5438,19 @@ ret
 ret
 .Lvmap_ml_fhash_sl:;test %rdx, %rdx
 je .Lvmap_ml_fhash_out
-.Lvmap_ml_fhash_sll:;movzbl (%rdi), %r8d
-inc %rdi
+movzbl (%rdi), %r8d
 xor %r8, %rax
 imul %rcx, %rax
-dec %rdx
-jne .Lvmap_ml_fhash_sll
+cmp $1, %rdx
+je .Lvmap_ml_fhash_out
+movzbl 1(%rdi), %r8d
+xor %r8, %rax
+imul %rcx, %rax
+cmp $2, %rdx
+je .Lvmap_ml_fhash_out
+movzbl 2(%rdi), %r8d
+xor %r8, %rax
+imul %rcx, %rax
 jmp .Lvmap_ml_fhash_out
 .Lvmap_ml_generic:;push %rbx
 push %r12
@@ -5824,12 +5843,19 @@ mov 0x28(%rdx), %rax
 ret
 .Lvmap_mg_fhash_sl:;test %rdx, %rdx
 je .Lvmap_mg_fhash_out
-.Lvmap_mg_fhash_sll:;movzbl (%rdi), %r8d
-inc %rdi
+movzbl (%rdi), %r8d
 xor %r8, %rax
 imul %rcx, %rax
-dec %rdx
-jne .Lvmap_mg_fhash_sll
+cmp $1, %rdx
+je .Lvmap_mg_fhash_out
+movzbl 1(%rdi), %r8d
+xor %r8, %rax
+imul %rcx, %rax
+cmp $2, %rdx
+je .Lvmap_mg_fhash_out
+movzbl 2(%rdi), %r8d
+xor %r8, %rax
+imul %rcx, %rax
 jmp .Lvmap_mg_fhash_out
 .Lvmap_mg_slow:;push %rbp
 mov %rsp, %rbp
@@ -6335,6 +6361,25 @@ vice_digits2:;.asciz "0001020304050607080910111213141516171819202122232425262728
 "#
         );
         self.text.push_str(&runtime);
+        let mut small = String::from("\n.section .rodata\n.align 8\nvice_small_str_table:\n");
+        for i in 0..256 {
+            small.push_str(&format!(".quad vsstr_i{i}\n"));
+        }
+        small.push_str("\n.section .data\n.align 8\n");
+        for i in 0..256 {
+            let st = i.to_string();
+            let mut qv = 0i64;
+            for (bi, b) in st.as_bytes().iter().enumerate() {
+                qv += (*b as i64) * (1i64 << (8 * bi));
+            }
+            small.push_str(&format!(
+                "vsstr_i{i}:;.quad 0x4000000000000000;.quad {};.quad {}\n",
+                st.len(),
+                qv
+            ));
+        }
+        small.push_str(".section .text\n");
+        self.text.push_str(&small);
     }
 }
 
