@@ -3479,6 +3479,72 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    var out: Vec<IrFunc> = Vec::new();
+    var fi = 0;
+    while (fi<len(funcs)) {
+        var f = funcs[fi];
+        var blocks = f.blocks;
+        var bi = 0;
+        while (bi<len(blocks)) {
+            let ins = blocks[bi].instructions;
+            var ni: Vec<Inst> = Vec::new();
+            var ii = 0;
+            while (ii<len(ins)) {
+                var folded = false;
+                if (ii + 2<len(ins)) {
+                    match (ins[ii]) {
+                        Inst::MutCall(c) => {
+                            match (ins[ii + 1]) {
+                                Inst::Mov(m) => {
+                                    match (ins[ii + 2]) {
+                                        Inst::LoadIndex(l) => {
+                                            if (c.op == "set" && len(c.args) == 2 && m.src == c.recv_out && l.is_vec && l.obj == m.dst && l.index == c.args[0] && l.elem_ty == Ty::I64) {
+                                                var vec_ok = false;
+                                                match (c.recv_ty) {
+                                                    Ty::Vec(elem) => {
+                                                        if (elem == Ty::I64) {
+                                                            vec_ok = true;
+                                                        }
+                                                    }
+                                                    _ => {
+                                                    }
+                                                }
+                                                if (vec_ok && f.slots[c.args[1]] == Ty::I64 && f.slots[l.dst] == Ty::I64) {
+                                                    push(ni, Inst::Mov(IrMov {
+                                                        dst: l.dst, src: c.args[1]
+                                                    }));
+                                                    folded = true;
+                                                    ii = ii + 3;
+                                                }
+                                            }
+                                        }
+                                        _ => {
+                                        }
+                                    }
+                                }
+                                _ => {
+                                }
+                            }
+                        }
+                        _ => {
+                        }
+                    }
+                }
+                if (!folded) {
+                    push(ni, ins[ii]);
+                    ii = ii + 1;
+                }
+            }
+            blocks[bi].instructions = ni;
+            bi = bi + 1;
+        }
+        f.blocks = blocks;
+        push(out, f);
+        fi = fi + 1;
+    }
+    return out;
+}
 fn lower(items: Vec<Item>) -> IrProgram {
     let ctx = build_lower_ctx(items);
     let layouts = ctx.layouts;
@@ -3507,7 +3573,7 @@ fn lower(items: Vec<Item>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
+    let funcs_opt = unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };

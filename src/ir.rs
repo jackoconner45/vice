@@ -1968,6 +1968,57 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     out
 }
 
+fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let mut out = Vec::new();
+    for mut f in funcs {
+        let mut blocks = std::mem::take(&mut f.blocks);
+        for block in blocks.iter_mut() {
+            let ins = std::mem::take(&mut block.instructions);
+            let mut ni = Vec::new();
+            let mut ii = 0usize;
+            while ii < ins.len() {
+                let mut folded = false;
+                if ii + 2 < ins.len() {
+                    if let (
+                        Inst::MutCall { dst, recv_in, recv_out, op, args, recv_ty, ret_ty, span },
+                        Inst::Mov { dst: mdst, src: msrc },
+                        Inst::LoadIndex { dst: ldst, obj, index, elem_ty, is_vec, span: lspan },
+                    ) = (&ins[ii], &ins[ii + 1], &ins[ii + 2])
+                    {
+                        if op == "set"
+                            && args.len() == 2
+                            && *msrc == *recv_out
+                            && *is_vec
+                            && *obj == *mdst
+                            && *index == args[0]
+                            && *elem_ty == Ty::I64
+                        {
+                            let vec_ok = match recv_ty {
+                                Ty::Vec(e) => **e == Ty::I64,
+                                _ => false,
+                            };
+                            if vec_ok && f.slots[args[1].idx()] == Ty::I64 && f.slots[ldst.idx()] == Ty::I64 {
+                                ni.push(Inst::Mov { dst: *ldst, src: args[1] });
+                                folded = true;
+                                ii += 3;
+                            }
+                        }
+                        let _ = (dst, recv_in, ret_ty, span, lspan);
+                    }
+                }
+                if !folded {
+                    ni.push(ins[ii].clone());
+                    ii += 1;
+                }
+            }
+            block.instructions = ni;
+        }
+        f.blocks = blocks;
+        out.push(f);
+    }
+    out
+}
+
 pub fn lower(prog: &Program) -> IrProgram {
     let layouts = layouts_from_program(prog);
     let mut field_names = HashMap::new();
@@ -2001,7 +2052,7 @@ pub fn lower(prog: &Program) -> IrProgram {
         }
     }
     funcs.extend(lambdas);
-    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
+    let funcs = unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
@@ -2081,7 +2132,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ownership_pass(&mut irf, &layouts);
     funcs.push(irf);
     funcs.extend(lambdas);
-    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
+    let funcs = unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
