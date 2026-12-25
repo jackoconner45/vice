@@ -2356,6 +2356,267 @@ fn si_inline_all(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn reorder_pure_calls(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let nf = len(funcs);
+    var cand: Vec<i64> = Vec::new();
+    var ci0 = 0;
+    while (ci0<nf) {
+        push(cand, 1);
+        ci0 = ci0 + 1;
+    }
+    var fi = 0;
+    while (fi<nf) {
+        let f = funcs[fi];
+        let blocks = f.blocks;
+        var ok = true;
+        var bi = 0;
+        while (bi<len(blocks) && ok) {
+            let ins = blocks[bi].instructions;
+            var ii = 0;
+            while (ii<len(ins) && ok) {
+                match (ins[ii]) {
+                    Inst::ConstInt(_) => {
+                    }
+                    Inst::ConstBool(_) => {
+                    }
+                    Inst::ConstUnit(_) => {
+                    }
+                    Inst::Mov(_) => {
+                    }
+                    Inst::Dup(_) => {
+                    }
+                    Inst::Drop(_) => {
+                    }
+                    Inst::Unary(u) => {
+                        if (u.operand_ty != Ty::I64 && u.operand_ty != Ty::Bool) {
+                            ok = false;
+                        }
+                    }
+                    Inst::Binary(b) => {
+                        if (b.operand_ty != Ty::I64 && b.operand_ty != Ty::Bool) {
+                            ok = false;
+                        }
+                        if (b.op != BinOp::Add && b.op != BinOp::Sub && b.op != BinOp::Mul && b.op != BinOp::And && b.op != BinOp::Or) {
+                            if (b.op != BinOp::Lt && b.op != BinOp::Le && b.op != BinOp::Gt && b.op != BinOp::Ge && b.op != BinOp::Eq && b.op != BinOp::Ne) {
+                                ok = false;
+                            }
+                        }
+                    }
+                    Inst::Call(_) => {
+                    }
+                    Inst::LoadTag(_) => {
+                    }
+                    Inst::UnpackStruct(_) => {
+                    }
+                    _ => {
+                        ok = false;
+                    }
+                }
+                ii = ii + 1;
+            }
+            match (blocks[bi].terminator) {
+                Option::Some(t) => {
+                    match (t) {
+                        Terminator::Jmp(_) => {
+                        }
+                        Terminator::Br(_) => {
+                        }
+                        Terminator::Ret(_) => {
+                        }
+                        Terminator::Unreachable => {
+                        }
+                    }
+                }
+                Option::None => {
+                    ok = false;
+                }
+            }
+            bi = bi + 1;
+        }
+        if (!ok) {
+            cand[fi] = 0;
+        }
+        fi = fi + 1;
+    }
+    var changed = true;
+    while (changed) {
+        changed = false;
+        fi = 0;
+        while (fi<nf) {
+            if (cand[fi] != 0) {
+                let f = funcs[fi];
+                let blocks = f.blocks;
+                var bi = 0;
+                while (bi<len(blocks)) {
+                    let ins = blocks[bi].instructions;
+                    var ii = 0;
+                    while (ii<len(ins)) {
+                        match (ins[ii]) {
+                            Inst::Call(c) => {
+                                var found =- 1;
+                                var sj = 0;
+                                while (sj<nf && found<0) {
+                                    if (funcs[sj].name == c.callee) {
+                                        found = sj;
+                                    }
+                                    sj = sj + 1;
+                                }
+                                if (found<0 || cand[found] == 0) {
+                                    cand[fi] = 0;
+                                    changed = true;
+                                }
+                            }
+                            _ => {
+                            }
+                        }
+                        ii = ii + 1;
+                    }
+                    bi = bi + 1;
+                }
+            }
+            fi = fi + 1;
+        }
+    }
+    var out: Vec<IrFunc> = Vec::new();
+    fi = 0;
+    while (fi<nf) {
+        var f = funcs[fi];
+        if (cand[fi] != 0) {
+            var blocks = f.blocks;
+            var bi = 0;
+            while (bi<len(blocks)) {
+                var ins = blocks[bi].instructions;
+                var ii = 0;
+                while (ii + 3<len(ins)) {
+                    var okp = false;
+                    var c0d =- 1;
+                    var c0a =- 1;
+                    var c2d =- 1;
+                    var c2a =- 1;
+                    var t1 =- 1;
+                    var t2 =- 1;
+                    var op = BinOp::Add;
+                    var base_slot =- 1;
+                    var op_ok = false;
+                    match (ins[ii]) {
+                        Inst::Call(c0) => {
+                            if (c0.ret_ty == Ty::I64 && len(c0.args) == 1 && func_idx(funcs, c0.callee) >= 0 && cand[func_idx(funcs, c0.callee)] != 0) {
+                                c0d = c0.dst;
+                                c0a = c0.args[0];
+                                match (ins[ii + 1]) {
+                                    Inst::Binary(b1) => {
+                                        if (b1.operand_ty == Ty::I64) {
+                                            var match_l = false;
+                                            if (b1.lhs == c0d && b1.rhs != c0d) {
+                                                match_l = true;
+                                                base_slot = b1.rhs;
+                                            } else if (b1.rhs == c0d && b1.lhs != c0d) {
+                                                match_l = true;
+                                                base_slot = b1.lhs;
+                                            }
+                                            if (match_l &&(b1.op == BinOp::Add || b1.op == BinOp::Mul || b1.op == BinOp::And || b1.op == BinOp::Or)) {
+                                                t1 = b1.dst;
+                                                op = b1.op;
+                                                op_ok = true;
+                                            }
+                                        }
+                                    }
+                                    _ => {
+                                    }
+                                }
+                            }
+                        }
+                        _ => {
+                        }
+                    }
+                    if (op_ok && base_slot != t1 && base_slot != c0d) {
+                        match (ins[ii + 2]) {
+                            Inst::Call(c2) => {
+                                if (c2.ret_ty == Ty::I64 && len(c2.args) == 1 && func_idx(funcs, c2.callee) >= 0 && cand[func_idx(funcs, c2.callee)] != 0) {
+                                    c2d = c2.dst;
+                                    c2a = c2.args[0];
+                                    var op2_ok = false;
+                                    var op2 = BinOp::Add;
+                                    var lhs2 =- 1;
+                                    var rhs2 =- 1;
+                                    match (ins[ii + 3]) {
+                                        Inst::Binary(b3) => {
+                                            if (b3.operand_ty == Ty::I64 && b3.op == op && b3.dst != t1 && b3.dst != base_slot) {
+                                                op2_ok = true;
+                                                op2 = b3.op;
+                                                lhs2 = b3.lhs;
+                                                rhs2 = b3.rhs;
+                                                t2 = b3.dst;
+                                            }
+                                        }
+                                        _ => {
+                                        }
+                                    }
+                                    if (op2_ok) {
+                                        var uses_c2 = false;
+                                        var uses_t1 = false;
+                                        if (lhs2 == c2d && rhs2 == t1) {
+                                            uses_c2 = true;
+                                            uses_t1 = true;
+                                        } else if (rhs2 == c2d && lhs2 == t1) {
+                                            uses_c2 = true;
+                                            uses_t1 = true;
+                                        }
+                                        if (uses_c2 && uses_t1 && c2d != c0d && c2d != t1 && c0d != t1 && c2d != base_slot && c2a != c0d && c2a != t1 && c0a != c2d && c2a != c2d && t2 != c0d && t2 != c2d) {
+                                            okp = true;
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                            }
+                        }
+                    }
+                    if (okp) {
+                        let i0 = ins[ii];
+                        let i2 = ins[ii + 2];
+                        // swap calls and add operands
+                        ins[ii] = i2;
+                        ins[ii + 2] = i0;
+                        let nb1 = Inst::Binary(IrBinary {
+                            dst: t1, op: op, lhs: base_slot, rhs: c2d, operand_ty: Ty::I64, span: Span {
+                                start: 0, end: 0
+                            }
+                        });
+                        let nb3 = Inst::Binary(IrBinary {
+                            dst: t2, op: op, lhs: t1, rhs: c0d, operand_ty: Ty::I64, span: Span {
+                                start: 0, end: 0
+                            }
+                        });
+                        ins[ii + 1] = nb1;
+                        ins[ii + 3] = nb3;
+                        ii = ii + 4;
+                    } else {
+                        ii = ii + 1;
+                    }
+                }
+                var bb = blocks[bi];
+                bb.instructions = ins;
+                blocks[bi] = bb;
+                bi = bi + 1;
+            }
+            f.blocks = blocks;
+        }
+        push(out, f);
+        fi = fi + 1;
+    }
+    return out;
+}
+fn func_idx(funcs: Vec<IrFunc>, name: String) -> i64 {
+    var i = 0;
+    while (i<len(funcs)) {
+        if (funcs[i].name == name) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return- 1;
+}
 fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     var out: Vec<IrFunc> = Vec::new();
     let sp = Span {
@@ -3837,7 +4098,7 @@ fn lower(items: Vec<Item>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_mod_loops(unroll_affine_loops(si_inline_all(funcs)));
+    let funcs_opt = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };
@@ -4048,7 +4309,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_mod_loops(unroll_affine_loops(si_inline_all(funcs)));
+    let funcs_opt = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };

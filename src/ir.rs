@@ -1733,6 +1733,184 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
 }
 
 
+
+fn func_idx(funcs: &[IrFunc], name: &str) -> i64 {
+    for (i, f) in funcs.iter().enumerate() {
+        if f.name == name {
+            return i as i64;
+        }
+    }
+    -1
+}
+
+fn reorder_pure_calls(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let nf = funcs.len();
+    let mut cand = vec![1i64; nf];
+    for fi in 0..nf {
+        let f = &funcs[fi];
+        let mut ok = true;
+        for b in &f.blocks {
+            for inst in &b.instructions {
+                match inst {
+                    Inst::ConstInt { .. }
+                    | Inst::ConstBool { .. }
+                    | Inst::ConstUnit { .. }
+                    | Inst::Mov { .. }
+                    | Inst::Dup { .. }
+                    | Inst::Drop { .. }
+                    | Inst::Call { .. }
+                    | Inst::LoadTag { .. }
+                    | Inst::UnpackStruct { .. } => {}
+                    Inst::Unary { operand_ty, .. } => {
+                        if *operand_ty != Ty::I64 && *operand_ty != Ty::Bool {
+                            ok = false;
+                        }
+                    }
+                    Inst::Binary { operand_ty, op, .. } => {
+                        if *operand_ty != Ty::I64 && *operand_ty != Ty::Bool {
+                            ok = false;
+                        }
+                        let a = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::And | BinOp::Or);
+                        let c = matches!(*op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne);
+                        if !a && !c {
+                            ok = false;
+                        }
+                    }
+                    _ => ok = false,
+                }
+            }
+            let term_ok = match &b.terminator {
+                Some(Terminator::Jmp(_)) | Some(Terminator::Br { .. }) | Some(Terminator::Ret { .. }) | Some(Terminator::Unreachable) => true,
+                None => false,
+            };
+            if !term_ok {
+                ok = false;
+            }
+        }
+        if !ok {
+            cand[fi] = 0;
+        }
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for fi in 0..nf {
+            if cand[fi] != 0 {
+                let f = &funcs[fi];
+                for b in &f.blocks {
+                    for inst in &b.instructions {
+                        if let Inst::Call { callee, .. } = inst {
+                            let found = func_idx(&funcs, callee);
+                            if found < 0 || cand[found as usize] == 0 {
+                                cand[fi] = 0;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for fi in 0..nf {
+        let mut f = funcs[fi].clone();
+        if cand[fi] != 0 {
+            let mut blocks = std::mem::take(&mut f.blocks);
+            for bi in 0..blocks.len() {
+                let mut ins = std::mem::take(&mut blocks[bi].instructions);
+                let mut ii = 0usize;
+                while ii + 3 < ins.len() {
+                    let mut okp = false;
+                    let sentinel = Slot(u32::MAX);
+                    let mut c0d = sentinel;
+                    let mut c0a = sentinel;
+                    let mut c2d = sentinel;
+                    let mut c2a = sentinel;
+                    let mut t1 = sentinel;
+                    let mut t2 = sentinel;
+                    let mut op = BinOp::Add;
+                    let mut base_slot = sentinel;
+                    let mut op_ok = false;
+                    if let Inst::Call { dst, callee, args, ret_ty, .. } = &ins[ii] {
+                        if *ret_ty == Ty::I64 && args.len() == 1 {
+                            let ci = func_idx(&funcs, callee);
+                            if ci >= 0 && cand[ci as usize] != 0 {
+                                c0d = *dst;
+                                c0a = args[0];
+                                if let Inst::Binary { dst: d1, op: op1, lhs, rhs, operand_ty, .. } = &ins[ii + 1] {
+                                    if *operand_ty == Ty::I64 {
+                                        let mut match_l = false;
+                                        if *lhs == c0d && *rhs != c0d {
+                                            match_l = true;
+                                            base_slot = *rhs;
+                                        } else if *rhs == c0d && *lhs != c0d {
+                                            match_l = true;
+                                            base_slot = *lhs;
+                                        }
+                                        if match_l && matches!(op1, BinOp::Add | BinOp::Mul | BinOp::And | BinOp::Or) {
+                                            t1 = *d1;
+                                            op = *op1;
+                                            op_ok = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if op_ok && base_slot != t1 && base_slot != c0d {
+                        if let Inst::Call { dst, callee, args, ret_ty, .. } = &ins[ii + 2] {
+                            if *ret_ty == Ty::I64 && args.len() == 1 {
+                                let ci = func_idx(&funcs, callee);
+                                if ci >= 0 && cand[ci as usize] != 0 {
+                                    c2d = *dst;
+                                    c2a = args[0];
+                                    let mut op2_ok = false;
+                                    let mut lhs2 = sentinel;
+                                    let mut rhs2 = sentinel;
+                                    if let Inst::Binary { dst: d3, op: op3, lhs, rhs, operand_ty, .. } = &ins[ii + 3] {
+                                        if *operand_ty == Ty::I64 && *op3 == op && *d3 != t1 && *d3 != base_slot {
+                                            op2_ok = true;
+                                            lhs2 = *lhs;
+                                            rhs2 = *rhs;
+                                            t2 = *d3;
+                                        }
+                                    }
+                                    if op2_ok {
+                                        let uses = (lhs2 == c2d && rhs2 == t1) || (rhs2 == c2d && lhs2 == t1);
+                                        if uses
+                                            && c2d != c0d && c2d != t1 && c0d != t1 && c2d != base_slot
+                                            && c2a != c0d && c2a != t1 && c0a != c2d && c2a != c2d
+                                            && t2 != c0d && t2 != c2d
+                                        {
+                                            okp = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if okp {
+                        let i0 = ins[ii].clone();
+                        let i2 = ins[ii + 2].clone();
+                        ins[ii] = i2;
+                        ins[ii + 2] = i0;
+                        let sp = Span::new(0, 0);
+                        ins[ii + 1] = Inst::Binary { dst: t1, op, lhs: base_slot, rhs: c2d, operand_ty: Ty::I64, span: sp };
+                        ins[ii + 3] = Inst::Binary { dst: t2, op, lhs: t1, rhs: c0d, operand_ty: Ty::I64, span: sp };
+                        ii += 4;
+                    } else {
+                        ii += 1;
+                    }
+                }
+                blocks[bi].instructions = ins;
+            }
+            f.blocks = blocks;
+        }
+        out.push(f);
+    }
+    out
+}
+
 fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     let sp = Span::new(0, 0);
     let mut out = Vec::new();
@@ -2204,7 +2382,7 @@ pub fn lower(prog: &Program) -> IrProgram {
         }
     }
     funcs.extend(lambdas);
-    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(funcs)));
+    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
@@ -2284,7 +2462,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ownership_pass(&mut irf, &layouts);
     funcs.push(irf);
     funcs.extend(lambdas);
-    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(funcs)));
+    let funcs = unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
