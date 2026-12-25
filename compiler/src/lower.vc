@@ -3346,554 +3346,124 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                 let ns_c4 = ns_asum + 3;
                 let ns_cond = ns_asum + 4;
                 let ns_limit = ns_asum + 5;
-                var nk = 0;
-                while (nk<6) {
-                    if (nk == 4) {
-                        push(slots, Ty::Bool);
-                    } else {
-                        push(slots, Ty::I64);
-                    }
-                    push(owned, 0);
-                    push(borrowed, 0);
-                    nk = nk + 1;
+                push(slots, Ty::I64);
+                push(owned, 0);
+                push(borrowed, 0);
+                push(slots, Ty::I64);
+                push(owned, 0);
+                push(borrowed, 0);
+                push(slots, Ty::I64);
+                push(owned, 0);
+                push(borrowed, 0);
+                push(slots, Ty::I64);
+                push(owned, 0);
+                push(borrowed, 0);
+                push(slots, Ty::Bool);
+                push(owned, 0);
+                push(borrowed, 0);
+                push(slots, Ty::I64);
+                push(owned, 0);
+                push(borrowed, 0);
+                let max_w = 1024;
+                var ap: Vec<i64> = Vec::new();
+                var cp: Vec<i64> = Vec::new();
+                var asums: Vec<i64> = Vec::new();
+                var csums: Vec<i64> = Vec::new();
+                var cur_a = a_val;
+                var cur_c = c_val;
+                var sum_a = 0;
+                var sum_c = 0;
+                var kk = 1;
+                while (kk <= max_w) {
+                    push(ap, cur_a);
+                    push(cp, cur_c);
+                    sum_a = sum_a + cur_a;
+                    sum_c = sum_c + cur_c;
+                    push(asums, sum_a);
+                    push(csums, sum_c);
+                    cur_a = cur_a * a_val;
+                    cur_c = cur_c * a_val + c_val;
+                    kk = kk + 1;
                 }
-                let a2_val = a_val * a_val;
-                let c2_val = c_val * a_val + c_val;
-                let a3_val = a2_val * a_val;
-                let c3_val = c2_val * a_val + c_val;
-                let a4_val = a3_val * a_val;
-                let c4_val = c3_val * a_val + c_val;
-                let a5_val = a4_val * a_val;
-                let c5_val = c4_val * a_val + c_val;
-                let a6_val = a5_val * a_val;
-                let c6_val = c5_val * a_val + c_val;
-                let a7_val = a6_val * a_val;
-                let c7_val = c6_val * a_val + c_val;
-                let a8_val = a7_val * a_val;
-                let c8_val = c7_val * a_val + c_val;
-                let a9_val = a8_val * a_val;
-                let c9_val = c8_val * a_val + c_val;
-                let a10_val = a9_val * a_val;
-                let c10_val = c9_val * a_val + c_val;
-                let a11_val = a10_val * a_val;
-                let c11_val = c10_val * a_val + c_val;
-                let a12_val = a11_val * a_val;
-                let c12_val = c11_val * a_val + c_val;
-                let a13_val = a12_val * a_val;
-                let c13_val = c12_val * a_val + c_val;
-                let a14_val = a13_val * a_val;
-                let c14_val = c13_val * a_val + c_val;
-                let a15_val = a14_val * a_val;
-                let c15_val = c14_val * a_val + c_val;
-                let a16_val = a15_val * a_val;
-                let c16_val = c15_val * a_val + c_val;
-                let a17_val = a16_val * a_val;
-                let c17_val = c16_val * a_val + c_val;
-                let a18_val = a17_val * a_val;
-                let c18_val = c17_val * a_val + c_val;
-                let a19_val = a18_val * a_val;
-                let c19_val = c18_val * a_val + c_val;
-                let a20_val = a19_val * a_val;
-                let c20_val = c19_val * a_val + c_val;
-                let a21_val = a20_val * a_val;
-                let c21_val = c20_val * a_val + c_val;
-                let a22_val = a21_val * a_val;
-                let c22_val = c21_val * a_val + c_val;
-                let a23_val = a22_val * a_val;
-                let c23_val = c22_val * a_val + c_val;
-                let a24_val = a23_val * a_val;
-                let c24_val = c23_val * a_val + c_val;
-                let a25_val = a24_val * a_val;
-                let c25_val = c24_val * a_val + c_val;
-                let a26_val = a25_val * a_val;
-                let c26_val = c25_val * a_val + c_val;
-                let a27_val = a26_val * a_val;
-                let c27_val = c26_val * a_val + c_val;
-                let a28_val = a27_val * a_val;
-                let c28_val = c27_val * a_val + c_val;
-                let a29_val = a28_val * a_val;
-                let c29_val = c28_val * a_val + c_val;
-                let a30_val = a29_val * a_val;
-                let c30_val = c29_val * a_val + c_val;
-                let a31_val = a30_val * a_val;
-                let c31_val = c30_val * a_val + c_val;
-                let a32_val = a31_val * a_val;
-                let c32_val = c31_val * a_val + c_val;
-                let a33_val = a32_val * a_val;
-                let c33_val = c32_val * a_val + c_val;
-                let a34_val = a33_val * a_val;
-                let c34_val = c33_val * a_val + c_val;
-                let a35_val = a34_val * a_val;
-                let c35_val = c34_val * a_val + c_val;
-                let a36_val = a35_val * a_val;
-                let c36_val = c35_val * a_val + c_val;
-                let a37_val = a36_val * a_val;
-                let c37_val = c36_val * a_val + c_val;
-                let a38_val = a37_val * a_val;
-                let c38_val = c37_val * a_val + c_val;
-                let a39_val = a38_val * a_val;
-                let c39_val = c38_val * a_val + c_val;
-                let a40_val = a39_val * a_val;
-                let c40_val = c39_val * a_val + c_val;
-                let a41_val = a40_val * a_val;
-                let c41_val = c40_val * a_val + c_val;
-                let a42_val = a41_val * a_val;
-                let c42_val = c41_val * a_val + c_val;
-                let a43_val = a42_val * a_val;
-                let c43_val = c42_val * a_val + c_val;
-                let a44_val = a43_val * a_val;
-                let c44_val = c43_val * a_val + c_val;
-                let a45_val = a44_val * a_val;
-                let c45_val = c44_val * a_val + c_val;
-                let a46_val = a45_val * a_val;
-                let c46_val = c45_val * a_val + c_val;
-                let a47_val = a46_val * a_val;
-                let c47_val = c46_val * a_val + c_val;
-                let a48_val = a47_val * a_val;
-                let c48_val = c47_val * a_val + c_val;
-                let a49_val = a48_val * a_val;
-                let c49_val = c48_val * a_val + c_val;
-                let a50_val = a49_val * a_val;
-                let c50_val = c49_val * a_val + c_val;
-                let a51_val = a50_val * a_val;
-                let c51_val = c50_val * a_val + c_val;
-                let a52_val = a51_val * a_val;
-                let c52_val = c51_val * a_val + c_val;
-                let a53_val = a52_val * a_val;
-                let c53_val = c52_val * a_val + c_val;
-                let a54_val = a53_val * a_val;
-                let c54_val = c53_val * a_val + c_val;
-                let a55_val = a54_val * a_val;
-                let c55_val = c54_val * a_val + c_val;
-                let a56_val = a55_val * a_val;
-                let c56_val = c55_val * a_val + c_val;
-                let a57_val = a56_val * a_val;
-                let c57_val = c56_val * a_val + c_val;
-                let a58_val = a57_val * a_val;
-                let c58_val = c57_val * a_val + c_val;
-                let a59_val = a58_val * a_val;
-                let c59_val = c58_val * a_val + c_val;
-                let a60_val = a59_val * a_val;
-                let c60_val = c59_val * a_val + c_val;
-                let a61_val = a60_val * a_val;
-                let c61_val = c60_val * a_val + c_val;
-                let a62_val = a61_val * a_val;
-                let c62_val = c61_val * a_val + c_val;
-                let a63_val = a62_val * a_val;
-                let c63_val = c62_val * a_val + c_val;
-                let a64_val = a63_val * a_val;
-                let c64_val = c63_val * a_val + c_val;
-                let asum4 = a_val + a2_val + a3_val + a4_val;
-                let csum4 = c_val + c2_val + c3_val + c4_val;
-                let asum8 = asum4 + a5_val + a6_val + a7_val + a8_val;
-                let csum8 = csum4 + c5_val + c6_val + c7_val + c8_val;
-                let asum16 = asum8 + a9_val + a10_val + a11_val + a12_val + a13_val + a14_val + a15_val + a16_val;
-                let csum16 = csum8 + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val;
-                let asum32 = a_val + a2_val + a3_val + a4_val + a5_val + a6_val + a7_val + a8_val + a9_val + a10_val + a11_val + a12_val + a13_val + a14_val + a15_val + a16_val + a17_val + a18_val + a19_val + a20_val + a21_val + a22_val + a23_val + a24_val + a25_val + a26_val + a27_val + a28_val + a29_val + a30_val + a31_val + a32_val;
-                let csum32 = c_val + c2_val + c3_val + c4_val + c5_val + c6_val + c7_val + c8_val + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val + c17_val + c18_val + c19_val + c20_val + c21_val + c22_val + c23_val + c24_val + c25_val + c26_val + c27_val + c28_val + c29_val + c30_val + c31_val + c32_val;
-                let asum64 = a_val + a2_val + a3_val + a4_val + a5_val + a6_val + a7_val + a8_val + a9_val + a10_val + a11_val + a12_val + a13_val + a14_val + a15_val + a16_val + a17_val + a18_val + a19_val + a20_val + a21_val + a22_val + a23_val + a24_val + a25_val + a26_val + a27_val + a28_val + a29_val + a30_val + a31_val + a32_val + a33_val + a34_val + a35_val + a36_val + a37_val + a38_val + a39_val + a40_val + a41_val + a42_val + a43_val + a44_val + a45_val + a46_val + a47_val + a48_val + a49_val + a50_val + a51_val + a52_val + a53_val + a54_val + a55_val + a56_val + a57_val + a58_val + a59_val + a60_val + a61_val + a62_val + a63_val + a64_val;
-                let csum64 = c_val + c2_val + c3_val + c4_val + c5_val + c6_val + c7_val + c8_val + c9_val + c10_val + c11_val + c12_val + c13_val + c14_val + c15_val + c16_val + c17_val + c18_val + c19_val + c20_val + c21_val + c22_val + c23_val + c24_val + c25_val + c26_val + c27_val + c28_val + c29_val + c30_val + c31_val + c32_val + c33_val + c34_val + c35_val + c36_val + c37_val + c38_val + c39_val + c40_val + c41_val + c42_val + c43_val + c44_val + c45_val + c46_val + c47_val + c48_val + c49_val + c50_val + c51_val + c52_val + c53_val + c54_val + c55_val + c56_val + c57_val + c58_val + c59_val + c60_val + c61_val + c62_val + c63_val + c64_val;
-                let asum2 = a_val + a2_val;
-                let csum2 = c_val + c2_val;
-                let check64_id = len(blocks);
-                let b64_id = check64_id + 1;
-                let check32_id = check64_id + 2;
-                let b32_id = check64_id + 3;
-                let check16_id = check64_id + 4;
-                let b16_id = check64_id + 5;
-                let check8_id = check64_id + 6;
-                let b8_id = check64_id + 7;
-                let check4_id = check64_id + 8;
-                let b4_id = check64_id + 9;
-                let check2_id = check64_id + 10;
-                let b2_id = check64_id + 11;
-                var chk64: Vec<Inst> = Vec::new();
-                push(chk64, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 63
-                }));
-                push(chk64, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(chk64, Inst::ConstInt(IrConstInt {
-                    dst: ns_limit, val: limit_val
-                }));
-                push(chk64, Inst::Binary(IrBinary {
-                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
-                }));
-                push(blocks, BasicBlock {
-                    instructions: chk64, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: b64_id, else_block: check32_id
-                    }))
-                });
-                var b64i: Vec<Inst> = Vec::new();
-                push(b64i, Inst::ConstInt(IrConstInt {
-                    dst: ns_asum, val: asum64
-                }));
-                push(b64i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b64i, Inst::ConstInt(IrConstInt {
-                    dst: ns_csum, val: csum64
-                }));
-                push(b64i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b64i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b64i, Inst::ConstInt(IrConstInt {
-                    dst: ns_a4, val: a64_val
-                }));
-                push(b64i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b64i, Inst::ConstInt(IrConstInt {
-                    dst: ns_c4, val: c64_val
-                }));
-                push(b64i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b64i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ttmp_slot
-                }));
-                push(b64i, Inst::Mov(IrMov {
-                    dst: x_slot, src: xmul_slot
-                }));
-                push(b64i, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 64
-                }));
-                push(b64i, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b64i, Inst::Mov(IrMov {
-                    dst: i_slot, src: itmp_slot
-                }));
-                push(blocks, BasicBlock {
-                    instructions: b64i, terminator: Option::Some(Terminator::Jmp(h))
-                });
-                var chk32: Vec<Inst> = Vec::new();
-                push(chk32, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 31
-                }));
-                push(chk32, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(chk32, Inst::ConstInt(IrConstInt {
-                    dst: ns_limit, val: limit_val
-                }));
-                push(chk32, Inst::Binary(IrBinary {
-                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
-                }));
-                push(blocks, BasicBlock {
-                    instructions: chk32, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: b32_id, else_block: check16_id
-                    }))
-                });
-                var b32i: Vec<Inst> = Vec::new();
-                push(b32i, Inst::ConstInt(IrConstInt {
-                    dst: ns_asum, val: asum32
-                }));
-                push(b32i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b32i, Inst::ConstInt(IrConstInt {
-                    dst: ns_csum, val: csum32
-                }));
-                push(b32i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b32i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b32i, Inst::ConstInt(IrConstInt {
-                    dst: ns_a4, val: a32_val
-                }));
-                push(b32i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b32i, Inst::ConstInt(IrConstInt {
-                    dst: ns_c4, val: c32_val
-                }));
-                push(b32i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b32i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ttmp_slot
-                }));
-                push(b32i, Inst::Mov(IrMov {
-                    dst: x_slot, src: xmul_slot
-                }));
-                push(b32i, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 32
-                }));
-                push(b32i, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b32i, Inst::Mov(IrMov {
-                    dst: i_slot, src: itmp_slot
-                }));
-                push(blocks, BasicBlock {
-                    instructions: b32i, terminator: Option::Some(Terminator::Jmp(h))
-                });
-                var chk16: Vec<Inst> = Vec::new();
-                push(chk16, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 15
-                }));
-                push(chk16, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(chk16, Inst::ConstInt(IrConstInt {
-                    dst: ns_limit, val: limit_val
-                }));
-                push(chk16, Inst::Binary(IrBinary {
-                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
-                }));
-                push(blocks, BasicBlock {
-                    instructions: chk16, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: b16_id, else_block: check8_id
-                    }))
-                });
-                var b16i: Vec<Inst> = Vec::new();
-                push(b16i, Inst::ConstInt(IrConstInt {
-                    dst: ns_asum, val: asum16
-                }));
-                push(b16i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b16i, Inst::ConstInt(IrConstInt {
-                    dst: ns_csum, val: csum16
-                }));
-                push(b16i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b16i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b16i, Inst::ConstInt(IrConstInt {
-                    dst: ns_a4, val: a16_val
-                }));
-                push(b16i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b16i, Inst::ConstInt(IrConstInt {
-                    dst: ns_c4, val: c16_val
-                }));
-                push(b16i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b16i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ttmp_slot
-                }));
-                push(b16i, Inst::Mov(IrMov {
-                    dst: x_slot, src: xmul_slot
-                }));
-                push(b16i, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 16
-                }));
-                push(b16i, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b16i, Inst::Mov(IrMov {
-                    dst: i_slot, src: itmp_slot
-                }));
-                push(blocks, BasicBlock {
-                    instructions: b16i, terminator: Option::Some(Terminator::Jmp(h))
-                });
-                var chk8: Vec<Inst> = Vec::new();
-                push(chk8, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 7
-                }));
-                push(chk8, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(chk8, Inst::ConstInt(IrConstInt {
-                    dst: ns_limit, val: limit_val
-                }));
-                push(chk8, Inst::Binary(IrBinary {
-                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
-                }));
-                push(blocks, BasicBlock {
-                    instructions: chk8, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: b8_id, else_block: check4_id
-                    }))
-                });
-                var b8i: Vec<Inst> = Vec::new();
-                push(b8i, Inst::ConstInt(IrConstInt {
-                    dst: ns_asum, val: asum8
-                }));
-                push(b8i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b8i, Inst::ConstInt(IrConstInt {
-                    dst: ns_csum, val: csum8
-                }));
-                push(b8i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b8i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b8i, Inst::ConstInt(IrConstInt {
-                    dst: ns_a4, val: a8_val
-                }));
-                push(b8i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b8i, Inst::ConstInt(IrConstInt {
-                    dst: ns_c4, val: c8_val
-                }));
-                push(b8i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b8i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ttmp_slot
-                }));
-                push(b8i, Inst::Mov(IrMov {
-                    dst: x_slot, src: xmul_slot
-                }));
-                push(b8i, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 8
-                }));
-                push(b8i, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b8i, Inst::Mov(IrMov {
-                    dst: i_slot, src: itmp_slot
-                }));
-                push(blocks, BasicBlock {
-                    instructions: b8i, terminator: Option::Some(Terminator::Jmp(h))
-                });
-                var chk4: Vec<Inst> = Vec::new();
-                push(chk4, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 3
-                }));
-                push(chk4, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(chk4, Inst::ConstInt(IrConstInt {
-                    dst: ns_limit, val: limit_val
-                }));
-                push(chk4, Inst::Binary(IrBinary {
-                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
-                }));
-                push(blocks, BasicBlock {
-                    instructions: chk4, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: b4_id, else_block: check2_id
-                    }))
-                });
-                var b4i: Vec<Inst> = Vec::new();
-                push(b4i, Inst::ConstInt(IrConstInt {
-                    dst: ns_asum, val: asum4
-                }));
-                push(b4i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b4i, Inst::ConstInt(IrConstInt {
-                    dst: ns_csum, val: csum4
-                }));
-                push(b4i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b4i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b4i, Inst::ConstInt(IrConstInt {
-                    dst: ns_a4, val: a4_val
-                }));
-                push(b4i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b4i, Inst::ConstInt(IrConstInt {
-                    dst: ns_c4, val: c4_val
-                }));
-                push(b4i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b4i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ttmp_slot
-                }));
-                push(b4i, Inst::Mov(IrMov {
-                    dst: x_slot, src: xmul_slot
-                }));
-                push(b4i, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 4
-                }));
-                push(b4i, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b4i, Inst::Mov(IrMov {
-                    dst: i_slot, src: itmp_slot
-                }));
-                push(blocks, BasicBlock {
-                    instructions: b4i, terminator: Option::Some(Terminator::Jmp(h))
-                });
-                var chk: Vec<Inst> = Vec::new();
-                push(chk, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 1
-                }));
-                push(chk, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(chk, Inst::ConstInt(IrConstInt {
-                    dst: ns_limit, val: limit_val
-                }));
-                push(chk, Inst::Binary(IrBinary {
-                    dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
-                }));
-                push(blocks, BasicBlock {
-                    instructions: chk, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: ns_cond, then_block: b2_id, else_block: body
-                    }))
-                });
-                var b2i: Vec<Inst> = Vec::new();
-                push(b2i, Inst::ConstInt(IrConstInt {
-                    dst: ns_asum, val: asum2
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::ConstInt(IrConstInt {
-                    dst: ns_csum, val: csum2
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::ConstInt(IrConstInt {
-                    dst: ns_a4, val: a2_val
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::ConstInt(IrConstInt {
-                    dst: ns_c4, val: c2_val
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::Mov(IrMov {
-                    dst: t_slot, src: ttmp_slot
-                }));
-                push(b2i, Inst::Mov(IrMov {
-                    dst: x_slot, src: xmul_slot
-                }));
-                push(b2i, Inst::ConstInt(IrConstInt {
-                    dst: one_slot, val: 2
-                }));
-                push(b2i, Inst::Binary(IrBinary {
-                    dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
-                }));
-                push(b2i, Inst::Mov(IrMov {
-                    dst: i_slot, src: itmp_slot
-                }));
-                push(blocks, BasicBlock {
-                    instructions: b2i, terminator: Option::Some(Terminator::Jmp(h))
-                });
+                let check_first = len(blocks);
+                var w = max_w;
+                while (w >= 2) {
+                    let check_id = len(blocks);
+                    let b_id = check_id + 1;
+                    var else_id = body;
+                    if (w> 2) {
+                        else_id = check_id + 2;
+                    }
+                    var chk: Vec<Inst> = Vec::new();
+                    push(chk, Inst::ConstInt(IrConstInt {
+                        dst: one_slot, val: w - 1
+                    }));
+                    push(chk, Inst::Binary(IrBinary {
+                        dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(chk, Inst::ConstInt(IrConstInt {
+                        dst: ns_limit, val: limit_val
+                    }));
+                    push(chk, Inst::Binary(IrBinary {
+                        dst: ns_cond, op: BinOp::Lt, lhs: itmp_slot, rhs: ns_limit, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(blocks, BasicBlock {
+                        instructions: chk, terminator: Option::Some(Terminator::Br(IrBr {
+                            cond: ns_cond, then_block: b_id, else_block: else_id
+                        }))
+                    });
+                    let wi = w - 1;
+                    var bwi: Vec<Inst> = Vec::new();
+                    push(bwi, Inst::ConstInt(IrConstInt {
+                        dst: ns_asum, val: asums[wi]
+                    }));
+                    push(bwi, Inst::Binary(IrBinary {
+                        dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_asum, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(bwi, Inst::ConstInt(IrConstInt {
+                        dst: ns_csum, val: csums[wi]
+                    }));
+                    push(bwi, Inst::Binary(IrBinary {
+                        dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_csum, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(bwi, Inst::Binary(IrBinary {
+                        dst: ttmp_slot, op: BinOp::Add, lhs: t_slot, rhs: xmul_slot, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(bwi, Inst::ConstInt(IrConstInt {
+                        dst: ns_a4, val: ap[wi]
+                    }));
+                    push(bwi, Inst::Binary(IrBinary {
+                        dst: xmul_slot, op: BinOp::Mul, lhs: x_slot, rhs: ns_a4, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(bwi, Inst::ConstInt(IrConstInt {
+                        dst: ns_c4, val: cp[wi]
+                    }));
+                    push(bwi, Inst::Binary(IrBinary {
+                        dst: xmul_slot, op: BinOp::Add, lhs: xmul_slot, rhs: ns_c4, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(bwi, Inst::Mov(IrMov {
+                        dst: t_slot, src: ttmp_slot
+                    }));
+                    push(bwi, Inst::Mov(IrMov {
+                        dst: x_slot, src: xmul_slot
+                    }));
+                    push(bwi, Inst::ConstInt(IrConstInt {
+                        dst: one_slot, val: w
+                    }));
+                    push(bwi, Inst::Binary(IrBinary {
+                        dst: itmp_slot, op: BinOp::Add, lhs: i_slot, rhs: one_slot, operand_ty: Ty::I64, span: sp
+                    }));
+                    push(bwi, Inst::Mov(IrMov {
+                        dst: i_slot, src: itmp_slot
+                    }));
+                    push(blocks, BasicBlock {
+                        instructions: bwi, terminator: Option::Some(Terminator::Jmp(h))
+                    });
+                    w = w / 2;
+                }
                 blocks[h] = BasicBlock {
                     instructions: hi, terminator: Option::Some(Terminator::Br(IrBr {
-                        cond: cond_slot, then_block: check64_id, else_block: exitb
+                        cond: cond_slot, then_block: check_first, else_block: exitb
                     }))
                 };
                 transformed = true;
