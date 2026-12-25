@@ -4244,6 +4244,438 @@ fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn simple_loop_inst_ok(inst: Inst) -> bool {
+    match (inst) {
+        Inst::ConstInt(_) => {
+            return true;
+        }
+        Inst::ConstBool(_) => {
+            return true;
+        }
+        Inst::ConstUnit(_) => {
+            return true;
+        }
+        Inst::ConstFloat(_) => {
+            return true;
+        }
+        Inst::ConstStr(_) => {
+            return true;
+        }
+        Inst::Mov(_) => {
+            return true;
+        }
+        Inst::Dup(_) => {
+            return true;
+        }
+        Inst::Unary(_) => {
+            return true;
+        }
+        Inst::Binary(_) => {
+            return true;
+        }
+        Inst::MakeStruct(_) => {
+            return true;
+        }
+        Inst::MakeEnum(_) => {
+            return true;
+        }
+        Inst::MakeArray(_) => {
+            return true;
+        }
+        Inst::ArrayRepeat(_) => {
+            return true;
+        }
+        Inst::LoadField(_) => {
+            return true;
+        }
+        Inst::LoadTag(_) => {
+            return true;
+        }
+        Inst::LoadIndex(_) => {
+            return true;
+        }
+        Inst::StoreField(_) => {
+            return true;
+        }
+        Inst::StoreIndex(_) => {
+            return true;
+        }
+        Inst::UnpackStruct(_) => {
+            return true;
+        }
+        Inst::MutCall(c) => {
+            return c.op != "push" && c.op != "pop";
+        }
+        _ => {
+            return false;
+        }
+    }
+}
+fn slot_used_outside_body(blocks: Vec<BasicBlock>, body: i64, slot: i64) -> bool {
+    var bi = 0;
+    while (bi<len(blocks)) {
+        if (bi != body) {
+            let ins = blocks[bi].instructions;
+            var ii = 0;
+            while (ii<len(ins)) {
+                if (inst_uses_slot(ins[ii], slot) || inst_writes_slot(ins[ii], slot)) {
+                    return true;
+                }
+                ii = ii + 1;
+            }
+            match (blocks[bi].terminator) {
+                Option::Some(t) => {
+                    match (t) {
+                        Terminator::Br(br) => {
+                            if (br.cond == slot) {
+                                return true;
+                            }
+                        }
+                        Terminator::Ret(rt) => {
+                            match (rt.value) {
+                                Option::Some(v) => {
+                                    if (v == slot) {
+                                        return true;
+                                    }
+                                }
+                                Option::None => {
+                                }
+                            }
+                        }
+                        _ => {
+                        }
+                    }
+                }
+                Option::None => {
+                }
+            }
+        }
+        bi = bi + 1;
+    }
+    return false;
+}
+fn unroll_simple_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    var out: Vec<IrFunc> = Vec::new();
+    let sp = Span {
+        start: 0, end: 0
+    };
+    var fi = 0;
+    while (fi<len(funcs)) {
+        var f = funcs[fi];
+        var blocks = f.blocks;
+        var slots = f.slots;
+        var owned = f.owned;
+        var borrowed = f.borrowed;
+        let orig_nblocks = len(blocks);
+        var transformed = false;
+        var h = 0;
+        while (h<orig_nblocks && !transformed) {
+            var cond_slot =- 1;
+            var body =- 1;
+            var exitb =- 1;
+            match (blocks[h].terminator) {
+                Option::Some(tt) => {
+                    match (tt) {
+                        Terminator::Br(br) => {
+                            cond_slot = br.cond;
+                            body = br.then_block;
+                            exitb = br.else_block;
+                        }
+                        _ => {
+                        }
+                    }
+                }
+                Option::None => {
+                }
+            }
+            var ok = body >= 0 && body<orig_nblocks && body != h && exitb >= 0 && cond_slot >= 0;
+            if (ok) {
+                var bol = false;
+                match (blocks[body].terminator) {
+                    Option::Some(bt) => {
+                        match (bt) {
+                            Terminator::Jmp(tg) => {
+                                if (tg == h) {
+                                    bol = true;
+                                }
+                            }
+                            _ => {
+                            }
+                        }
+                    }
+                    Option::None => {
+                    }
+                }
+                ok = bol;
+            }
+            var limit_slot =- 1;
+            var limit_val = 0;
+            var counter =- 1;
+            if (ok) {
+                let hi = blocks[h].instructions;
+                if (len(hi) != 2) {
+                    ok = false;
+                } else {
+                    match (hi[0]) {
+                        Inst::ConstInt(c0) => {
+                            match (hi[1]) {
+                                Inst::Binary(b0) => {
+                                    if (b0.dst == cond_slot && b0.op == BinOp::Lt && b0.operand_ty == Ty::I64 && b0.rhs == c0.dst && b0.lhs != c0.dst) {
+                                        limit_slot = c0.dst;
+                                        limit_val = c0.val;
+                                        counter = b0.lhs;
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                _ => {
+                                    ok = false;
+                                }
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                        }
+                    }
+                }
+            }
+            var u = 0;
+            if (ok) {
+                let bi = blocks[body].instructions;
+                let nb = len(bi);
+                if (nb >= 3 && nb <= 8 && limit_val >= 8 && limit_val <= 9223372036854775799) {
+                    u = 8;
+                } else if (nb >= 3 && nb <= 12 && limit_val >= 4 && limit_val <= 9223372036854775803) {
+                    u = 4;
+                } else if (nb >= 3 && nb <= 20 && limit_val >= 2 && limit_val <= 9223372036854775805) {
+                    u = 2;
+                }
+                if (u == 0) {
+                    ok = false;
+                } else {
+                    var one_slot =- 1;
+                    var itmp_slot =- 1;
+                    match (bi[nb - 3]) {
+                        Inst::ConstInt(c) => {
+                            if (c.val == 1) {
+                                one_slot = c.dst;
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                        }
+                    }
+                    match (bi[nb - 2]) {
+                        Inst::Binary(b) => {
+                            if (b.op == BinOp::Add && b.operand_ty == Ty::I64 && b.lhs == counter && b.rhs == one_slot) {
+                                itmp_slot = b.dst;
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                        }
+                    }
+                    match (bi[nb - 1]) {
+                        Inst::Mov(m) => {
+                            if (m.dst != counter || m.src != itmp_slot) {
+                                ok = false;
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                        }
+                    }
+                    if (ok) {
+                        if (one_slot<0 || itmp_slot<0 || one_slot == counter || itmp_slot == counter || itmp_slot == one_slot) {
+                            ok = false;
+                        }
+                    }
+                    if (ok) {
+                        var k = 0;
+                        while (k<nb - 3) {
+                            let inst = bi[k];
+                            if (inst_writes_slot(inst, counter) || inst_writes_slot(inst, limit_slot) || inst_writes_slot(inst, cond_slot) || !simple_loop_inst_ok(inst)) {
+                                ok = false;
+                            }
+                            k = k + 1;
+                        }
+                    }
+                    if (ok) {
+                        if (counter<0 || counter >= len(slots) || slots[counter] != Ty::I64 || owned[counter] != 0) {
+                            ok = false;
+                        }
+                        if (limit_slot<0 || limit_slot >= len(slots) || slots[limit_slot] != Ty::I64) {
+                            ok = false;
+                        }
+                        if (cond_slot<0 || cond_slot >= len(slots) || slots[cond_slot] != Ty::Bool) {
+                            ok = false;
+                        }
+                    }
+                    if (ok) {
+                        let old_nslots = len(slots);
+                        var clone_list: Vec<i64> = Vec::new();
+                        var ci = 0;
+                        while (ci<old_nslots) {
+                            var written = false;
+                            var qi = 0;
+                            while (qi<nb) {
+                                if (inst_writes_slot(bi[qi], ci)) {
+                                    written = true;
+                                }
+                                qi = qi + 1;
+                            }
+                            if (written) {
+                                var defined = false;
+                                var bad = false;
+                                qi = 0;
+                                while (qi<nb && !bad) {
+                                    let inst = bi[qi];
+                                    let wr = inst_writes_slot(inst, ci);
+                                    let us = inst_uses_slot(inst, ci);
+                                    if (!defined && us) {
+                                        var out_only = false;
+                                        match (inst) {
+                                            Inst::MutCall(mc) => {
+                                                if (mc.recv_out == ci && mc.recv_in != ci && !vec_has_slot(mc.args, ci)) {
+                                                    out_only = true;
+                                                }
+                                            }
+                                            _ => {
+                                            }
+                                        }
+                                        if (!out_only) {
+                                            bad = true;
+                                        }
+                                    }
+                                    if (wr) {
+                                        defined = true;
+                                    }
+                                    qi = qi + 1;
+                                }
+                                if (!bad && slot_used_outside_body(blocks, body, ci)) {
+                                    bad = true;
+                                }
+                                if (!bad) {
+                                    push(clone_list, ci);
+                                }
+                            }
+                            ci = ci + 1;
+                        }
+                        let check_id = len(blocks);
+                        let ub_id = check_id + 1;
+                        let cutoff = limit_val - u + 1;
+                        var pi = 0;
+                        while (pi<orig_nblocks) {
+                            if (pi != body) {
+                                var repl = false;
+                                var nterm: Option<Terminator> = Option::None;
+                                match (blocks[pi].terminator) {
+                                    Option::Some(t) => {
+                                        match (t) {
+                                            Terminator::Jmp(tg) => {
+                                                if (tg == h) {
+                                                    nterm = Option::Some(Terminator::Jmp(check_id));
+                                                    repl = true;
+                                                }
+                                            }
+                                            Terminator::Br(br) => {
+                                                var tb = br.then_block;
+                                                var eb = br.else_block;
+                                                var ch = false;
+                                                if (tb == h) {
+                                                    tb = check_id;
+                                                    ch = true;
+                                                }
+                                                if (eb == h) {
+                                                    eb = check_id;
+                                                    ch = true;
+                                                }
+                                                if (ch) {
+                                                    nterm = Option::Some(Terminator::Br(IrBr {
+                                                        cond: br.cond, then_block: tb, else_block: eb
+                                                    }));
+                                                    repl = true;
+                                                }
+                                            }
+                                            _ => {
+                                            }
+                                        }
+                                    }
+                                    Option::None => {
+                                    }
+                                }
+                                if (repl) {
+                                    blocks[pi].terminator = nterm;
+                                }
+                            }
+                            pi = pi + 1;
+                        }
+                        if (f.entry == h) {
+                            f.entry = check_id;
+                        }
+                        var chk: Vec<Inst> = Vec::new();
+                        push(chk, Inst::ConstInt(IrConstInt {
+                            dst: limit_slot, val: cutoff
+                        }));
+                        push(chk, Inst::Binary(IrBinary {
+                            dst: cond_slot, op: BinOp::Lt, lhs: counter, rhs: limit_slot, operand_ty: Ty::I64, span: sp
+                        }));
+                        push(blocks, BasicBlock {
+                            instructions: chk, terminator: Option::Some(Terminator::Br(IrBr {
+                                cond: cond_slot, then_block: ub_id, else_block: h
+                            }))
+                        });
+                        var uins: Vec<Inst> = Vec::new();
+                        var copy = 0;
+                        while (copy<u) {
+                            var smap: Vec<i64> = Vec::new();
+                            var mi = 0;
+                            while (mi<old_nslots) {
+                                push(smap, mi);
+                                mi = mi + 1;
+                            }
+                            var ci2 = 0;
+                            while (ci2<len(clone_list)) {
+                                let oldsl = clone_list[ci2];
+                                let fresh = len(slots);
+                                let oldty = slots[oldsl];
+                                let oldow = owned[oldsl];
+                                let oldbw = borrowed[oldsl];
+                                push(slots, oldty);
+                                push(owned, oldow);
+                                push(borrowed, oldbw);
+                                smap[oldsl] = fresh;
+                                ci2 = ci2 + 1;
+                            }
+                            var qi2 = 0;
+                            while (qi2<nb) {
+                                push(uins, si_remap_inst(bi[qi2], smap));
+                                qi2 = qi2 + 1;
+                            }
+                            copy = copy + 1;
+                        }
+                        push(blocks, BasicBlock {
+                            instructions: uins, terminator: Option::Some(Terminator::Jmp(check_id))
+                        });
+                        transformed = true;
+                    }
+                }
+            }
+            h = h + 1;
+        }
+        f.blocks = blocks;
+        f.slots = slots;
+        f.owned = owned;
+        f.borrowed = borrowed;
+        push(out, f);
+        fi = fi + 1;
+    }
+    return out;
+}
 fn lower(items: Vec<Item>) -> IrProgram {
     let ctx = build_lower_ctx(items);
     let layouts = ctx.layouts;
@@ -4272,7 +4704,7 @@ fn lower(items: Vec<Item>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs))))));
+    let funcs_opt = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };
@@ -4483,7 +4915,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_push_loops(unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs)))));
+    let funcs_opt = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };

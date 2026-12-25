@@ -2116,10 +2116,11 @@ fn inst_writes_slot(inst: &Inst, slot: Slot) -> bool {
     if inst.dst() == Some(slot) {
         return true;
     }
-    if let Inst::UnpackStruct { dsts, .. } = inst {
-        return dsts.contains(&slot);
+    match inst {
+        Inst::MutCall { recv_out, .. } => *recv_out == slot,
+        Inst::UnpackStruct { dsts, .. } => dsts.contains(&slot),
+        _ => false,
     }
-    false
 }
 
 fn scalar_nonf64_slot(slots: &[Ty], slot: Slot) -> bool {
@@ -2424,6 +2425,258 @@ fn unroll_push_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     out
 }
 
+fn simple_loop_inst_ok(inst: &Inst) -> bool {
+    match inst {
+        Inst::ConstInt { .. }
+        | Inst::ConstBool { .. }
+        | Inst::ConstUnit { .. }
+        | Inst::ConstFloat { .. }
+        | Inst::ConstStr { .. }
+        | Inst::Mov { .. }
+        | Inst::Dup { .. }
+        | Inst::Unary { .. }
+        | Inst::Binary { .. }
+        | Inst::MakeStruct { .. }
+        | Inst::MakeEnum { .. }
+        | Inst::MakeArray { .. }
+        | Inst::ArrayRepeat { .. }
+        | Inst::LoadField { .. }
+        | Inst::LoadTag { .. }
+        | Inst::LoadIndex { .. }
+        | Inst::StoreField { .. }
+        | Inst::StoreIndex { .. }
+        | Inst::UnpackStruct { .. } => true,
+        Inst::MutCall { op, .. } => op != "push" && op != "pop",
+        _ => false,
+    }
+}
+
+fn slot_used_outside_body(blocks: &[BasicBlock], body: usize, slot: Slot) -> bool {
+    for (bi, blk) in blocks.iter().enumerate() {
+        if bi == body {
+            continue;
+        }
+        for inst in &blk.instructions {
+            if inst_uses_slot(inst, slot) || inst_writes_slot(inst, slot) {
+                return true;
+            }
+        }
+        match &blk.terminator {
+            Some(Terminator::Br { cond, .. }) if *cond == slot => return true,
+            Some(Terminator::Ret { value: Some(v), .. }) if *v == slot => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn unroll_simple_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let sp = Span::new(0, 0);
+    let mut out = Vec::new();
+    for mut f in funcs {
+        let mut blocks = std::mem::take(&mut f.blocks);
+        let mut slots = std::mem::take(&mut f.slots);
+        let orig_nblocks = blocks.len();
+        let mut transformed = false;
+        let mut h = 0usize;
+        while h < orig_nblocks && !transformed {
+            let sentinel = Slot(u32::MAX);
+            let mut cond_slot = sentinel;
+            let mut body = usize::MAX;
+            let mut exitb = usize::MAX;
+            if let Some(Terminator::Br { cond, then_block, else_block }) = blocks[h].terminator.clone() {
+                cond_slot = cond;
+                body = then_block;
+                exitb = else_block;
+            }
+            let mut ok = cond_slot != sentinel
+                && body < orig_nblocks
+                && body != h
+                && exitb < orig_nblocks
+                && matches!(blocks[body].terminator.as_ref(), Some(Terminator::Jmp(t)) if *t == h);
+            let mut limit_slot = sentinel;
+            let mut limit_val = 0i64;
+            let mut counter = sentinel;
+            if ok {
+                let hi = &blocks[h].instructions;
+                if hi.len() != 2 {
+                    ok = false;
+                } else if let (
+                    Inst::ConstInt { dst: c0d, val: c0v },
+                    Inst::Binary { dst: b0d, op, lhs, rhs, operand_ty, .. },
+                ) = (&hi[0], &hi[1])
+                {
+                    if *b0d == cond_slot
+                        && *op == BinOp::Lt
+                        && *operand_ty == Ty::I64
+                        && *rhs == *c0d
+                        && *lhs != *c0d
+                    {
+                        limit_slot = *c0d;
+                        limit_val = *c0v;
+                        counter = *lhs;
+                    } else {
+                        ok = false;
+                    }
+                } else {
+                    ok = false;
+                }
+            }
+            let mut u = 0i64;
+            if ok {
+                let bi = blocks[body].instructions.clone();
+                let nb = bi.len();
+                if nb >= 3 && nb <= 8 && limit_val >= 8 && limit_val <= 9223372036854775807i64 - 8 {
+                    u = 8;
+                } else if nb >= 3 && nb <= 12 && limit_val >= 4 && limit_val <= 9223372036854775807i64 - 4 {
+                    u = 4;
+                } else if nb >= 3 && nb <= 20 && limit_val >= 2 && limit_val <= 9223372036854775807i64 - 2 {
+                    u = 2;
+                }
+                if u == 0 {
+                    ok = false;
+                } else {
+                    let mut one_slot = sentinel;
+                    let mut itmp_slot = sentinel;
+                    match &bi[nb - 3] {
+                        Inst::ConstInt { dst, val } if *val == 1 => one_slot = *dst,
+                        _ => ok = false,
+                    }
+                    match &bi[nb - 2] {
+                        Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                            if *op == BinOp::Add
+                                && *operand_ty == Ty::I64
+                                && *lhs == counter
+                                && *rhs == one_slot => itmp_slot = *dst,
+                        _ => ok = false,
+                    }
+                    match &bi[nb - 1] {
+                        Inst::Mov { dst, src } if *dst == counter && *src == itmp_slot => {}
+                        _ => ok = false,
+                    }
+                    if ok && (one_slot == sentinel || itmp_slot == sentinel || one_slot == counter || itmp_slot == counter || itmp_slot == one_slot) {
+                        ok = false;
+                    }
+                    if ok {
+                        for inst in bi.iter().take(nb - 3) {
+                            if inst_writes_slot(inst, counter)
+                                || inst_writes_slot(inst, limit_slot)
+                                || inst_writes_slot(inst, cond_slot)
+                                || !simple_loop_inst_ok(inst)
+                            {
+                                ok = false;
+                            }
+                        }
+                    }
+                    if ok {
+                        let ci = counter.idx();
+                        let li = limit_slot.idx();
+                        let qi = cond_slot.idx();
+                        if ci >= slots.len() || slots[ci] != Ty::I64
+                            || li >= slots.len() || slots[li] != Ty::I64
+                            || qi >= slots.len() || slots[qi] != Ty::Bool
+                        {
+                            ok = false;
+                        }
+                    }
+                    if ok {
+                        let old_nslots = slots.len();
+                        let mut clone_list: Vec<Slot> = Vec::new();
+                        for cs in 0..old_nslots {
+                            let slot = Slot(cs as u32);
+                            if !bi.iter().any(|inst| inst_writes_slot(inst, slot)) {
+                                continue;
+                            }
+                            let mut defined = false;
+                            let mut bad = false;
+                            for inst in &bi {
+                                let wr = inst_writes_slot(inst, slot);
+                                let us = inst_uses_slot(inst, slot);
+                                if !defined && us {
+                                    let out_only = matches!(
+                                        inst,
+                                        Inst::MutCall { recv_in, recv_out, args, .. }
+                                            if *recv_out == slot && *recv_in != slot && !args.contains(&slot)
+                                    );
+                                    if !out_only {
+                                        bad = true;
+                                    }
+                                }
+                                if wr {
+                                    defined = true;
+                                }
+                            }
+                            if !bad && slot_used_outside_body(&blocks, body, slot) {
+                                bad = true;
+                            }
+                            if !bad {
+                                clone_list.push(slot);
+                            }
+                        }
+                        let check_id = blocks.len();
+                        let ub_id = check_id + 1;
+                        let cutoff = limit_val - u + 1;
+                        for pi in 0..orig_nblocks {
+                            if pi == body {
+                                continue;
+                            }
+                            let nt = match blocks[pi].terminator.clone() {
+                                Some(Terminator::Jmp(tg)) if tg == h => Some(Terminator::Jmp(check_id)),
+                                Some(Terminator::Br { cond, then_block, else_block }) => {
+                                    let tb = if then_block == h { check_id } else { then_block };
+                                    let eb = if else_block == h { check_id } else { else_block };
+                                    if tb != then_block || eb != else_block {
+                                        Some(Terminator::Br { cond, then_block: tb, else_block: eb })
+                                    } else {
+                                        None
+                                    }
+                                }
+                                _ => None,
+                            };
+                            if let Some(t) = nt {
+                                blocks[pi].terminator = Some(t);
+                            }
+                        }
+                        if f.entry == h {
+                            f.entry = check_id;
+                        }
+                        let chk = vec![
+                            Inst::ConstInt { dst: limit_slot, val: cutoff },
+                            Inst::Binary { dst: cond_slot, op: BinOp::Lt, lhs: counter, rhs: limit_slot, operand_ty: Ty::I64, span: sp },
+                        ];
+                        blocks.push(BasicBlock {
+                            instructions: chk,
+                            terminator: Some(Terminator::Br { cond: cond_slot, then_block: ub_id, else_block: h }),
+                        });
+                        let mut uins = Vec::new();
+                        for _ in 0..u {
+                            let mut smap: Vec<Slot> = (0..old_nslots).map(|i| Slot(i as u32)).collect();
+                            for old in &clone_list {
+                                let fresh = Slot(slots.len() as u32);
+                                slots.push(slots[old.idx()].clone());
+                                smap[old.idx()] = fresh;
+                            }
+                            for inst in &bi {
+                                uins.push(si_remap_inst(inst, &smap));
+                            }
+                        }
+                        blocks.push(BasicBlock {
+                            instructions: uins,
+                            terminator: Some(Terminator::Jmp(check_id)),
+                        });
+                        transformed = true;
+                    }
+                }
+            }
+            h += 1;
+        }
+        f.blocks = blocks;
+        f.slots = slots;
+        out.push(f);
+    }
+    out
+}
+
 pub fn lower(prog: &Program) -> IrProgram {
     let layouts = layouts_from_program(prog);
     let mut field_names = HashMap::new();
@@ -2457,7 +2710,7 @@ pub fn lower(prog: &Program) -> IrProgram {
         }
     }
     funcs.extend(lambdas);
-    let funcs = unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs))))));
+    let funcs = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
@@ -2537,7 +2790,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ownership_pass(&mut irf, &layouts);
     funcs.push(irf);
     funcs.extend(lambdas);
-    let funcs = unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs))))));
+    let funcs = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
