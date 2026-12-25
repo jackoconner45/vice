@@ -140,7 +140,10 @@ fn phys_reg(id: i64) -> String {
     if (id == 3) {
         return "%r14";
     }
-    return "%r15";
+    if (id == 4) {
+        return "%r15";
+    }
+    return "%rbp";
 }
 struct UDiv {
     q: i64, r: i64,
@@ -367,7 +370,7 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
     if (!has_owned && !func_has_loop(f)) {
         var reg_count = 0;
         var picking = true;
-        while (picking && reg_count<5) {
+        while (picking && reg_count<6) {
             var best =- 1;
             var best_w = 2;
             var si = 0;
@@ -567,14 +570,14 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
         let sl = order[ci];
         var used: Vec<i64> = Vec::new();
         var ui = 0;
-        while (ui<5) {
+        while (ui<6) {
             push(used, 0);
             ui = ui + 1;
         }
         var j = 0;
         while (j<nslots) {
             let rd = slot_regs[j];
-            if (rd >= 0 && rd<5 && adj[sl * nslots + j] != 0) {
+            if (rd >= 0 && rd<6 && adj[sl * nslots + j] != 0) {
                 used[rd] = 1;
             }
             j = j + 1;
@@ -583,17 +586,17 @@ fn assign_slot_regs(f: IrFunc, slots: Vec<Ty>, weights: Vec<i64>) -> Vec<i64> {
         let ps = pref[sl];
         if (ps >= 0) {
             let pc = slot_regs[ps];
-            if (pc >= 0 && pc<5 && used[pc] == 0) {
+            if (pc >= 0 && pc<6 && used[pc] == 0) {
                 slot_regs[sl] = pc;
                 picked = true;
             }
         }
         if (!picked) {
             var c = 0;
-            while (c<5 && used[c] != 0) {
+            while (c<6 && used[c] != 0) {
                 c = c + 1;
             }
-            if (c<5) {
+            if (c<6) {
                 slot_regs[sl] = c;
             }
         }

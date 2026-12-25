@@ -498,7 +498,7 @@ fn assign_slot_regs(f: &IrFunc, slots: &[Ty], weights: &[i64]) -> Vec<i64> {
     }
     if !slots.iter().any(|t| is_owned(t)) && !func_has_loop(f) {
         let mut reg_count = 0i64;
-        while reg_count < 5 {
+        while reg_count < 6 {
             let mut best = -1i64;
             let mut best_w = 2i64;
             for si in 0..nslots {
@@ -612,10 +612,10 @@ fn assign_slot_regs(f: &IrFunc, slots: &[Ty], weights: &[i64]) -> Vec<i64> {
         .collect();
     order.sort_by(|&a, &b| weights[b].cmp(&weights[a]));
     for sl in order {
-        let mut used = [false; 5];
+        let mut used = [false; 6];
         for j in 0..nslots {
             let rd = slot_regs[j];
-            if rd >= 0 && rd < 5 && adj[sl * nslots + j] != 0 {
+            if rd >= 0 && rd < 6 && adj[sl * nslots + j] != 0 {
                 used[rd as usize] = true;
             }
         }
@@ -623,17 +623,17 @@ fn assign_slot_regs(f: &IrFunc, slots: &[Ty], weights: &[i64]) -> Vec<i64> {
         let ps = pref[sl];
         if ps >= 0 {
             let pc = slot_regs[ps as usize];
-            if pc >= 0 && pc < 5 && !used[pc as usize] {
+            if pc >= 0 && pc < 6 && !used[pc as usize] {
                 slot_regs[sl] = pc;
                 picked = true;
             }
         }
         if !picked {
             let mut c = 0usize;
-            while c < 5 && used[c] {
+            while c < 6 && used[c] {
                 c += 1;
             }
-            if c < 5 {
+            if c < 6 {
                 slot_regs[sl] = c as i64;
             }
         }
@@ -1590,7 +1590,8 @@ impl<'a> Emitter<'a> {
             1 => "%r12",
             2 => "%r13",
             3 => "%r14",
-            _ => "%r15",
+            4 => "%r15",
+            _ => "%rbp",
         }
     }
 
@@ -5593,7 +5594,51 @@ vice_i64_to_string:;cmp    $255,%rdi
 jbe .Li64ts_small
 cmp    $100000000,%rdi
 jae .Li64ts_slow
+cmp $1000,%rdi
+jb .Li64tf_generic
+cmp $1000000,%rdi
+jae .Li64tf_generic
 mov %rdi,%rax
+imulq $0x68db8bad,%rax,%rdx
+shr $44,%rdx
+imulq $10000,%rdx,%rsi
+sub %rsi,%rax
+mov %rdx,%r9
+imulq $0x51eb851f,%rax,%rdx
+shr $37,%rdx
+imulq $100,%rdx,%rsi
+sub %rsi,%rax
+lea vice_digits2(%rip),%r8
+test %r9,%r9
+je .Li64tf_four
+cmp $10,%r9
+jb .Li64tf_five
+movzwl (%r8,%r9,2),%r11d
+movzwl (%r8,%rdx,2),%esi
+shl $16,%rsi
+or %rsi,%r11
+movzwl (%r8,%rax,2),%esi
+shl $32,%rsi
+or %rsi,%r11
+mov $6,%r10d
+jmp .Li64tf_alloc
+.Li64tf_five:;add $0x30,%r9d
+mov %r9d,%r11d
+movzwl (%r8,%rdx,2),%esi
+shl $8,%rsi
+or %rsi,%r11
+movzwl (%r8,%rax,2),%esi
+shl $24,%rsi
+or %rsi,%r11
+mov $5,%r10d
+jmp .Li64tf_alloc
+.Li64tf_four:;movzwl (%r8,%rdx,2),%r11d
+movzwl (%r8,%rax,2),%esi
+shl $16,%rsi
+or %rsi,%r11
+mov $4,%r10d
+jmp .Li64tf_alloc
+.Li64tf_generic:;mov %rdi,%rax
 xor %r10d,%r10d
 xor %r11d,%r11d
 lea vice_digits2(%rip),%r8
