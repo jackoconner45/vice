@@ -3479,6 +3479,131 @@ fn unroll_affine_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn inst_uses_slot(inst: Inst, slot: i64) -> bool {
+    match (inst) {
+        Inst::Mov(m) => {
+            return m.src == slot;
+        }
+        Inst::Dup(d) => {
+            return d.src == slot;
+        }
+        Inst::Drop(s) => {
+            return s == slot;
+        }
+        Inst::Unary(u) => {
+            return u.src == slot;
+        }
+        Inst::Binary(b) => {
+            return b.lhs == slot || b.rhs == slot;
+        }
+        Inst::Call(c) => {
+            var k = 0;
+            while (k<len(c.args)) {
+                if (c.args[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::MutCall(c) => {
+            if (c.recv_in == slot || c.recv_out == slot) {
+                return true;
+            }
+            var k = 0;
+            while (k<len(c.args)) {
+                if (c.args[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::Print(p) => {
+            return p.arg == slot;
+        }
+        Inst::MakeClosure(c) => {
+            var k = 0;
+            while (k<len(c.captures)) {
+                if (c.captures[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::CallClosure(c) => {
+            if (c.closure == slot) {
+                return true;
+            }
+            var k = 0;
+            while (k<len(c.args)) {
+                if (c.args[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::MakeStruct(c) => {
+            var k = 0;
+            while (k<len(c.args)) {
+                if (c.args[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::MakeEnum(c) => {
+            var k = 0;
+            while (k<len(c.args)) {
+                if (c.args[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::MakeArray(c) => {
+            var k = 0;
+            while (k<len(c.elems)) {
+                if (c.elems[k] == slot) {
+                    return true;
+                }
+                k = k + 1;
+            }
+            return false;
+        }
+        Inst::ArrayRepeat(c) => {
+            return c.elem == slot;
+        }
+        Inst::VecWithCapacity(c) => {
+            return c.cap == slot;
+        }
+        Inst::LoadField(c) => {
+            return c.obj == slot;
+        }
+        Inst::LoadTag(c) => {
+            return c.obj == slot;
+        }
+        Inst::StoreField(c) => {
+            return c.obj == slot || c.value == slot;
+        }
+        Inst::LoadIndex(c) => {
+            return c.obj == slot || c.index == slot;
+        }
+        Inst::StoreIndex(c) => {
+            return c.obj == slot || c.index == slot || c.value == slot;
+        }
+        Inst::UnpackStruct(c) => {
+            return c.obj == slot;
+        }
+        _ => {
+            return false;
+        }
+    }
+}
 fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     var out: Vec<IrFunc> = Vec::new();
     var fi = 0;
@@ -3510,14 +3635,91 @@ fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                                                     _ => {
                                                     }
                                                 }
-                                                if (vec_ok && f.slots[c.args[1]] == Ty::I64 && f.slots[l.dst] == Ty::I64) {
-                                                    push(ni, ins[ii]);
-                                                    push(ni, ins[ii + 1]);
-                                                    push(ni, Inst::Mov(IrMov {
-                                                        dst: l.dst, src: c.args[1]
-                                                    }));
-                                                    folded = true;
-                                                    ii = ii + 3;
+                                                if (vec_ok && f.slots[c.args[1]] == Ty::I64 && f.slots[l.dst] == Ty::I64 && l.dst != c.args[0] && l.dst != c.args[1]) {
+                                                    var direct = false;
+                                                    var used_else = false;
+                                                    if (ii + 3<len(ins)) {
+                                                        match (ins[ii + 3]) {
+                                                            Inst::Binary(nb) => {
+                                                                if (nb.lhs == l.dst || nb.rhs == l.dst) {
+                                                                    direct = true;
+                                                                }
+                                                            }
+                                                            _ => {
+                                                            }
+                                                        }
+                                                    }
+                                                    if (direct) {
+                                                        var bj = 0;
+                                                        while (bj<len(blocks)) {
+                                                            if (used_else == false) {
+                                                                let bi2 = blocks[bj].instructions;
+                                                                var jj = 0;
+                                                                while (jj<len(bi2)) {
+                                                                    var skip = bj == bi &&(jj == ii + 2 || jj == ii + 3);
+                                                                    if (!skip && inst_uses_slot(bi2[jj], l.dst)) {
+                                                                        used_else = true;
+                                                                    }
+                                                                    jj = jj + 1;
+                                                                }
+                                                                match (blocks[bj].terminator) {
+                                                                    Option::Some(tt) => {
+                                                                        match (tt) {
+                                                                            Terminator::Br(br) => {
+                                                                                if (br.cond == l.dst) {
+                                                                                    used_else = true;
+                                                                                }
+                                                                            }
+                                                                            Terminator::Ret(rt) => {
+                                                                                match (rt.value) {
+                                                                                    Option::Some(rv) => {
+                                                                                        if (rv == l.dst) {
+                                                                                            used_else = true;
+                                                                                        }
+                                                                                    }
+                                                                                    Option::None => {
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            _ => {
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    Option::None => {
+                                                                    }
+                                                                }
+                                                            }
+                                                            bj = bj + 1;
+                                                        }
+                                                    }
+                                                    if (direct && !used_else) {
+                                                        push(ni, ins[ii]);
+                                                        push(ni, ins[ii + 1]);
+                                                        match (ins[ii + 3]) {
+                                                            Inst::Binary(nb) => {
+                                                                var b2 = nb;
+                                                                if (b2.lhs == l.dst) {
+                                                                    b2.lhs = c.args[1];
+                                                                }
+                                                                if (b2.rhs == l.dst) {
+                                                                    b2.rhs = c.args[1];
+                                                                }
+                                                                push(ni, Inst::Binary(b2));
+                                                            }
+                                                            _ => {
+                                                            }
+                                                        }
+                                                        folded = true;
+                                                        ii = ii + 4;
+                                                    } else {
+                                                        push(ni, ins[ii]);
+                                                        push(ni, ins[ii + 1]);
+                                                        push(ni, Inst::Mov(IrMov {
+                                                            dst: l.dst, src: c.args[1]
+                                                        }));
+                                                        folded = true;
+                                                        ii = ii + 3;
+                                                    }
                                                 }
                                             }
                                         }

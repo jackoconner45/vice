@@ -1968,12 +1968,40 @@ fn unroll_mod_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     out
 }
 
+fn inst_uses_slot(inst: &Inst, slot: Slot) -> bool {
+    match inst {
+        Inst::Mov { src, .. } => *src == slot,
+        Inst::Dup { src, .. } => *src == slot,
+        Inst::Drop { slot: s } => *s == slot,
+        Inst::Unary { src, .. } => *src == slot,
+        Inst::Binary { lhs, rhs, .. } => *lhs == slot || *rhs == slot,
+        Inst::Call { args, .. } => args.contains(&slot),
+        Inst::MutCall { recv_in, recv_out, args, .. } => {
+            *recv_in == slot || *recv_out == slot || args.contains(&slot)
+        }
+        Inst::Print { arg, .. } => *arg == slot,
+        Inst::MakeClosure { captures, .. } => captures.contains(&slot),
+        Inst::CallClosure { closure, args, .. } => *closure == slot || args.contains(&slot),
+        Inst::MakeStruct { args, .. } => args.contains(&slot),
+        Inst::MakeEnum { args, .. } => args.contains(&slot),
+        Inst::MakeArray { elems, .. } => elems.contains(&slot),
+        Inst::ArrayRepeat { elem, .. } => *elem == slot,
+        Inst::VecWithCapacity { cap, .. } => *cap == slot,
+        Inst::LoadField { obj, .. } => *obj == slot,
+        Inst::LoadTag { obj, .. } => *obj == slot,
+        Inst::StoreField { obj, value, .. } => *obj == slot || *value == slot,
+        Inst::LoadIndex { obj, index, .. } => *obj == slot || *index == slot,
+        Inst::StoreIndex { obj, index, value, .. } => *obj == slot || *index == slot || *value == slot,
+        Inst::UnpackStruct { obj, .. } => *obj == slot,
+        _ => false,
+    }
+}
 fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     let mut out = Vec::new();
     for mut f in funcs {
         let mut blocks = std::mem::take(&mut f.blocks);
-        for block in blocks.iter_mut() {
-            let ins = std::mem::take(&mut block.instructions);
+        for bi in 0..blocks.len() {
+            let ins = std::mem::take(&mut blocks[bi].instructions);
             let mut ni = Vec::new();
             let mut ii = 0usize;
             while ii < ins.len() {
@@ -1997,12 +2025,52 @@ fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                                 Ty::Vec(e) => **e == Ty::I64,
                                 _ => false,
                             };
-                            if vec_ok && f.slots[args[1].idx()] == Ty::I64 && f.slots[ldst.idx()] == Ty::I64 {
-                                ni.push(ins[ii].clone());
-                                ni.push(ins[ii + 1].clone());
-                                ni.push(Inst::Mov { dst: *ldst, src: args[1] });
-                                folded = true;
-                                ii += 3;
+                            if vec_ok && f.slots[args[1].idx()] == Ty::I64 && f.slots[ldst.idx()] == Ty::I64 && *ldst != args[0] && *ldst != args[1] {
+                                let mut direct = false;
+                                if ii + 3 < ins.len() {
+                                    if let Inst::Binary { lhs, rhs, .. } = &ins[ii + 3] {
+                                        if *lhs == *ldst || *rhs == *ldst {
+                                            direct = true;
+                                        }
+                                    }
+                                }
+                                let mut used_else = false;
+                                if direct {
+                                    for (jj, inst2) in ins.iter().enumerate() {
+                                        if jj != ii + 2 && jj != ii + 3 && inst_uses_slot(inst2, *ldst) {
+                                            used_else = true;
+                                        }
+                                    }
+                                    for bb in blocks.iter() {
+                                        for inst2 in bb.instructions.iter() {
+                                            if inst_uses_slot(inst2, *ldst) {
+                                                used_else = true;
+                                            }
+                                        }
+                                        match bb.terminator.as_ref() {
+                                            Some(Terminator::Br { cond, .. }) if *cond == *ldst => used_else = true,
+                                            Some(Terminator::Ret { value: Some(rv), .. }) if *rv == *ldst => used_else = true,
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                if direct && !used_else {
+                                    ni.push(ins[ii].clone());
+                                    ni.push(ins[ii + 1].clone());
+                                    if let Inst::Binary { dst, op, lhs, rhs, operand_ty, span } = &ins[ii + 3] {
+                                        let nl = if *lhs == *ldst { args[1] } else { *lhs };
+                                        let nr = if *rhs == *ldst { args[1] } else { *rhs };
+                                        ni.push(Inst::Binary { dst: *dst, op: *op, lhs: nl, rhs: nr, operand_ty: operand_ty.clone(), span: *span });
+                                    }
+                                    folded = true;
+                                    ii += 4;
+                                } else {
+                                    ni.push(ins[ii].clone());
+                                    ni.push(ins[ii + 1].clone());
+                                    ni.push(Inst::Mov { dst: *ldst, src: args[1] });
+                                    folded = true;
+                                    ii += 3;
+                                }
                             }
                         }
                         let _ = (dst, recv_in, ret_ty, span, lspan);
@@ -2013,7 +2081,7 @@ fn fold_set_loads(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
                     ii += 1;
                 }
             }
-            block.instructions = ni;
+            blocks[bi].instructions = ni;
         }
         f.blocks = blocks;
         out.push(f);
