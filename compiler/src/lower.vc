@@ -4678,6 +4678,294 @@ fn unroll_simple_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     }
     return out;
 }
+fn is_option_i64_ty(ty: Ty) -> bool {
+    match (ty) {
+        Ty::Enum(enm, targs) => {
+            if (enm == "Option" && len(targs) == 1 && targs[0] == Ty::I64) {
+                return true;
+            }
+        }
+        _ => {
+        }
+    }
+    return false;
+}
+fn is_string_i64_map_ty(ty: Ty) -> bool {
+    match (ty) {
+        Ty::Map(kty, vty) => {
+            if (kty == Ty::String && vty == Ty::I64) {
+                return true;
+            }
+        }
+        _ => {
+        }
+    }
+    return false;
+}
+fn fold_get_matches(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    var out: Vec<IrFunc> = Vec::new();
+    let sp = Span {
+        start: 0, end: 0
+    };
+    var fi = 0;
+    while (fi<len(funcs)) {
+        var f = funcs[fi];
+        var blocks = f.blocks;
+        let nblocks = len(blocks);
+        let slots = f.slots;
+        var bi = 0;
+        while (bi<nblocks) {
+            let ins = blocks[bi].instructions;
+            var call_i =- 1;
+            var opt =- 1;
+            var map_s =- 1;
+            var key_s =- 1;
+            var call_span = sp;
+            var si = 0;
+            while (si<len(ins)) {
+                match (ins[si]) {
+                    Inst::Call(c) => {
+                        if (call_i<0 && c.callee == "get" && len(c.args) == 2 && is_option_i64_ty(c.ret_ty) && c.args[0] >= 0 && c.args[0]<len(slots) && is_string_i64_map_ty(slots[c.args[0]])) {
+                            call_i = si;
+                            opt = c.dst;
+                            map_s = c.args[0];
+                            key_s = c.args[1];
+                            call_span = c.span;
+                        }
+                    }
+                    _ => {
+                    }
+                }
+                si = si + 1;
+            }
+            if (call_i >= 0) {
+                var tag_i =- 1;
+                var tag_s =- 1;
+                var si2 = call_i + 1;
+                while (si2<len(ins) && tag_i<0) {
+                    match (ins[si2]) {
+                        Inst::LoadTag(lt) => {
+                            if (lt.obj == opt) {
+                                tag_i = si2;
+                                tag_s = lt.dst;
+                            }
+                        }
+                        _ => {
+                        }
+                    }
+                    si2 = si2 + 1;
+                }
+                var ok = tag_i >= 0 && tag_i + 2<len(ins);
+                var const_s =- 1;
+                var cmp_s =- 1;
+                if (ok) {
+                    match (ins[tag_i + 1]) {
+                        Inst::ConstInt(cv) => {
+                            if (cv.val == 0) {
+                                const_s = cv.dst;
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                        }
+                    }
+                    match (ins[tag_i + 2]) {
+                        Inst::Binary(b) => {
+                            if (b.op == BinOp::Eq && b.operand_ty == Ty::I64 &&((b.lhs == tag_s && b.rhs == const_s) ||(b.lhs == const_s && b.rhs == tag_s))) {
+                                cmp_s = b.dst;
+                            } else {
+                                ok = false;
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                        }
+                    }
+                }
+                var br_then =- 1;
+                var br_else =- 1;
+                if (ok) {
+                    match (blocks[bi].terminator) {
+                        Option::Some(t) => {
+                            match (t) {
+                                Terminator::Br(br) => {
+                                    if (br.cond == cmp_s) {
+                                        br_then = br.then_block;
+                                        br_else = br.else_block;
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                _ => {
+                                    ok = false;
+                                }
+                            }
+                        }
+                        Option::None => {
+                            ok = false;
+                        }
+                    }
+                }
+                var some_b =- 1;
+                var none_b =- 1;
+                var val_slot =- 1;
+                if (ok) {
+                    if (br_then<0 || br_then >= nblocks || br_else<0 || br_else >= nblocks || br_then == br_else) {
+                        ok = false;
+                    }
+                }
+                if (ok) {
+                    var ti = 0;
+                    var targets: Vec<i64> = Vec::new();
+                    push(targets, br_then);
+                    push(targets, br_else);
+                    while (ti<len(targets)) {
+                        let tb = targets[ti];
+                        let tins = blocks[tb].instructions;
+                        if (len(tins)> 0) {
+                            match (tins[0]) {
+                                Inst::UnpackStruct(u) => {
+                                    if (u.obj == opt && u.offset == 16 && u.size == 24 && len(u.dsts) == 1) {
+                                        some_b = tb;
+                                        val_slot = u.dsts[0];
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                Inst::Drop(ds) => {
+                                    if (ds == opt) {
+                                        none_b = tb;
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                _ => {
+                                    ok = false;
+                                }
+                            }
+                        } else {
+                            ok = false;
+                        }
+                        ti = ti + 1;
+                    }
+                    if (some_b<0 || none_b<0 || val_slot<0) {
+                        ok = false;
+                    }
+                }
+                if (ok) {
+                    var bj = 0;
+                    while (bj<nblocks && ok) {
+                        let bins = blocks[bj].instructions;
+                        var ij = 0;
+                        while (ij<len(bins) && ok) {
+                            let inst = bins[ij];
+                            var allowed = false;
+                            if (bj == bi && ij == call_i) {
+                                allowed = true;
+                            } else if (bj == bi && ij == tag_i) {
+                                allowed = true;
+                            } else if (bj == some_b && ij == 0) {
+                                allowed = true;
+                            } else if (bj == none_b && ij == 0) {
+                                allowed = true;
+                            }
+                            if (!allowed &&(inst_uses_slot(inst, opt) || inst_writes_slot(inst, opt))) {
+                                ok = false;
+                            }
+                            ij = ij + 1;
+                        }
+                        bj = bj + 1;
+                    }
+                }
+                if (ok) {
+                    var bj2 = 0;
+                    while (bj2<nblocks && ok) {
+                        let bins2 = blocks[bj2].instructions;
+                        var ij2 = 0;
+                        while (ij2<len(bins2) && ok) {
+                            let inst2 = bins2[ij2];
+                            if (bj2 != bi ||(ij2 != tag_i && ij2 != tag_i + 1 && ij2 != tag_i + 2)) {
+                                if (inst_uses_slot(inst2, tag_s) || inst_writes_slot(inst2, tag_s)) {
+                                    ok = false;
+                                }
+                            }
+                            if (bj2 != bi ||(ij2 != tag_i && ij2 != tag_i + 1 && ij2 != tag_i + 2)) {
+                                if (inst_uses_slot(inst2, const_s) || inst_writes_slot(inst2, const_s)) {
+                                    ok = false;
+                                }
+                            }
+                            if (bj2 == bi && ij2 == tag_i + 2) {
+                                if (inst_writes_slot(inst2, tag_s) || inst_writes_slot(inst2, const_s)) {
+                                    ok = false;
+                                }
+                            }
+                            ij2 = ij2 + 1;
+                        }
+                        bj2 = bj2 + 1;
+                    }
+                }
+                if (ok) {
+                    let sfx = to_string(fi) + "_" + to_string(bi) + "_" + to_string(call_i);
+                    var new_ins: Vec<Inst> = Vec::new();
+                    var j = 0;
+                    while (j<len(ins)) {
+                        if (j == call_i) {
+                            var args2: Vec<i64> = Vec::new();
+                            push(args2, map_s);
+                            push(args2, key_s);
+                            var ba: Vec<i64> = Vec::new();
+                            push(ba, 1);
+                            push(ba, 1);
+                            push(new_ins, Inst::Call(IrCall {
+                                dst: cmp_s, callee: "__mg_raw_" + sfx, args: args2, borrow_args: ba, ret_ty: Ty::Bool, span: call_span
+                            }));
+                        } else if (j != tag_i && j != tag_i + 1 && j != tag_i + 2) {
+                            push(new_ins, ins[j]);
+                        }
+                        j = j + 1;
+                    }
+                    blocks[bi] = BasicBlock {
+                        instructions: new_ins, terminator: Option::Some(Terminator::Br(IrBr {
+                            cond: cmp_s, then_block: some_b, else_block: none_b
+                        }))
+                    };
+                    let sins = blocks[some_b].instructions;
+                    var new_some: Vec<Inst> = Vec::new();
+                    var va: Vec<i64> = Vec::new();
+                    var vba: Vec<i64> = Vec::new();
+                    push(new_some, Inst::Call(IrCall {
+                        dst: val_slot, callee: "__mg_val_" + sfx, args: va, borrow_args: vba, ret_ty: Ty::I64, span: sp
+                    }));
+                    var sj = 1;
+                    while (sj<len(sins)) {
+                        push(new_some, sins[sj]);
+                        sj = sj + 1;
+                    }
+                    blocks[some_b] = BasicBlock {
+                        instructions: new_some, terminator: blocks[some_b].terminator
+                    };
+                    let nins = blocks[none_b].instructions;
+                    var new_none: Vec<Inst> = Vec::new();
+                    var nj = 1;
+                    while (nj<len(nins)) {
+                        push(new_none, nins[nj]);
+                        nj = nj + 1;
+                    }
+                    blocks[none_b] = BasicBlock {
+                        instructions: new_none, terminator: blocks[none_b].terminator
+                    };
+                }
+            }
+            bi = bi + 1;
+        }
+        f.blocks = blocks;
+        push(out, f);
+        fi = fi + 1;
+    }
+    return out;
+}
 fn lower(items: Vec<Item>) -> IrProgram {
     let ctx = build_lower_ctx(items);
     let layouts = ctx.layouts;
@@ -4706,7 +4994,7 @@ fn lower(items: Vec<Item>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))))));
+    let funcs_opt = fold_get_matches(unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs))))))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };
@@ -4917,7 +5205,7 @@ fn lower_tests(items: Vec<Item>, tests: Vec<TestEntry>) -> IrProgram {
         push(funcs, lambdas[i]);
         i = i + 1;
     }
-    let funcs_opt = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs))))));
+    let funcs_opt = fold_get_matches(unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(si_inline_all(reorder_pure_calls(funcs)))))));
     let ir = IrProgram {
         funcs: funcs_opt, layouts: layouts
     };

@@ -212,6 +212,12 @@ fn layouts_enum_payload_offset(l: Layouts, name: String, type_args: Vec<Ty>, var
     return 24;
 }
 fn call_borrows(callee: String) -> bool {
+    if (len(callee) > 9) {
+        let p = slice(callee, 0, 9);
+        if (p == "__mg_raw_" || p == "__mg_val_") {
+            return true;
+        }
+    }
     return is_builtin_fn(callee) && !is_mutating_builtin(callee);
 }
 fn is_owned(ty: Ty) -> bool {

@@ -80,6 +80,9 @@ impl Layouts {
 }
 
 pub fn call_borrows(callee: &str) -> bool {
+    if callee.starts_with("__mg_raw_") || callee.starts_with("__mg_val_") {
+        return true;
+    }
     is_builtin_fn(callee) && !is_mutating_builtin(callee)
 }
 
@@ -2679,6 +2682,215 @@ fn unroll_simple_loops(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
     out
 }
 
+fn is_option_i64_ty(ty: &Ty) -> bool {
+    matches!(ty, Ty::Enum(n, targs) if n == "Option" && targs.len() == 1 && targs[0] == Ty::I64)
+}
+
+fn is_string_i64_map_ty(ty: &Ty) -> bool {
+    matches!(ty, Ty::Map(k, v) if **k == Ty::String && **v == Ty::I64)
+}
+
+fn fold_get_matches(funcs: Vec<IrFunc>) -> Vec<IrFunc> {
+    let sp = Span::new(0, 0);
+    let mut out = Vec::new();
+    for (fi, mut f) in funcs.into_iter().enumerate() {
+        let mut blocks = std::mem::take(&mut f.blocks);
+        let nblocks = blocks.len();
+        let slots = f.slots.clone();
+        for bi in 0..nblocks {
+            let ins = blocks[bi].instructions.clone();
+            let mut call_i: isize = -1;
+            let mut opt = Slot(0);
+            let mut map_s = Slot(0);
+            let mut key_s = Slot(0);
+            let mut call_span = sp.clone();
+            for (si, inst) in ins.iter().enumerate() {
+                if call_i >= 0 {
+                    continue;
+                }
+                if let Inst::Call { dst, callee, args, ret_ty, span, .. } = inst {
+                    if callee == "get"
+                        && args.len() == 2
+                        && is_option_i64_ty(ret_ty)
+                        && args[0].idx() < slots.len()
+                        && is_string_i64_map_ty(&slots[args[0].idx()])
+                    {
+                        call_i = si as isize;
+                        opt = *dst;
+                        map_s = args[0];
+                        key_s = args[1];
+                        call_span = span.clone();
+                    }
+                }
+            }
+            if call_i < 0 {
+                continue;
+            }
+            let call_i = call_i as usize;
+            let mut tag_i: isize = -1;
+            let mut tag_s = Slot(0);
+            for si2 in (call_i + 1)..ins.len() {
+                if tag_i >= 0 {
+                    break;
+                }
+                if let Inst::LoadTag { dst, obj } = &ins[si2] {
+                    if *obj == opt {
+                        tag_i = si2 as isize;
+                        tag_s = *dst;
+                    }
+                }
+            }
+            let mut ok = tag_i >= 0 && (tag_i as usize) + 2 < ins.len();
+            let tag_i = if tag_i >= 0 { tag_i as usize } else { 0 };
+            let mut const_s = Slot(0);
+            let mut cmp_s = Slot(0);
+            if ok {
+                match &ins[tag_i + 1] {
+                    Inst::ConstInt { dst, val } if *val == 0 => const_s = *dst,
+                    _ => ok = false,
+                }
+                match &ins[tag_i + 2] {
+                    Inst::Binary { dst, op, lhs, rhs, operand_ty, .. }
+                        if *op == BinOp::Eq
+                            && *operand_ty == Ty::I64
+                            && ((*lhs == tag_s && *rhs == const_s) || (*lhs == const_s && *rhs == tag_s)) =>
+                    {
+                        cmp_s = *dst;
+                    }
+                    _ => ok = false,
+                }
+            }
+            let mut br_then = usize::MAX;
+            let mut br_else = usize::MAX;
+            if ok {
+                if let Some(Terminator::Br { cond, then_block, else_block }) = &blocks[bi].terminator {
+                    if *cond == cmp_s {
+                        br_then = *then_block;
+                        br_else = *else_block;
+                    } else {
+                        ok = false;
+                    }
+                } else {
+                    ok = false;
+                }
+            }
+            let mut some_b = usize::MAX;
+            let mut none_b = usize::MAX;
+            let mut val_slot = Slot(0);
+            if ok {
+                if br_then >= nblocks || br_else >= nblocks || br_then == br_else {
+                    ok = false;
+                }
+            }
+            if ok {
+                for tb in [br_then, br_else] {
+                    let tins = &blocks[tb].instructions;
+                    if tins.is_empty() {
+                        ok = false;
+                        break;
+                    }
+                    match &tins[0] {
+                        Inst::UnpackStruct { obj, offset, size, dsts } => {
+                            if *obj == opt && *offset == 16 && *size == 24 && dsts.len() == 1 {
+                                some_b = tb;
+                                val_slot = dsts[0];
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        Inst::Drop { slot } => {
+                            if *slot == opt {
+                                none_b = tb;
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if some_b == usize::MAX || none_b == usize::MAX {
+                    ok = false;
+                }
+            }
+            if ok {
+                'outer: for (bj, blk) in blocks.iter().enumerate() {
+                    for (ij, inst) in blk.instructions.iter().enumerate() {
+                        let allowed = (bj == bi && ij == call_i)
+                            || (bj == bi && ij == tag_i)
+                            || (bj == some_b && ij == 0)
+                            || (bj == none_b && ij == 0);
+                        if !allowed && (inst_uses_slot(inst, opt) || inst_writes_slot(inst, opt)) {
+                            ok = false;
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+            if ok {
+                'outer2: for (bj2, blk2) in blocks.iter().enumerate() {
+                    for (ij2, inst2) in blk2.instructions.iter().enumerate() {
+                        let in_removed = bj2 == bi && (ij2 == tag_i || ij2 == tag_i + 1 || ij2 == tag_i + 2);
+                        if !in_removed {
+                            if inst_uses_slot(inst2, tag_s) || inst_writes_slot(inst2, tag_s) {
+                                ok = false;
+                                break 'outer2;
+                            }
+                            if inst_uses_slot(inst2, const_s) || inst_writes_slot(inst2, const_s) {
+                                ok = false;
+                                break 'outer2;
+                            }
+                        }
+                    }
+                }
+            }
+            if ok {
+                let sfx = format!("{fi}_{bi}_{call_i}");
+                let mut new_ins = Vec::new();
+                for (j, inst) in ins.iter().enumerate() {
+                    if j == call_i {
+                        new_ins.push(Inst::Call {
+                            dst: cmp_s,
+                            callee: format!("__mg_raw_{sfx}"),
+                            args: vec![map_s, key_s],
+                            ret_ty: Ty::Bool,
+                            span: call_span.clone(),
+                        });
+                    } else if j != tag_i && j != tag_i + 1 && j != tag_i + 2 {
+                        new_ins.push(inst.clone());
+                    }
+                }
+                blocks[bi] = BasicBlock {
+                    instructions: new_ins,
+                    terminator: Some(Terminator::Br { cond: cmp_s, then_block: some_b, else_block: none_b }),
+                };
+                let sins = blocks[some_b].instructions.clone();
+                let mut new_some = vec![Inst::Call {
+                    dst: val_slot,
+                    callee: format!("__mg_val_{sfx}"),
+                    args: Vec::new(),
+                    ret_ty: Ty::I64,
+                    span: sp.clone(),
+                }];
+                new_some.extend_from_slice(&sins[1..]);
+                blocks[some_b] = BasicBlock { instructions: new_some, terminator: blocks[some_b].terminator.clone() };
+                let nins = blocks[none_b].instructions.clone();
+                blocks[none_b] = BasicBlock {
+                    instructions: nins[1..].to_vec(),
+                    terminator: blocks[none_b].terminator.clone(),
+                };
+            }
+        }
+        f.blocks = blocks;
+        out.push(f);
+    }
+    out
+}
+
 pub fn lower(prog: &Program) -> IrProgram {
     let layouts = layouts_from_program(prog);
     let mut field_names = HashMap::new();
@@ -2712,7 +2924,7 @@ pub fn lower(prog: &Program) -> IrProgram {
         }
     }
     funcs.extend(lambdas);
-    let funcs = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))))));
+    let funcs = fold_get_matches(unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs))))))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");
@@ -2792,7 +3004,7 @@ pub fn lower_tests(prog: &Program, tests: &[(String, String)]) -> IrProgram {
     ownership_pass(&mut irf, &layouts);
     funcs.push(irf);
     funcs.extend(lambdas);
-    let funcs = unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs)))))));
+    let funcs = fold_get_matches(unroll_simple_loops(unroll_push_loops(unroll_mod_loops(unroll_affine_loops(fold_set_loads(si_inline_all(reorder_pure_calls(funcs))))))));
     let ir = IrProgram { funcs, layouts };
     if let Err(e) = ir.verify() {
         panic!("IR verifier failed: {e}");

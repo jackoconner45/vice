@@ -2420,7 +2420,7 @@ impl<'a> Emitter<'a> {
                             if ii2 + 1 < nins2 && b.operand_ty == Ty::I64 && is_arith && !is_owned(&slots[b.dst.idx()]) {
                                 if let Inst::Call { dst: __v_dst, callee: __v_callee, args: __v_args, ret_ty: __v_ret_ty, span: __v_span } = &insts2[ii2 + 1] {
                                     let c = ViewCall { dst: (*__v_dst).clone(), callee: (*__v_callee).clone(), args: (*__v_args).clone(), ret_ty: (*__v_ret_ty).clone(), span: (*__v_span).clone() };
-                                    if !is_builtin_fn(&c.callee) {
+                                    if !is_builtin_fn(&c.callee) && !is_internal_mg(&c.callee) {
                                         for (ai, a) in c.args.iter().enumerate() {
                                             if *a == b.dst && ai < 6 {
                                                 fuse_call = true;
@@ -2691,7 +2691,7 @@ impl<'a> Emitter<'a> {
                         let mut cb_ret = false;
                         let mut cb_mov_dst: i64 = -1;
                         let mut cb_skip = 0usize;
-                        if !has_pc && c.ret_ty == Ty::I64 && !is_builtin_fn(&c.callee) && !is_owned(&slots[c.dst.idx()]) && ii2 + 1 < nins2 {
+                        if !has_pc && c.ret_ty == Ty::I64 && !is_builtin_fn(&c.callee) && !is_internal_mg(&c.callee) && !is_owned(&slots[c.dst.idx()]) && ii2 + 1 < nins2 {
                             if let Inst::Binary { dst: __v_dst, op: __v_op, lhs: __v_lhs, rhs: __v_rhs, operand_ty: __v_operand_ty, span: __v_span } = &insts2[ii2 + 1] {
                                 let b = ViewBinary { dst: (*__v_dst).clone(), op: (*__v_op).clone(), lhs: (*__v_lhs).clone(), rhs: (*__v_rhs).clone(), operand_ty: (*__v_operand_ty).clone(), span: (*__v_span).clone() };
                                 if b.operand_ty == Ty::I64 && is_arith_op(b.op) && !is_owned(&slots[b.dst.idx()]) {
@@ -2887,6 +2887,30 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
+    }
+
+    fn emit_map_raw_call(&mut self, c: &ViewCall) {
+        let suffix = &c.callee[9..];
+        let map_s = c.args[0];
+        let key_s = c.args[1];
+        let dst = c.dst;
+        let slow = self.next_label("mgraw_slow");
+        let done = self.next_label("mgraw_done");
+        let fast = format!(
+            "{}{}mov %rsi,%rax\nshr $3,%rax\nand $0x1fff,%rax\nshl $5,%rax\nlea vice_mget_cache(%rip),%r8\nadd %rax,%r8\ncmpq %rdi,(%r8);jne {slow}\ncmpq %rsi,8(%r8);jne {slow}\nmov vice_mget_epoch(%rip),%rax\ncmpq %rax,24(%r8);jne {slow}\nmov 16(%r8),%r9\nmov %rdi,vice_mlk_map(%rip)\nmov %r9,vice_mlk_idx(%rip)\nmov 0x8(%r9),%rax\nmovq %rax,vice_mgv_{suffix}(%rip)\nmov $1,%eax\n{}{done}:\n",
+            self.slot_load_reg(map_s, "%rdi"),
+            self.slot_load_reg(key_s, "%rsi"),
+            self.fg(dst, 1)
+        );
+        let slow_s = format!(
+            "{slow}:;{}leaq vice_mgv_{suffix}(%rip),%rdx\ncall vice_map_get_raw\n{}jmp {done}\n",
+            self.slot_load_reg(map_s, "%rdi") + &self.slot_load_reg(key_s, "%rsi"),
+            self.fg(dst, 1)
+        );
+        let bss = format!(".section .bss\n.align 8\nvice_mgv_{suffix}:;.skip 8\n.section .text\n");
+        self.text.push_str(&bss);
+        self.text.push_str(&fast);
+        self.stubs.push_str(&slow_s);
     }
 
     fn emit_user_call(&mut self, dst: Slot, callee: &str, args: &[Slot], ret_ty: &Ty) {
@@ -4114,7 +4138,15 @@ movq %rcx, {}(%rax)
             }
             Inst::Call { dst: __v_dst, callee: __v_callee, args: __v_args, ret_ty: __v_ret_ty, span: __v_span } => {
                 let c = ViewCall { dst: (*__v_dst).clone(), callee: (*__v_callee).clone(), args: (*__v_args).clone(), ret_ty: (*__v_ret_ty).clone(), span: (*__v_span).clone() };
-                if c.callee == "__vec_push4" && c.args.len() == 5 {
+                if is_internal_mg(&c.callee) {
+                    if c.callee.starts_with("__mg_raw_") {
+                        self.emit_map_raw_call(&c);
+                    } else {
+                        let suffix = &c.callee[9..];
+                        let s = format!("movq vice_mgv_{suffix}(%rip), %rax\n{}", self.fg(c.dst, 1));
+                        self.text.push_str(&s);
+                    }
+                } else if c.callee == "__vec_push4" && c.args.len() == 5 {
                     let elem = match self.cur_slots[c.args[0].idx()].clone() {
                         Ty::Vec(e) => (*e).clone(),
                         _ => Ty::I64,
@@ -5047,6 +5079,10 @@ fn store_reg_slot(e: &Emitter, reg: &str, slot: Slot) -> String {
     }
 }
 
+fn is_internal_mg(callee: &str) -> bool {
+    callee.starts_with("__mg_raw_") || callee.starts_with("__mg_val_")
+}
+
 fn is_cmp_binop(op: BinOp) -> bool {
     matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne)
 }
@@ -5768,6 +5804,53 @@ mov    0x10(%rax),%rax
 mov    %rax,(%r9)
 add    %rdx,%r9
 inc    %rbp
+.Ljoin_s1_q0:;lea    3(%rbp),%rcx
+cmp    %r13,%rcx
+jge .Ljoin_s1_pair
+mov    (%r8,%rbp,8),%rax
+mov    0x8(%rax),%rdx
+cmp    $0x8,%rdx
+ja .Ljoin_s1_loop
+mov    %r12b,(%r9)
+inc    %r9
+mov    0x10(%rax),%rax
+mov    %rax,(%r9)
+add    %rdx,%r9
+mov    8(%r8,%rbp,8),%rax
+mov    0x8(%rax),%rdx
+cmp    $0x8,%rdx
+ja .Ljoin_s1_q1
+mov    %r12b,(%r9)
+inc    %r9
+mov    0x10(%rax),%rax
+mov    %rax,(%r9)
+add    %rdx,%r9
+mov    16(%r8,%rbp,8),%rax
+mov    0x8(%rax),%rdx
+cmp    $0x8,%rdx
+ja .Ljoin_s1_q2
+mov    %r12b,(%r9)
+inc    %r9
+mov    0x10(%rax),%rax
+mov    %rax,(%r9)
+add    %rdx,%r9
+mov    24(%r8,%rbp,8),%rax
+mov    0x8(%rax),%rdx
+cmp    $0x8,%rdx
+ja .Ljoin_s1_q3
+mov    %r12b,(%r9)
+inc    %r9
+mov    0x10(%rax),%rax
+mov    %rax,(%r9)
+add    %rdx,%r9
+add    $4,%rbp
+jmp .Ljoin_s1_q0
+.Ljoin_s1_q3:;add    $3,%rbp
+jmp .Ljoin_s1_loop
+.Ljoin_s1_q2:;add    $2,%rbp
+jmp .Ljoin_s1_loop
+.Ljoin_s1_q1:;inc    %rbp
+jmp .Ljoin_s1_loop
 .Ljoin_s1_pair:;lea    1(%rbp),%rcx
 cmp    %r13,%rcx
 jge .Ljoin_s1_loop
@@ -6958,6 +7041,57 @@ pop    %rbx
 leave
 ret
 
+vice_map_get_raw:;push %rbp
+mov %rsp,%rbp
+push %rbx
+push %r12
+push %r13
+sub $8,%rsp
+mov %rdi,%rbx
+mov %rsi,%r13
+mov %rdx,%r12
+mov %rbx,%rdi
+mov %r13,%rsi
+xor %edx,%edx
+call vice_map_lookup
+cmp $-1,%rax
+je .Lmgr_none
+mov 0x20(%rbx),%rcx
+mov %rax,%rdx
+shl $4,%rdx
+add %rcx,%rdx
+mov 0x8(%rdx),%rcx
+mov %rcx,(%r12)
+mov %rbx,vice_mlk_map(%rip)
+mov %rdx,vice_mlk_idx(%rip)
+cmp %r13,(%rdx)
+jne .Lmgr_done
+mov %r13,%rcx
+shr $3,%rcx
+and $0x1fff,%rcx
+shl $5,%rcx
+lea vice_mget_cache(%rip),%r8
+add %rcx,%r8
+mov %rbx,(%r8)
+mov %r13,8(%r8)
+mov %rdx,16(%r8)
+mov vice_mget_epoch(%rip),%rcx
+mov %rcx,24(%r8)
+.Lmgr_done:;mov $1,%eax
+add $8,%rsp
+pop %r13
+pop %r12
+pop %rbx
+pop %rbp
+ret
+.Lmgr_none:;xor %eax,%eax
+add $8,%rsp
+pop %r13
+pop %r12
+pop %rbx
+pop %rbp
+ret
+
 vice_map_get:
 cmpq $0x1, %rcx
 jne .Lvmap_mg_slow
@@ -7998,7 +8132,7 @@ fn find_spill_slots(f: &IrFunc, slots: &[Ty]) -> (Vec<bool>, Vec<i64>) {
                                     }
                                 }
                                 Inst::Call { callee, args, .. } => {
-                                    if is_arith_op(*op) && !is_builtin_fn(callee) {
+                                    if is_arith_op(*op) && !is_builtin_fn(callee) && !is_internal_mg(callee) {
                                         let mut hits = 0;
                                         for (ai, a) in args.iter().enumerate() {
                                             if a.idx() as i64 == d && ai < 6 {
